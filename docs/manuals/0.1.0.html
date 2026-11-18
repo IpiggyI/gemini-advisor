@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gemini-advisor 0.1.0 版本说明书</title>
+<style>
+  :root {
+    --ink: #22352e; --paper: #f7f8f4; --card: #fff;
+    --line: #dfe5dd; --muted: #627268; --accent: #1d6455;
+    --ok: #1d6455; --warn: #925522;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color-scheme: light; scroll-behavior: smooth; scroll-padding-top: 36px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: var(--paper); font-size: 15px; line-height: 1.85; }
+  a { color: var(--accent); text-underline-offset: 4px; }
+  a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+    outline: 3px solid #aa671f; outline-offset: 5px;
+  }
+  .skip-link { position: fixed; left: 20px; top: -100px; z-index: 10; background: white; padding: 10px 20px; }
+  .skip-link:focus { top: 12px; }
+  .sidebar { position: fixed; inset: 0 auto 0 0; width: 254px; padding: 32px 23px 22px; border-right: 1px solid var(--line); background: #eef4f1; display: flex; flex-direction: column; z-index: 3; }
+  .brand { display: flex; align-items: center; gap: 11px; color: var(--ink); text-decoration: none; font-weight: 750; font-size: 18px; letter-spacing: -.5px; }
+  .brand-mark { display: grid; place-items: center; width: 34px; height: 36px; background: var(--accent); border-radius: 10px 10px 10px 2px; color: white; font: italic 25px Georgia, serif; }
+  .edition { margin: 18px 0 24px; font-size: 12px; color: var(--muted); }
+  .edition span { padding: 4px 9px; border: 1px solid #bfd3cc; border-radius: 5px; margin-right: 7px; color: var(--accent); font-weight: 650; }
+  .toc { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .toc summary { list-style: none; font-size: 11px; letter-spacing: .16em; color: var(--muted); margin-bottom: 12px; pointer-events: none; }
+  .toc summary::-webkit-details-marker { display: none; }
+  .nav-group { color: var(--muted); font-size: 11px; padding: 18px 10px 6px; letter-spacing: .12em; }
+  .toc a { display: flex; gap: 11px; padding: 7px 10px; margin: 2px 0; border-radius: 6px; font-size: 12px; text-decoration: none; line-height: 1.6; color: #526158; }
+  .toc a span { color: #6e877d; font-size: 10px; font-variant-numeric: tabular-nums; padding-top: 2px; }
+  .toc a:hover { background: #e1ece7; color: var(--ink); }
+  .toc a[aria-current="location"] { background: #d6e7e0; color: #16493d; font-weight: 650; }
+  .sidebar-foot { margin-top: auto; padding-top: 22px; color: var(--muted); font-size: 11px; }
+  .sidebar-foot a { color: inherit; }
+  .workspace { margin-left: 254px; padding: 0 56px; }
+  .topbar { max-width: 1100px; margin: auto; display: flex; justify-content: space-between; align-items: center; padding: 25px 0; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .topbar span:last-child { display: flex; align-items: center; gap: 9px; }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #2e856e; }
+  main { max-width: 1100px; margin: auto; }
+  .hero { padding: 54px 0 40px; }
+  .eyebrow { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; color: var(--accent); font-size: 12px; font-weight: 650; letter-spacing: .1em; }
+  .eyebrow::before { content: ""; width: 25px; height: 1px; background: var(--accent); }
+  .hero-layout { display: grid; grid-template-columns: 1.3fr 1fr; gap: 36px; align-items: center; }
+  h1 { margin: 0 0 22px; font-size: clamp(38px, 4.2vw, 62px); line-height: 1.12; letter-spacing: -.055em; font-weight: 680; }
+  h1 span { display: block; color: #4f8578; font-size: .62em; letter-spacing: -.025em; margin-top: 16px; }
+  .hero-description { max-width: 540px; font-size: 15px; color: var(--muted); line-height: 1.9; margin: 0; }
+  .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 25px; }
+  .button { display: inline-flex; align-items: center; gap: 18px; min-height: 44px; padding: 9px 18px; border: 1px solid var(--line); background: #fff; border-radius: 6px; text-decoration: none; color: var(--ink); font-size: 13px; font-weight: 600; }
+  .button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+  .button:hover { box-shadow: 0 3px 10px #22352e12; transform: translateY(-1px); }
+  .system-map { background: #e8f1ed; border: 1px solid #d1e2db; padding: 23px; border-radius: 14px; }
+  .map-heading { display: flex; justify-content: space-between; font-size: 11px; color: #3d6359; margin-bottom: 17px; }
+  .map-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .map-item { padding: 16px 14px; background: #fafcfb; border: 1px solid #d7e5df; border-radius: 8px; }
+  .map-item b { display: block; font-size: 17px; margin: 7px 0 2px; font-weight: 600; }
+  .map-item small { font-size: 11px; color: var(--muted); }
+  .map-index { font-size: 10px; color: #547f73; font-family: ui-monospace, monospace; }
+  .map-caption { font-size: 11px; color: #3d6359; margin: 14px 0 0; text-align: center; }
+  .release-meta { display: flex; flex-wrap: wrap; gap: 10px 25px; margin-top: 32px; color: var(--muted); font-size: 11px; }
+  .release-meta b { color: var(--ink); font-weight: 600; margin-right: 7px; }
+  .highlights { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 0 0 44px; }
+  .highlight { padding: 20px 22px; border: 1px solid var(--line); border-radius: 9px; background: #fff; text-decoration: none; color: inherit; }
+  .highlight:hover { border-color: #7ca89d; }
+  .highlight small { font: 11px ui-monospace, monospace; color: #46786b; }
+  .highlight strong { display: block; margin: 9px 0 6px; font-size: 15px; }
+  .highlight p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.75; }
+  .part-heading { display: flex; align-items: center; gap: 15px; margin: 42px 0 24px; }
+  .part-heading span { color: var(--accent); font: 11px ui-monospace, monospace; border: 1px solid #c0d6cf; padding: 4px 8px; border-radius: 4px; }
+  .part-heading h2 { margin: 0; font-size: 13px; letter-spacing: .08em; font-weight: 600; white-space: nowrap; }
+  .part-heading::after { content: ""; height: 1px; background: var(--line); width: 100%; }
+  .manual-section { padding: 32px 36px 36px; margin: 0 0 22px; background: white; border: 1px solid var(--line); border-radius: 12px; scroll-margin-top: 24px; }
+  .manual-section > h2 { display: flex; align-items: baseline; gap: 16px; font-size: 23px; line-height: 1.5; letter-spacing: -.025em; margin: 0 0 20px; }
+  .section-number { color: #548377; font: 14px ui-monospace, monospace; flex-shrink: 0; }
+  h3 { margin: 30px 0 12px; font-size: 16px; line-height: 1.65; }
+  p { margin: 12px 0; }
+  .manual-section > p { color: #43554a; }
+  strong { font-weight: 650; }
+  .grid { display: grid; gap: 14px; }
+  .cols-2 { grid-template-columns: 1fr 1fr; }
+  .cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .card { background: #f7faf9; border: 1px solid #deeae5; border-radius: 8px; padding: 20px; font-size: 14px; }
+  .card strong { display: block; margin-bottom: 7px; color: var(--ink); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin: 16px 0; scrollbar-width: thin; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+  th { color: #455c54; background: #eff5f3; font-size: 12px; font-weight: 600; }
+  th, td { padding: 13px 16px; vertical-align: top; border-bottom: 1px solid #e6ece9; }
+  tr:last-child td { border-bottom: 0; }
+  tr:nth-child(odd) td { background: #fbfcfb; }
+  .mono, code { font-family: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace; font-size: .87em; overflow-wrap: anywhere; }
+  code { color: #1d574a; background: #eaf2ef; padding: 2px 4px; border-radius: 3px; }
+  pre.mono { white-space: pre-wrap; background: #1e352e; color: #ecf4f1; padding: 21px 24px; border-radius: 8px; font-size: 12px; line-height: 1.9; overflow-wrap: anywhere; }
+  .box { margin-top: 22px; padding: 20px 24px; border: 1px solid #cbe0d8; border-left: 3px solid var(--accent); background: #eff6f3; border-radius: 0 8px 8px 0; }
+  .box.warn { border-color: #e4d4bc; border-left-color: #ad7b40; background: #faf6ee; }
+  ul.tight { padding-left: 21px; margin: 14px 0; }
+  li { margin: 8px 0; padding-left: 3px; }
+  .changes > .card { border: 0; border-left: 2px solid #c3dad2; border-radius: 0; padding: 2px 0 2px 22px; background: transparent; margin-bottom: 14px; }
+  .changes > .card strong { display: inline-block; margin: 0 12px 0 0; font-size: 11px; color: var(--accent); }
+  footer { max-width: 1100px; margin: auto; padding: 26px 0 36px; color: var(--muted); font-size: 11px; }
+  .footer-title { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 22px; margin-bottom: 14px; }
+  @media (max-width: 900px) {
+    .sidebar { position: relative; width: auto; padding: 18px 24px; display: block; border-right: 0; border-bottom: 1px solid var(--line); }
+    .workspace { margin: 0; padding: 0 24px; }
+    .hero-layout, .highlights, .cols-2, .cols-3 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<a class="skip-link" href="#main">跳至正文</a>
+<aside class="sidebar" aria-label="说明书导航">
+  <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">g</span>gemini-advisor</a>
+  <p class="edition"><span>v0.1.0</span><span class="edition-label">版本说明书</span></p>
+  <details class="toc" open><summary>阅读目录</summary><nav aria-label="章节目录">
+    <a href="#overview" aria-current="location"><span>00</span>版本概览</a>
+    <div class="nav-group">第一部分 · 完整行为</div>
+    <a href="#section-1"><span>01</span>角色、档位、车道与姿态</a>
+    <a href="#section-2"><span>02</span>两阶段路由与准入规则</a>
+    <a href="#section-3"><span>03</span>升级梯与会话续用</a>
+    <a href="#section-4"><span>04</span>agy 车道（swarm）</a>
+    <a href="#section-5"><span>05</span>codex 车道（run-codex.mjs）</a>
+    <a href="#section-6"><span>06</span>route gate 与 receipt gate</a>
+    <a href="#section-7"><span>07</span>交付契约、决策门与验收</a>
+    <a href="#section-8"><span>08</span>核定路由档案（填充表）</a>
+    <div class="nav-group">第二部分 · 相对上游改动</div>
+    <a href="#section-9"><span>09</span>打包与目录布局切换</a>
+    <a href="#section-10"><span>10</span>车道裁剪与 agy 车道落地</a>
+    <a href="#section-11"><span>11</span>钩子契约与路由门重写</a>
+    <a href="#section-12"><span>12</span>测试集、协调件与安装流程</a>
+  </nav></details>
+  <div class="sidebar-foot">本页支持离线阅读。<br>2026 年 11 月 · <a href="#section-9">查看 fork 改动</a></div>
+</aside>
+
+<div class="workspace">
+<div class="topbar"><span>文档 / 版本说明书</span><span><i class="status-dot" aria-hidden="true"></i>仅适用于 Antigravity（agy）</span></div>
+<main id="main">
+<header class="hero" id="overview">
+  <p class="eyebrow">版本 0.1.0 · 使用指南与 Fork 说明</p>
+  <div class="hero-layout">
+    <div>
+      <h1>gemini-advisor<span>双车道编排，专为 Antigravity 打造。</span></h1>
+      <p class="hero-description">基于 <code>fable-advisor 6.6.0</code> fork 改造，面向 Google Antigravity 原生插件体系。仅保留 <strong>agy 车道</strong>（经原生 <code>swarm</code> 工具组调度 Gemini 家族）与 <strong>codex 车道</strong>（经 <code>scripts/run-codex.mjs</code> 调度 GPT 家族），彻底剔除 <code>grok</code>、<code>cursor</code>、<code>claude</code> 子代理与 <code>handoff</code> 车道，并将 <code>PreToolUse</code> 路由门与 <code>Stop</code> 回执门原生适配至 Antigravity 钩子契约。</p>
+      <div class="hero-actions">
+        <a class="button primary" href="#section-9">查看 Fork 改动点</a>
+        <a class="button" href="#section-1">阅读完整行为</a>
+      </div>
+    </div>
+    <div class="system-map" role="img" aria-label="四个正交维度：角色、档位、双车道与姿态。">
+      <div class="map-heading"><span>一次派发，四个正交维度</span><span>＋</span></div>
+      <div class="map-grid">
+        <div class="map-item"><span class="map-index">01 / 职责</span><b>角色</b><small>explorer · worker · advisor</small></div>
+        <div class="map-item"><span class="map-index">02 / 能力</span><b>档位</b><small>mainstay · crux · rescue</small></div>
+        <div class="map-item"><span class="map-index">03 / 连接</span><b>双车道</b><small>agy (swarm) · codex (CLI)</small></div>
+        <div class="map-item"><span class="map-index">04 / 分工</span><b>姿态</b><small>编排或直接实现</small></div>
+      </div>
+      <p class="map-caption">explorer 独占 agy 车道；worker 优先 agy，advisor 优先 codex 跨厂评审。</p>
+    </div>
+  </div>
+  <div class="release-meta">
+    <span><b>说明书日期</b>2026-11-16</span>
+    <span><b>基线</b>fable-advisor 6.6.0</span>
+    <span><b>决策依据</b>ADR 0001</span>
+    <span><b>验证插件目录</b>plugins/gemini-advisor/</span>
+  </div>
+</header>
+
+<div class="highlights" aria-label="版本要点">
+  <a class="highlight" href="#section-4"><small>01</small><strong>agy 车道与内置编排兼容</strong><p>通过 <code>swarm{action:"add"}</code> 精确钉死 <code>gemini-4-hydrogen</code> 与 <code>gemini-4-carbon</code> 拨盘；兼容宿主 <code>Orchestrator (Carbon)</code> / <code>Orchestrator (Argon)</code>，免除单流重复套娃。</p></a>
+  <a class="highlight" href="#section-5"><small>02</small><strong>codex 车道聚焦实现与评审</strong><p>确定性运行器 <code>run-codex.mjs</code> 驱动 <code>gpt-6.1-sol</code> 与 <code>gpt-6-astra</code> 服务 <code>worker</code> 与 <code>advisor</code>，状态目录统一迁至 <code>.gemini-advisor/</code>。</p></a>
+  <a class="highlight" href="#section-6"><small>03</small><strong>Antigravity 原生钩子</strong><p><code>hooks.json</code> 置于插件根目录，<code>PreToolUse</code> 与 <code>Stop</code> 输出符合宿主 camelCase 与 stdout JSON 决策协议。</p></a>
+</div>
+
+<div class="part-heading"><span>01</span><h2>本版完整行为</h2></div>
+
+<section class="manual-section" id="section-1" aria-labelledby="heading-1">
+  <h2 id="heading-1"><span class="section-number">01</span>角色、档位、车道与姿态</h2>
+  <p>无论主会话使用什么模型，主代理拥有需求拆解、契约撰写、路由决定与最终验收。四个维度相互正交：</p>
+  <div class="grid cols-2">
+    <div class="card">
+      <strong>两种姿态与内置编排兼容</strong>
+      <ul class="tight">
+        <li><b>编排姿态</b>：交付物一律经过 <code>worker</code> 修改；主代理写五部契约、派发并验收。普通模型会话下，存在上游任务件或用户声明时进入。</li>
+        <li><b>实现姿态</b>：主代理可直接修改交付物，同时按需派发各角色。当主会话运行在宿主内置 <code>Orchestrator (Carbon)</code> 或 <code>Orchestrator (Argon)</code> 且未显式指定编排姿态时，Gemini 单流规划与实现交由宿主内置调度完成（保持实现姿态），仅外派只读 <code>explorer</code>、<code>share</code>/<code>branch</code> 并发隔离 <code>worker</code>、<code>crux</code>/<code>rescue</code> 档位 <code>agy</code> <code>advisor</code> 与 <code>codex</code> 车道。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <strong>三种角色</strong>
+      <ul class="tight">
+        <li><code>explorer</code>：只读检索，独占 <code>agy</code> 车道（Gemini 家族），返回带 <code>file:line</code> 与原文摘录的证据。</li>
+        <li><code>worker</code>：在契约 <code>Files</code> 范围内修改交付物，返回 diff 与验证输出（<code>WORKER REPORT</code>）。</li>
+        <li><code>advisor</code>：只读判断，分「决策」与「验收」两种形状，返回 300 词以内裁决。</li>
+      </ul>
+    </div>
+  </div>
+  <p>档位分 <code>mainstay</code>（主力）、<code>crux</code>（攻坚）、<code>rescue</code>（后援）。默认新任务进入 <code>mainstay</code>；识别关键难点或相互制约条件时首轮可直接进入 <code>crux</code>；<code>rescue</code> 仅在 <code>crux</code> 能力失败后或用户明确声明时进入。</p>
+</section>
+
+<section class="manual-section" id="section-2" aria-labelledby="heading-2">
+  <h2 id="heading-2"><span class="section-number">02</span>两阶段路由与准入规则</h2>
+  <p>第一阶段先确定 <code>(role, tier)</code>。高于 <code>mainstay</code> 时必须给出合法依据种类与非空 <code>ref</code>：<code>explorer</code>/<code>worker</code> 在 <code>crux</code> 接受 <code>key-difficulty</code>、<code>failure</code>、<code>user-declaration</code>，在 <code>rescue</code> 接受 <code>failure</code>、<code>user-declaration</code>；<code>advisor</code> 在 <code>crux</code> 接受 <code>low-confidence</code>、<code>user-declaration</code>，在 <code>rescue</code> 仅接受 <code>user-declaration</code>。</p>
+  <p>第二阶段在填充表对应格子内选择候选：默认选首位及其 <code>*</code> 强度；<code>explorer</code> 仅使用 <code>agy</code> 车道；前端工作优先选 <code>agy</code> 车道，后端与复杂工作优先选 <code>codex</code> 车道，评审优先选与作者不同厂牌的候选。多车道格平手与替换时，<code>worker</code> 默认顺序为 <code>agy › codex</code>，<code>advisor</code> 默认顺序为 <code>codex › agy</code>；若同格内已无可用候选（如 <code>explorer</code> 遇到 <code>swarm</code> 禁用或 <code>advisor</code> 在 <code>mainstay</code> 遇到 <code>codex</code> 不可用），停止并向用户报告不可用，不静默升档。</p>
+  <pre class="mono">Route: role=&lt;explorer|worker|advisor&gt; tier=&lt;mainstay|crux|rescue|same-model&gt; dial=&lt;model&gt;[&lt;effort&gt;] basis=&lt;kind&gt; ref=&lt;text&gt;</pre>
+</section>
+
+<section class="manual-section" id="section-3" aria-labelledby="heading-3">
+  <h2 id="heading-3"><span class="section-number">03</span>升级梯与会话续用</h2>
+  <ul class="tight">
+    <li><b>R1 返工票</b>：验收未通过先按原拨盘在续用窗口与返工上限内返工；契约缺口则发修正契约。</li>
+    <li><b>R2 升档</b>：返工后仍因能力不足失败，升至下一档（<code>mainstay</code> → <code>crux</code> → <code>rescue</code> → 用户），新开干净会话并带接管契约；新型号定位不得低于失败型号，同一型号必须提高强度。</li>
+    <li><b>R3 / R4</b>：同一完整模型最多提升一次；反复工具失败、跑飞或触碰保留项可直接计为能力失败并升档。</li>
+    <li><b>续用窗口与上限</b>：<code>agy</code> 车道为 1 小时（计时起点为 <code>read_board{status:true}</code> 的 <code>last_post_time</code>），<code>codex</code> 车道为 30 分钟（计时起点为回执的 <code>lane_finished_at</code>）；同一会话对同一契约最多首派加两次返工。</li>
+  </ul>
+</section>
+
+<section class="manual-section" id="section-4" aria-labelledby="heading-4">
+  <h2 id="heading-4"><span class="section-number">04</span>agy 车道（原生 swarm）</h2>
+  <p><code>agy</code> 车道通过 Antigravity 内置 <code>swarm</code> 工具组运行。非同模派发必须在 <code>swarm{action:"add"}</code> 中显式传 <code>model</code>（例如 <code>gemini-4-hydrogen-high</code>），并在 <code>brief</code> 首行写 <code>Route:</code>、次行以绝对路径指向 <code>lane-preamble.md</code> 或 <code>lane-preamble-report.md</code>。</p>
+  <ul class="tight">
+    <li>成员命名必须以 <code>explorer-</code>、<code>worker-</code> 或 <code>advisor-</code> 开头；除非用户要求或并发达到 4 个及以上 worker，不额外创建 <code>narrator</code> / <code>monitor</code>。</li>
+    <li><code>explorer</code> 与 <code>advisor</code> 固定 <code>workspace: "inherit"</code>，<code>advisor</code> 禁用 <code>fork</code>；并发 <code>worker</code> 必须用 <code>share</code> 或 <code>branch</code>，且在 <code>kill</code> 前合并提交回主工作树。</li>
+    <li>跟进角色池成员的 <code>post_message</code> 首行必须重申一致的 <code>Route:</code> 行；配额耗尽或升档时须新建替代成员，禁止就地调用 <code>swarm{action:"model"}</code>。</li>
+  </ul>
+</section>
+
+<section class="manual-section" id="section-5" aria-labelledby="heading-5">
+  <h2 id="heading-5"><span class="section-number">05</span>codex 车道（run-codex.mjs）</h2>
+  <p><code>codex</code> 车道服务 <code>worker</code>（<code>implement</code> 模式）与只读 <code>advisor</code>（<code>report</code> 模式），静态白名单为 <code>gpt-6.1-sol</code> 与 <code>gpt-6-astra</code>。将五部契约写入 <code>.gemini-advisor/pending/&lt;slug&gt;.json</code>，通过 <code>run_command</code> 运行 <code>node "&lt;plugin-root&gt;/scripts/run-codex.mjs" --spec ... --cwd ...</code>；后台运行设置 <code>WaitMsBeforeAsync: 500</code> 并结束回合，等待宿主唤醒。</p>
+  <p>runner 会在启动 CLI 前使用 <code>scripts/routing-profile.mjs</code> 校验 <code>role</code>、<code>tier</code>、<code>basis</code> 与拨盘合法性，运行期每 60 秒刷新 <code>.gemini-advisor/running/&lt;spec_hash&gt;.json</code>，退出后执行契约的 <code>verification</code> 列表并写入 <code>.gemini-advisor/receipts/&lt;spec_hash&gt;.json</code> 与完整日志。</p>
+</section>
+
+<section class="manual-section" id="section-6" aria-labelledby="heading-6">
+  <h2 id="heading-6"><span class="section-number">06</span>route gate 与 receipt gate</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <strong>route-gate.py（PreToolUse）</strong>
+      <p>正则匹配 <code>^(?:.*_)?(?:swarm|post_message)$</code>。校验成员前缀、只读隔离与禁 <code>fork</code>、内置 <code>Orchestrator (Carbon)</code> / <code>Orchestrator (Argon)</code> 会话下 <code>worker</code> 的 <code>share</code>/<code>branch</code> 隔离、首行 <code>Route:</code> 行、Gemini 型号归一化与格内匹配、<code>same-model</code> 会话对齐、<code>post_message</code> 与历史 <code>add</code> 的拨盘一致性，并拦截就地切模型与嵌套 <code>Orchestrator</code> 成员。</p>
+    </div>
+    <div class="card">
+      <strong>receipt-gate.py（Stop）</strong>
+      <p>检查 <code>.gemini-advisor/pending/*.json</code> 是否都已有 <code>error_class: "complete"</code> 回执或新鲜的运行中标记（180 秒内）。放行 <code>continuationActive: true</code> 与非 <code>NO_TOOL_CALL</code> 的异常停止原因；未完成时输出 <code>{"decision":"continue"}</code> 提醒主代理处理。</p>
+    </div>
+  </div>
+</section>
+
+<section class="manual-section" id="section-7" aria-labelledby="heading-7">
+  <h2 id="heading-7"><span class="section-number">07</span>交付契约、决策门与验收</h2>
+  <p>每份契约包含 Objective、Files、Interfaces、Constraints 与 Verification 五个部分，不写实现步骤。架构、数据迁移、API 形状、重构策略、推翻方案、改公共接口或跨模块依赖、放宽验收标准以及同一问题连续两次失败时，在决策类型门咨询 <code>advisor</code> 的决策形状。</p>
+  <p>验收按三层执行：Tier 1 对照每条验收标准、验证输出与限路径 diff；Tier 2 针对疑点深读与复核车道自写测试；Tier 3 对关键正确性、同厂牌 diff 与用户指定评审启用 <code>advisor</code> 验收形状（Gemini 写的 diff 优先交给 <code>codex</code> 车道）。全量套件、构建或浏览器验证归批次检查，每个批次落地后运行一次。</p>
+</section>
+
+<section class="manual-section" id="section-8" aria-labelledby="heading-8">
+  <h2 id="heading-8"><span class="section-number">08</span>核定路由档案（填充表）</h2>
+  <p>定位按 <code>midrange</code>（中端）、<code>premium</code>（高端）、<code>flagship</code>（旗舰）三档划分：Gemini 为 <code>gemini-4-hydrogen</code>（midrange，强度固定在 <code>high</code>、<code>xhigh</code>）&lt; <code>gemini-4-carbon</code>（flagship，强度固定在 <code>medium</code>、<code>high</code>）；GPT 为 <code>gpt-6.1-sol</code>（premium）&lt; <code>gpt-6-astra</code>（flagship）。</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>角色</th><th><code>mainstay</code></th><th><code>crux</code></th><th><code>rescue</code></th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>explorer</code></td>
+          <td><code>gemini-4-hydrogen[high]</code></td>
+          <td><code>gemini-4-hydrogen[xhigh]</code></td>
+          <td><code>gemini-4-carbon[medium*, high]</code></td>
+        </tr>
+        <tr>
+          <td><code>worker</code></td>
+          <td><code>gemini-4-hydrogen[high*, xhigh] › gpt-6.1-sol[medium*, high]</code></td>
+          <td><code>gemini-4-carbon[medium] › gpt-6-astra[low*, medium] › gpt-6.1-sol[xhigh*, max]</code></td>
+          <td><code>gemini-4-carbon[high] › gpt-6-astra[high*, xhigh]</code></td>
+        </tr>
+        <tr>
+          <td><code>advisor</code></td>
+          <td><code>gpt-6.1-sol[medium*, high] › gpt-6-astra[low*, medium]</code></td>
+          <td><code>gpt-6.1-sol[xhigh] › gemini-4-carbon[medium] › gpt-6-astra[high]</code></td>
+          <td><code>gpt-6-astra[xhigh] › gemini-4-carbon[high]</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="part-heading"><span>02</span><h2>相对上游 fable-advisor 6.6.0 的改动点（ADR 0001）</h2></div>
+
+<section class="manual-section changes" id="section-9" aria-labelledby="heading-9">
+  <h2 id="heading-9"><span class="section-number">09</span>打包与目录布局切换</h2>
+  <div class="card">
+    <strong>原因与来源</strong><p>Antigravity 原生插件在加载根目录读取 <code>plugin.json</code> 与 <code>hooks.json</code>，且不允许 <code>license</code>、<code>keywords</code> 等未定义顶层字段（参考 <code>agy-hud</code> 与系统插件指南）。</p>
+    <p>将目录由 <code>plugin/.claude-plugin/</code> 与 <code>.claude-plugin/marketplace.json</code> 迁至 <code>plugins/gemini-advisor/</code>，新增根目录 <code>.agents/plugins.json</code> 与 <code>assets/logo.svg</code>，版本号从 <code>0.1.0</code> 起步，状态目录由 <code>.fable-advisor/</code> 改为 <code>.gemini-advisor/</code>。</p>
+  </div>
+</section>
+
+<section class="manual-section changes" id="section-10" aria-labelledby="heading-10">
+  <h2 id="heading-10"><span class="section-number">10</span>车道裁剪与 agy 车道落地</h2>
+  <div class="card">
+    <strong>删除项</strong><p>完整剔除 <code>run-grok.mjs</code>、<code>cursor-hooks/</code>、<code>scripts/install-user-level.py</code>、<code>plugin/agents/*.md</code>（Claude Code 角色文件）、<code>lanes-claude-code.md</code>、<code>lanes-cursor.md</code>、<code>handoff-lane.md</code> 与 <code>lanes-other-hosts.md</code>。</p>
+    <strong>新增与备选策略</strong><p>由于 Antigravity 的 <code>invoke_subagent</code> 仅提供四档抽象模型参数，<code>0.1.0</code> 选择原生 <code>swarm</code> 工具组实现可指定具体型号与强度的 <code>agy</code> 车道（见 <code>lanes-agy.md</code>）。若真实试用显示 <code>swarm</code> 协同过重，可按 <code>ADR 0001</code> 切换为与 <code>run-codex.mjs</code> 同构的 <code>run-agy.mjs</code>（<code>agy -p</code>）。</p>
+  </div>
+</section>
+
+<section class="manual-section changes" id="section-11" aria-labelledby="heading-11">
+  <h2 id="heading-11"><span class="section-number">11</span>钩子契约与路由门重写</h2>
+  <div class="card">
+    <strong>Antigravity 协议适配</strong><p><code>hooks.json</code> 改为扁平 <code>Stop</code> 与分组 <code>PreToolUse</code> 结构，移除 Claude Code 专有字段 <code>statusMessage</code> 与退出码 2 拦截；所有钩子均退出码 <code>0</code> 并输出 <code>decision</code> JSON。</p>
+    <p><code>route-gate.py</code> 从校验 Claude Code 的 <code>Agent|SendMessage</code> 与子代理 jsonl，重写为校验 <code>swarm</code>（<code>add</code> / <code>model</code>）与 <code>post_message</code>，支持从 <code>modelName</code> 与 <code>transcript_full.jsonl</code> 读取当前会话 Gemini 型号与历史 <code>add</code> 拨盘。</p>
+  </div>
+</section>
+
+<section class="manual-section changes" id="section-12" aria-labelledby="heading-12">
+  <h2 id="heading-12"><span class="section-number">12</span>测试集、协调件与安装流程</h2>
+  <div class="card">
+    <strong>八套验证与无残留检查</strong><p>同步更新 <code>test_zh_mirror.py</code>、<code>test_shipped_wording.py</code>（新增 Gemini 散写型号检测与旧车道关键词零泄露断言）、<code>test_routing_profile_parity.py</code>、<code>test_receipt_gate.py</code>、<code>test_route_gate.py</code> 以及剔除 Grok 后的三套 Codex 运行器合同/生命周期测试。</p>
+    <p>本地安装前运行 <code>agy plugin validate plugins/gemini-advisor --strict --json</code> 确认零警告，随后执行 <code>agy plugin install &lt;repo&gt;/plugins/gemini-advisor</code> 即可使用。</p>
+  </div>
+</section>
+
+<footer>
+  <div class="footer-title"><span>gemini-advisor · v0.1.0 版本说明书</span><a href="#overview">返回顶部</a></div>
+  <p>对应协调文档：<code>CONTEXT.md</code>、<code>AGENTS.md</code>、<code>docs/adr/0001-agy-swarm-and-codex-dual-lane-fork.md</code>。</p>
+</footer>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "gemini-advisor",
+  "displayName": "Gemini Advisor",
+  "version": "0.2.0",
+  "description": "Role pool for Antigravity: any model can run the main agent in orchestrating or implementing posture, dispatching explorer, worker, and advisor across mainstay, crux, and rescue tiers through the agy and codex lanes.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "IpiggyI",
+    "url": "https://github.com/IpiggyI"
+  },
+  "repository": "https://github.com/IpiggyI/gemini-advisor",
+  "suggestedPrompts": [
+    "Design this feature in orchestrating posture, consult the advisor at decision points, and delegate implementation",
+    "Dispatch parallel explorers across independent modules and synthesize file:line evidence",
+    "Run an independent Tier 3 advisor acceptance review on the current contract and diff"
+  ]
+}

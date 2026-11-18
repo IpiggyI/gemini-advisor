@@ -1,0 +1,57 @@
+# Plugin release & local update
+
+How a change in this repo reaches the installed Antigravity plugin on this machine (WSL + Windows).
+
+## 0. Write the version manual
+
+Write `docs/manuals/<version>.html` before bumping the version field. The version manual is a self-contained Chinese HTML with two parts: a full description of this version's behaviour, and every change since the previous version (or relative to upstream `fable-advisor 6.6.0` for `0.1.0`). A release does not proceed without it.
+
+## 1. Bump the version
+
+Update `version` in `plugins/gemini-advisor/plugin.json`:
+- Major only for a disruptive change, and only after the user confirms it.
+- Minor for incompatible runner/hook fields, profile cell changes, and doctrine changes.
+- Patch for text-only fixes.
+
+## 1b. Sync the Chinese mirror and run verification
+
+Every `plugins/gemini-advisor/**/*.md` touched by the release has a twin at the same relative path under `docs/zh/` (see `AGENTS.md`, "Chinese mirror of runtime docs"). Update the twins in the same commit and run:
+
+```bash
+agy plugin validate plugins/gemini-advisor --strict --json
+python3 tests/test_zh_mirror.py
+python3 tests/test_shipped_wording.py
+python3 tests/test_routing_profile_parity.py
+python3 tests/test_receipt_gate.py
+python3 tests/test_route_gate.py
+python3 tests/test_runner_contract.py
+python3 tests/test_runner_lifecycle.py
+```
+
+## 2. Commit and push
+
+Stage the release files by name, review the staged diff, then commit and push:
+
+```bash
+git add plugins/gemini-advisor/ docs/zh/ docs/manuals/<version>.html <other files of this release>
+git diff --cached --stat
+git commit && git push origin main
+```
+
+Not `git add -A`: `.scratch/` is tracked and `outputs/` is not ignored by default, so `-A` can sweep in-flight files into a release commit.
+
+## 3. Install or update locally (WSL & Windows)
+
+On WSL:
+
+```bash
+agy plugin install /home/hyy/develop/personal/GitHub/gemini-advisor/plugins/gemini-advisor
+```
+
+On Windows (from WSL or PowerShell):
+
+```bash
+agy plugin install <windows-checkout-path>/plugins/gemini-advisor
+```
+
+Start a fresh Antigravity session or reload plugins so the new hooks, skills, and routing profile take effect.
