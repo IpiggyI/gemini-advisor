@@ -40,18 +40,14 @@ git commit && git push origin main
 
 Not `git add -A`: `.scratch/` is tracked and `outputs/` is not ignored by default, so `-A` can sweep in-flight files into a release commit.
 
-## 3. Install or update locally (WSL & Windows)
+## 3. Install or update (WSL & Windows)
 
-On WSL:
-
-```bash
-agy plugin install /home/hyy/develop/personal/GitHub/gemini-advisor/plugins/gemini-advisor
-```
-
-On Windows (from WSL or PowerShell):
+After pushing to `origin main`, run the official GitHub install on both WSL and Windows (close any running Antigravity Desktop instance on Windows first so the plugin directory is not locked):
 
 ```bash
-agy plugin install <windows-checkout-path>/plugins/gemini-advisor
+agy plugin install https://github.com/IpiggyI/gemini-advisor
 ```
+
+For unreleased local testing before pushing, install from the local plugin directory (`agy plugin install ./plugins/gemini-advisor`).
 
 Start a fresh Antigravity session or reload plugins so the new hooks, skills, and routing profile take effect.

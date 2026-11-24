@@ -33,11 +33,17 @@ Tiers `mainstay`, `crux`, and `rescue` are orthogonal to role. New work starts i
 
 ## Install
 
-Validate and install from this checkout:
+Install directly from GitHub (Linux, macOS, WSL, and Windows):
 
 ```bash
-agy plugin validate /home/hyy/develop/personal/GitHub/gemini-advisor/plugins/gemini-advisor --strict --json
-agy plugin install /home/hyy/develop/personal/GitHub/gemini-advisor/plugins/gemini-advisor
+agy plugin install https://github.com/IpiggyI/gemini-advisor
+```
+
+Or validate and install from a local checkout during development:
+
+```bash
+agy plugin validate plugins/gemini-advisor --strict --json
+agy plugin install ./plugins/gemini-advisor
 ```
 
 ## Requirements
