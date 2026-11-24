@@ -28,6 +28,7 @@ ANTIGRAVITY = {
         ],
         "crux": [
             "gemini-4-hydrogen[xhigh]",
+            "gemini-4-neon[high]",
         ],
         "rescue": [
             "gemini-4-carbon[high]",
@@ -38,11 +39,14 @@ ANTIGRAVITY = {
         "mainstay": [
             "gemini-4-hydrogen[high]",
             "gemini-4-hydrogen[xhigh]",
+            "gemini-4-neon[high]",
+            "gemini-4-neon[medium]",
             "gpt-6.2-sol[high]",
             "gpt-6.2-sol[medium]",
         ],
         "crux": [
             "gemini-4-carbon[medium]",
+            "gemini-4-neon[xhigh]",
             "gpt-6.2-astra[low]",
             "gpt-6.2-astra[medium]",
             "gpt-6.2-sol[max]",
@@ -56,6 +60,8 @@ ANTIGRAVITY = {
     },
     "advisor": {
         "mainstay": [
+            "gemini-4-neon[high]",
+            "gemini-4-neon[medium]",
             "gpt-6.2-astra[low]",
             "gpt-6.2-astra[medium]",
             "gpt-6.2-sol[high]",

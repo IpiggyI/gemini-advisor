@@ -10,23 +10,38 @@ import time
 
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HOOK = os.path.join(REPO_ROOT, "plugins", "gemini-advisor", "hooks", "receipt-gate.py")
+PLUGIN_ROOT = os.path.join(REPO_ROOT, "plugins", "gemini-advisor")
+HOOK = os.path.join(PLUGIN_ROOT, "hooks", "receipt-gate.py")
+HOOKS_JSON = os.path.join(PLUGIN_ROOT, "hooks.json")
 
 
-def run_hook(cwd, stdin_payload):
+def run_hook(cwd, stdin_payload, extra_env=None):
     """Run receipt-gate.py with the given stdin (str or dict). Returns (CompletedProcess, parsed_json)."""
-    stdin_text = json.dumps(stdin_payload) if isinstance(stdin_payload, dict) else stdin_payload
+    env = os.environ.copy()
+    if extra_env:
+        for k, v in extra_env.items():
+            if v is None:
+                env.pop(k, None)
+            else:
+                env[k] = v
+    raw = (
+        json.dumps(stdin_payload, ensure_ascii=False)
+        if isinstance(stdin_payload, dict)
+        else stdin_payload
+    ).encode("utf-8")
     result = subprocess.run(
         [sys.executable, HOOK],
-        input=stdin_text,
+        input=raw,
         capture_output=True,
-        text=True,
+        env=env,
         cwd=cwd,
     )
+    stdout = result.stdout.decode("utf-8")
+    stderr = result.stderr.decode("utf-8")
     assert result.returncode == 0, "expected exit 0, got %s stderr=%r stdout=%r" % (
-        result.returncode, result.stderr, result.stdout)
-    assert result.stderr == "", "expected empty stderr, got %r" % result.stderr
-    return result, json.loads(result.stdout)
+        result.returncode, stderr, stdout)
+    assert stderr == "", "expected empty stderr, got %r" % stderr
+    return result, json.loads(stdout)
 
 
 def write_pending_spec(tmpdir, name, content):
@@ -166,6 +181,43 @@ def case_12_workspace_paths_fallback():
         assert "ws.json" in out.get("reason", ""), out
 
 
+def case_13_utf8_stdin_and_hooks_json_launcher():
+    hooks = json.load(open(HOOKS_JSON, encoding="utf-8"))
+    stop_cmd = hooks["receipt-gate"]["Stop"][0]["command"]
+    with tempfile.TemporaryDirectory() as tmp:
+        write_pending_spec(tmp, "zh.json", b'{"task":"zh"}')
+        payload = {"cwd": tmp, "lastUserInput": "请修复 Windows 钩子问题"}
+        ascii_env = {"PYTHONIOENCODING": "ascii", "PYTHONUTF8": "0", "LC_ALL": "C"}
+        _, out = run_hook(tmp, payload, extra_env=ascii_env)
+        assert out.get("decision") == "continue", out
+        assert "zh.json" in out.get("reason", ""), out
+
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        res = subprocess.run(
+            ["/bin/sh", "-c", stop_cmd],
+            input=raw,
+            capture_output=True,
+            cwd=PLUGIN_ROOT,
+        )
+        assert res.returncode == 0 and res.stderr == b"", res
+        data = json.loads(res.stdout.decode("utf-8"))
+        assert data.get("decision") == "continue" and "zh.json" in data.get("reason", ""), data
+
+        env = os.environ.copy()
+        env["PATH"] = ""
+        fail_open = subprocess.run(
+            ["/bin/sh", "-c", stop_cmd],
+            input=raw,
+            capture_output=True,
+            env=env,
+            cwd=PLUGIN_ROOT,
+        )
+        assert fail_open.returncode == 0, fail_open
+        assert json.loads(fail_open.stdout.decode("utf-8")) == {"decision": "allow"}, fail_open.stdout
+        assert "receipt gate skipped: python runtime missing" in fail_open.stderr.decode("utf-8"), fail_open.stderr
+        assert not os.path.exists(os.path.join(PLUGIN_ROOT, "NUL")), "stray NUL file created"
+
+
 CASES = [
     ("1: no pending dir → allow", case_1_no_pending_dir),
     ("2: complete receipt → allow", case_2_complete_receipt),
@@ -179,6 +231,7 @@ CASES = [
     ("10: stale running marker → continue", case_10_stale_marker_blocks),
     ("11: marker covers only its own spec → continue naming orphan", case_11_marker_covers_only_its_spec),
     ("12: workspacePaths fallback when cwd absent", case_12_workspace_paths_fallback),
+    ("13: UTF-8 stdin under ASCII locale and hooks.json sh launcher", case_13_utf8_stdin_and_hooks_json_launcher),
 ]
 
 

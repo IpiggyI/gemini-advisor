@@ -37,10 +37,12 @@ MENTION_RE = re.compile(r"(?<![A-Za-z0-9_])@(#[A-Za-z0-9_-]+|[A-Za-z0-9_-]+)")
 ORCHESTRATOR_SLUGS = {
     "gemini-pro-orchestrator",
     "gemini-pro-orchestrator-argon",
+    "gemini-pro-orchestrator-neon",
 }
 ORCH_DISPLAY_TO_SLUG = {
     "Orchestrator (Carbon)".lower(): "gemini-pro-orchestrator",
     "Orchestrator (Argon)".lower(): "gemini-pro-orchestrator-argon",
+    "Orchestrator (Neon)".lower(): "gemini-pro-orchestrator-neon",
 }
 DISPLAY_MODEL_RE = re.compile(
     r"^gemini\s+([0-9]+(?:\.[0-9]+)?)\s+([a-z0-9]+)\s*\((low|medium|high|xhigh|max)\)$"
@@ -673,9 +675,15 @@ def evaluate(raw):
     return None
 
 
+def read_stdin_utf8():
+    return sys.stdin.buffer.read().decode("utf-8")
+
+
 def main():
     try:
-        reason = evaluate(sys.stdin.read())
+        reason = evaluate(read_stdin_utf8())
+    except UnicodeDecodeError:
+        reason = "stdin is not valid UTF-8"
     except Exception as exc:
         reason = "unexpected error: %s" % exc
     if reason:

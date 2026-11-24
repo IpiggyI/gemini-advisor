@@ -6,7 +6,7 @@
 
 ## Postures, roles, and tiers
 
-- **Orchestrating posture**: deliverables change only through a `worker`; the main agent (architect) writes delivery contracts, routes dispatches, and verifies deliverables. Activated by user instruction or an existing upstream task artifact (except on `Orchestrator (Carbon)` / `Orchestrator (Argon)`, which handle single-stream Gemini planning and implementation in-session unless orchestrating posture is explicitly requested).
+- **Orchestrating posture**: deliverables change only through a `worker`; the main agent (architect) writes delivery contracts, routes dispatches, and verifies deliverables. Activated by user instruction or an existing upstream task artifact (except on `Orchestrator (Carbon)` / `Orchestrator (Argon)` / `Orchestrator (Neon)`, which handle single-stream Gemini planning and implementation in-session unless orchestrating posture is explicitly requested).
 - **Implementing posture**: the main agent may edit deliverables directly while still dispatching `explorer`, `worker`, and `advisor` as needed.
 
 | Role | Permissions | Returns |
@@ -21,14 +21,14 @@ Tiers `mainstay`, `crux`, and `rescue` are orthogonal to role. New work starts i
 
 | Lane | Family | Mechanism |
 |---|---|---|
-| `agy` lane | Gemini (`gemini-4-hydrogen`, `gemini-4-carbon`) | In-process `swarm` (`swarm`, `post_message`, `read_board`, `swarm_wait`) with pinned `<model>-<effort>` and `workspace` isolation (`share`/`branch` for concurrent writers); sole lane for `explorer`, preferred for frontend `worker` |
+| `agy` lane | Gemini (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`) | In-process `swarm` (`swarm`, `post_message`, `read_board`, `swarm_wait`) with pinned `<model>-<effort>` and `workspace` isolation (`share`/`branch` for concurrent writers); sole lane for `explorer`, preferred for frontend `worker` |
 | `codex` lane | GPT (`gpt-6.2-sol`, `gpt-6.2-astra`) | `scripts/run-codex.mjs` runner invoking `codex exec` / `codex exec resume`, storing specs and receipts under `.gemini-advisor/`; serves `worker` and `advisor`, preferred for backend and complex work |
 
-`explorer` runs exclusively on the `agy` lane. Domain specialties route frontend `worker` work to the `agy` lane and backend work to the `codex` lane. For ties and replacements in multi-lane cells, the default order is `agy` lane › `codex` lane for `worker`, and `codex` lane › `agy` lane for `advisor` so reviews default to cross-vendor GPT judgment. When the host session runs on `Orchestrator (Carbon)` (`gemini-pro-orchestrator`) or `Orchestrator (Argon)` (`gemini-pro-orchestrator-argon`), single-stream Gemini work stays in-session and dispatches cover read-only `explorer`, concurrent `share`/`branch` isolated `worker`s, `crux`/`rescue` `agy` `advisor`, and the `codex` lane. The bundled fill table lives in [`routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md).
+`explorer` runs exclusively on the `agy` lane. Domain specialties route frontend `worker` work to the `agy` lane and backend work to the `codex` lane. For ties and replacements in multi-lane cells, the default order is `agy` lane › `codex` lane for `worker`, and `codex` lane › `agy` lane for `advisor` so reviews default to cross-vendor GPT judgment. When the host session runs on `Orchestrator (Carbon)` (`gemini-pro-orchestrator`), `Orchestrator (Argon)` (`gemini-pro-orchestrator-argon`), or `Orchestrator (Neon)` (`gemini-pro-orchestrator-neon`), single-stream Gemini work stays in-session and dispatches cover read-only `explorer`, concurrent `share`/`branch` isolated `worker`s, `agy` `advisor`, and the `codex` lane. The bundled fill table lives in [`routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md).
 
 ## Mechanical gates
 
-- **Route gate (`hooks/route-gate.py`, `PreToolUse`)**: validates every `swarm` and role-pool `post_message` call for role-prefixed member naming (`explorer-*`, `worker-*`, `advisor-*`), read-only workspace isolation (`inherit`), context-clean `advisor` (`fork` forbidden), `share`/`branch` isolation on `agy`-lane `worker`s in `Orchestrator (Carbon)` / `Orchestrator (Argon)` sessions, line-1 `Route:` declaration, model normalization against `Antigravity candidates`, `crux` / `rescue` basis syntax, `same-model` session alignment, and target dial matching on `post_message`.
+- **Route gate (`hooks/route-gate.py`, `PreToolUse`)**: validates every `swarm` and role-pool `post_message` call for role-prefixed member naming (`explorer-*`, `worker-*`, `advisor-*`), read-only workspace isolation (`inherit`), context-clean `advisor` (`fork` forbidden), `share`/`branch` isolation on `agy`-lane `worker`s in `Orchestrator (Carbon)` / `Orchestrator (Argon)` / `Orchestrator (Neon)` sessions, line-1 `Route:` declaration, model normalization against `Antigravity candidates`, `crux` / `rescue` basis syntax, `same-model` session alignment, and target dial matching on `post_message`.
 - **Receipt gate (`hooks/receipt-gate.py`, `Stop`)**: blocks stopping with `decision: "continue"` while any queued `.gemini-advisor/pending/<slug>.json` spec lacks a `complete` receipt and has no fresh `.gemini-advisor/running/<sha256>.json` marker.
 
 ## Install
@@ -69,4 +69,5 @@ python3 tests/test_route_gate.py
 python3 tests/test_runner_contract.py
 python3 tests/test_runner_lifecycle.py
 node tests/test_runner_lifecycle_windows.cjs
+node tests/test_hooks_windows.cjs
 ```

@@ -3,7 +3,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "payload=$(cat); if python3 -c 'pass' >/dev/null 2>&1; then R=python3; elif python -c 'pass' >/dev/null 2>&1; then R=python; elif py -c 'pass' >/dev/null 2>&1; then R=py; else R=; fi; if [ -n \"$R\" ]; then printf '%s' \"$payload\" | \"$R\" ./hooks/receipt-gate.py; else echo 'gemini-advisor receipt gate skipped: python runtime missing (fail open)' >&2; printf '%s\\n' '{\"decision\":\"allow\"}'; fi",
+        "command": "set _='& hooks\\run-hook.cmd receipt-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh receipt-gate",
         "timeout": 10
       }
     ]
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "payload=$(cat); if python3 -c 'pass' >/dev/null 2>&1; then R=python3; elif python -c 'pass' >/dev/null 2>&1; then R=python; elif py -c 'pass' >/dev/null 2>&1; then R=py; else R=; fi; if [ -n \"$R\" ]; then printf '%s' \"$payload\" | \"$R\" ./hooks/route-gate.py; else echo 'gemini-advisor route gate skipped: python runtime missing (fail open)' >&2; printf '%s\\n' '{\"decision\":\"allow\"}'; fi",
+            "command": "set _='& hooks\\run-hook.cmd route-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh route-gate",
             "timeout": 10
           }
         ]

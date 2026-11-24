@@ -62,9 +62,9 @@ LOOSE_RES = [
     re.compile(r"\b(?:haiku|sonnet|opus|fable)[ -]?\d+\.\d+", re.I),
     re.compile(r"\b(?:haiku|sonnet|opus|fable|grok|gemini)\d", re.I),
     re.compile(r"(?<![\w.-])(?:6(?:\.\d)?-)?(?:sol|luna|astra)\b(?!-)"),
-    re.compile(r"(?<![\w.-])(?:4-)?(?:carbon|argon|hydrogen)\b(?!-)"),
+    re.compile(r"(?<![\w.-])(?:4-)?(?:carbon|argon|hydrogen|neon)\b(?!-)"),
     re.compile(r"\bGPT-\d+(?:\.\d+)? (?:Luna|Sol|Astra)\b"),
-    re.compile(r"\bGemini \d+(?:\.\d+)? (?:Flash|Argon|Carbon|Hydrogen)\b"),
+    re.compile(r"\bGemini \d+(?:\.\d+)? (?:Flash|Argon|Carbon|Hydrogen|Neon)\b"),
 ]
 LEGACY_RES = [
     re.compile(r"\b(?:grok|cursor|fable-advisor|handoff-lane|claude-plugin)\b", re.I),
@@ -75,6 +75,7 @@ EXCLUDED_MODEL_RES = [
 ]
 FIXED_EFFORT_BOUNDS = {
     "gemini-4-hydrogen": ("high", "xhigh"),
+    "gemini-4-neon": ("medium", "high", "xhigh"),
     "gemini-4-carbon": ("medium", "high"),
 }
 ANCHOR_ID_RE = re.compile(r"^[a-z]+(?:-[0-9a-z.]+)+$")

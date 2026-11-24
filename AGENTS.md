@@ -50,8 +50,8 @@ Text that ships under `plugins/gemini-advisor/**`, together with its `docs/zh/**
 
 ### Canonical notation for the user's declarations
 
-The user often declares models and dials in loose notation: `carbon`, `hydrogen`, `6-sol`, `astra[low, medium]`. Every artifact writes them in canonical form, with no note on the original spelling:
-- models as the full id in the routing profile's anchor list (`gemini-4-hydrogen`, `gemini-4-carbon`, `gpt-6.2-sol`, `gpt-6.2-astra`);
+The user often declares models and dials in loose notation: `carbon`, `neon`, `hydrogen`, `6-sol`, `astra[low, medium]`. Every artifact writes them in canonical form, with no note on the original spelling:
+- models as the full id in the routing profile's anchor list (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gpt-6.2-sol`, `gpt-6.2-astra`);
 - dials as `model[a*, b]` (`CONTEXT.md`, "拨盘"); a multi-effort dial without `*` gets it on the first listed effort, and a single-effort dial takes no `*`.
 
 Verbatim quotes of the user in specs and discussion records stay as written. Ask only when a loose name fits more than one model.

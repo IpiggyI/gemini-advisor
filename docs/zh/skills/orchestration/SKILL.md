@@ -24,7 +24,7 @@ description: "Antigravity 中委派工作的角色（explorer / worker / advisor
 
 任一角色在两种姿态下都可派发；实现姿态从不意味着跳过派发。
 
-**选择器。** 用户声明或上游姿态指示优先。两者都无时，若宿主会话运行在 `Orchestrator (Carbon)`（`gemini-pro-orchestrator`）或 `Orchestrator (Argon)`（`gemini-pro-orchestrator-argon`），Antigravity 已在主会话内自动调度规划与 Gemini 单流实现（`gemini-4-hydrogen`）：即使存在上游任务件，Gemini 单流工作也默认保持实现姿态，仅向外派发只读 `explorer`（`agy` 车道）、带独立工作区的并发 `worker`（`agy` 车道配 `workspace: "share"` 或 `"branch"`，或 `codex` worktree）、`codex` 车道（`worker` 或 `advisor`），以及 `crux` 或 `rescue` 档位的 `agy` 车道 `advisor` 评审。其他会话模型下，存在上游任务件（issue、spec、任务文件）即为编排姿态，否则为实现姿态。
+**选择器。** 用户声明或上游姿态指示优先。两者都无时，若宿主会话运行在 `Orchestrator (Carbon)`（`gemini-pro-orchestrator`）、`Orchestrator (Argon)`（`gemini-pro-orchestrator-argon`）或 `Orchestrator (Neon)`（`gemini-pro-orchestrator-neon`），Antigravity 已在主会话内自动调度规划与 Gemini 单流实现（`gemini-4-hydrogen`）：即使存在上游任务件，Gemini 单流工作也默认保持实现姿态，仅向外派发只读 `explorer`（`agy` 车道）、带独立工作区的并发 `worker`（`agy` 车道配 `workspace: "share"` 或 `"branch"`，或 `codex` worktree）、`codex` 车道（`worker` 或 `advisor`），以及 `agy` 车道 `advisor` 评审。其他会话模型下，存在上游任务件（issue、spec、任务文件）即为编排姿态，否则为实现姿态。
 
 姿态相对派发而言：一条车道对自己的契约处于实现姿态，对它再派出的助手处于编排姿态。
 
@@ -98,7 +98,7 @@ Route: role=<explorer|worker|advisor> tier=<mainstay|crux|rescue|same-model> dia
 
 **第二阶段——格内选择。** 无特别声明时，取格内第一个候选及其 `*` 默认拨盘。当任务落在该档案为某候选声明的擅长点上时改选它（价格低也算擅长点）。`explorer` 仅使用 `agy` 车道；多车道并存格内的同等适用与替代顺序遵循档案的车道默认顺序（`worker` 为 `agy` 车道 › `codex` 车道；`advisor` 为 `codex` 车道 › `agy` 车道）。
 
-**改道。** 某个候选不可用或超时（整条车道不可用、单个候选不可用、`agy` 配额耗尽、或 codex runner 启动失败）时，将原契约不改内容地转交同格另一个候选，按档案车道默认顺序选择并披露；这不计为能力失败。当 `codex` 不可用且同格存在 `agy` 车道候选时，回退到该候选，并披露由此失去的跨厂商评审。若同格内已无可用候选（例如 `explorer` 遇到 `swarm` 不可用，或 `advisor` 在 `mainstay` 遇到 `codex` 不可用），停止并向用户报告不可用，禁止在无 `user-declaration` 依据的情况下自动升档。可用性通过真实派发或 `swarm{action:"models"}` 的配额报错判断，而非事前探测。
+**改道。** 某个候选不可用或超时（整条车道不可用、单个候选不可用、`agy` 配额耗尽、或 codex runner 启动失败）时，将原契约不改内容地转交同格另一个候选，按档案车道默认顺序选择并披露；这不计为能力失败。当 `codex` 不可用且同格存在 `agy` 车道候选时，回退到该候选，并披露由此失去的跨厂商评审。若同格内已无可用候选（例如 `explorer` 遇到 `swarm` 不可用，或双车道均不可用），停止并向用户报告不可用，禁止在无 `user-declaration` 依据的情况下自动升档。可用性通过真实派发或 `swarm{action:"models"}` 的配额报错判断，而非事前探测。
 
 **升级梯。** R1：验收未过先发返工票，维持原拨盘，在续用窗口与返工上限内沿用原会话；若是契约缺口，则按相同条款发出修正契约；超出窗口或上限时见「会话续用」。R2：返工票仍失败且归因为能力不足，记为一次能力失败：升至下一档（`mainstay` → `crux` → `rescue` → 用户），开新会话并带接管契约（原契约、上轮报告、回执或消息板 `#seq` 证据）。按任务选下一档型号，在档案定位排名中不得低于失败型号，除非该格没有其他候选；若沿用同一型号必须提高强度；不同型号之间不比较强度名。R3：同一型号最多提升一次，按完整型号标识计数。R4：执行中出现严重问题（工具反复失败、跑飞、触碰保留项）可跳过返工票，直接记为一次能力失败并升档。环境问题与契约缺口都不计为失败。首轮即在 `crux` 的任务失败一次进 `rescue`；`rescue` 失败交给用户。
 

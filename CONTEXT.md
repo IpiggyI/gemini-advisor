@@ -81,7 +81,7 @@ _Avoid_: 事先探测 Codex 登录态；在 `run_command` 外再包 `sleep` / `w
 ### 姿态
 
 **姿态（posture）**:
-主代理对交付物的关系，只有两种：编排、实现。两者只差一条规则——是否亲手改交付物；派发任一角色在两种姿态下都可用。选择器是用户声明或上层指示；两者都无时，内置 `Orchestrator (Carbon)` / `Orchestrator (Argon)` 会话对 Gemini 单流工作保持实现姿态（仅外派只读 `explorer`、并发隔离 `worker`、跨厂 `codex` 车道及 `crux`/`rescue` `agy` `advisor`），其余模型下存在上游任务件即为编排姿态。
+主代理对交付物的关系，只有两种：编排、实现。两者只差一条规则——是否亲手改交付物；派发任一角色在两种姿态下都可用。选择器是用户声明或上层指示；两者都无时，内置 `Orchestrator (Carbon)` / `Orchestrator (Argon)` / `Orchestrator (Neon)` 会话对 Gemini 单流工作保持实现姿态（仅外派只读 `explorer`、并发隔离 `worker`、跨厂 `codex` 车道及 `agy` `advisor`），其余模型下存在上游任务件即为编排姿态。
 _Avoid_: 用普通单模型身份推断姿态；在内置 `Orchestrator` 会话下再套一层单写入者 `agy` `swarm` `worker`；把「实现姿态」读成「不派子代理」。
 
 **编排姿态**:

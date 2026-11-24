@@ -23,30 +23,56 @@ def run_hook(payload, plugin_root=PLUGIN_ROOT, extra_env=None):
                 env.pop(k, None)
             else:
                 env[k] = v
-    text = json.dumps(payload) if isinstance(payload, dict) else payload
+    raw = (json.dumps(payload, ensure_ascii=False) if isinstance(payload, dict) else payload).encode("utf-8")
     return subprocess.run(
         [sys.executable, HOOK],
-        input=text,
+        input=raw,
         capture_output=True,
-        text=True,
         env=env,
         cwd=plugin_root,
     )
 
 
+def run_hooks_json_command(command, payload, plugin_root=PLUGIN_ROOT, extra_env=None):
+    env = os.environ.copy()
+    env["PLUGIN_ROOT"] = plugin_root
+    if extra_env:
+        for k, v in extra_env.items():
+            if v is None:
+                env.pop(k, None)
+            else:
+                env[k] = v
+    raw = (json.dumps(payload, ensure_ascii=False) if isinstance(payload, dict) else payload).encode("utf-8")
+    return subprocess.run(
+        ["/bin/sh", "-c", command],
+        input=raw,
+        capture_output=True,
+        env=env,
+        cwd=plugin_root,
+    )
+
+
+def decode_stream(stream):
+    return stream.decode("utf-8") if isinstance(stream, bytes) else stream
+
+
 def assert_allow(result):
+    stdout = decode_stream(result.stdout)
+    stderr = decode_stream(result.stderr)
     assert result.returncode == 0, "exit %s stderr=%r stdout=%r" % (
-        result.returncode, result.stderr, result.stdout)
-    assert result.stderr == "", result.stderr
-    data = json.loads(result.stdout)
+        result.returncode, stderr, stdout)
+    assert stderr == "", stderr
+    data = json.loads(stdout)
     assert data == {"decision": "allow"}, data
 
 
 def assert_deny(result, fragment):
+    stdout = decode_stream(result.stdout)
+    stderr = decode_stream(result.stderr)
     assert result.returncode == 0, "exit %s stderr=%r stdout=%r" % (
-        result.returncode, result.stderr, result.stdout)
-    assert result.stderr == "", result.stderr
-    data = json.loads(result.stdout)
+        result.returncode, stderr, stdout)
+    assert stderr == "", stderr
+    data = json.loads(stdout)
     assert data.get("decision") == "deny", data
     reason = data.get("reason", "")
     assert reason.startswith("gemini-advisor route gate: "), reason
@@ -165,7 +191,7 @@ def case_09_readonly_workspace_share_denied():
     )
 
 
-def case_10_advisor_fork_and_mainstay_empty_cell_denied():
+def case_10_advisor_fork_mainstay_neon_and_empty_cell_denied():
     brief = "Route: role=advisor tier=crux dial=gemini-4-carbon[medium] basis=low-confidence ref=uncertain boundary\nRead preamble."
     assert_deny(
         run_hook(swarm_payload({
@@ -183,19 +209,54 @@ def case_10_advisor_fork_and_mainstay_empty_cell_denied():
         "model": "gemini-4-carbon-medium",
         "brief": brief,
     })))
-    mainstay_brief = "Route: role=advisor tier=mainstay dial=gemini-4-hydrogen[high]\nRead preamble."
-    assert_deny(
-        run_hook(swarm_payload({
+    for model_arg, dial in (
+        ("gemini-4-neon-medium", "gemini-4-neon[medium]"),
+        ("gemini-4-neon-high", "gemini-4-neon[high]"),
+        ("Gemini 4 Neon (High)", "gemini-4-neon[high]"),
+    ):
+        assert_allow(run_hook(swarm_payload({
             "action": "add",
-            "name": "advisor-arch",
-            "model": "gemini-4-hydrogen-high",
-            "brief": mainstay_brief,
-        })),
-        "no Gemini dials in cell",
-    )
+            "name": "advisor-review",
+            "model": model_arg,
+            "brief": "Route: role=advisor tier=mainstay dial=%s\nRead preamble." % dial,
+        })))
+    wrong_mainstay_brief = "Route: role=advisor tier=mainstay dial=gemini-4-hydrogen[high]\nRead preamble."
+    res_wrong = run_hook(swarm_payload({
+        "action": "add",
+        "name": "advisor-arch",
+        "model": "gemini-4-hydrogen-high",
+        "brief": wrong_mainstay_brief,
+    }))
+    assert_deny(res_wrong, "outside advisor mainstay")
+    assert_deny(res_wrong, "legal dials: gemini-4-neon[high], gemini-4-neon[medium]")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        profile_dir = os.path.join(tmp, "skills", "orchestration")
+        os.makedirs(profile_dir, exist_ok=True)
+        with open(os.path.join(profile_dir, "routing-profile.md"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "## Antigravity candidates\n\n"
+                "| Role | `mainstay` | `crux` | `rescue` |\n"
+                "|---|---|---|---|\n"
+                "| explorer | gemini-4-hydrogen[high] | gemini-4-hydrogen[xhigh] | gemini-4-carbon[medium*, high] |\n"
+                "| worker | gemini-4-hydrogen[high] | gemini-4-carbon[medium] | gemini-4-carbon[high] |\n"
+                "| advisor | gpt-6.2-sol[medium*, high] | gemini-4-carbon[medium] | gemini-4-carbon[high] |\n"
+            )
+        assert_deny(
+            run_hook(
+                swarm_payload({
+                    "action": "add",
+                    "name": "advisor-arch",
+                    "model": "gemini-4-hydrogen-high",
+                    "brief": wrong_mainstay_brief,
+                }),
+                plugin_root=tmp,
+            ),
+            "no Gemini dials in cell",
+        )
 
 
-def case_11_worker_crux_with_share_and_basis():
+def case_11_worker_and_explorer_crux_with_neon_and_carbon():
     brief = "Route: role=worker tier=crux dial=gemini-4-carbon[medium] basis=key-difficulty ref=three interacting modules\nRead preamble."
     assert_allow(run_hook(swarm_payload({
         "action": "add",
@@ -203,6 +264,21 @@ def case_11_worker_crux_with_share_and_basis():
         "model": "gemini-4-carbon-medium",
         "workspace": "share",
         "brief": brief,
+    })))
+    neon_worker_brief = "Route: role=worker tier=crux dial=gemini-4-neon[xhigh] basis=key-difficulty ref=multi-file state transition\nRead preamble."
+    assert_allow(run_hook(swarm_payload({
+        "action": "add",
+        "name": "worker-ui",
+        "model": "gemini-4-neon-xhigh",
+        "workspace": "share",
+        "brief": neon_worker_brief,
+    })))
+    neon_explorer_brief = "Route: role=explorer tier=crux dial=gemini-4-neon[high] basis=key-difficulty ref=cross-cutting trace\nRead preamble."
+    assert_allow(run_hook(swarm_payload({
+        "action": "add",
+        "name": "explorer-deep",
+        "model": "gemini-4-neon-high",
+        "brief": neon_explorer_brief,
     })))
 
 
@@ -215,7 +291,7 @@ def case_12_crux_missing_basis_denied_with_legal_dials():
         "brief": brief,
     }))
     assert_deny(res, "basis is required at crux")
-    assert_deny(res, "legal dials: gemini-4-carbon[medium]")
+    assert_deny(res, "legal dials: gemini-4-carbon[medium], gemini-4-neon[xhigh]")
 
 
 def case_13_gpt_and_orchestrator_models_on_tiered_swarm_denied():
@@ -229,7 +305,14 @@ def case_13_gpt_and_orchestrator_models_on_tiered_swarm_denied():
         })),
         "not a supported Gemini dial",
     )
-    for orch_model in ("gemini-pro-orchestrator", "gemini-pro-orchestrator-argon", "Orchestrator (Carbon)", "Orchestrator (Argon)"):
+    for orch_model in (
+        "gemini-pro-orchestrator",
+        "gemini-pro-orchestrator-argon",
+        "gemini-pro-orchestrator-neon",
+        "Orchestrator (Carbon)",
+        "Orchestrator (Argon)",
+        "Orchestrator (Neon)",
+    ):
         assert_deny(
             run_hook(swarm_payload({
                 "action": "add",
@@ -243,6 +326,17 @@ def case_13_gpt_and_orchestrator_models_on_tiered_swarm_denied():
 
 
 def case_14_dial_outside_cell_denied():
+    for dial, model_arg in (
+        ("gemini-4-neon[medium]", "gemini-4-neon-medium"),
+        ("gemini-4-neon[high]", "gemini-4-neon-high"),
+    ):
+        assert_allow(run_hook(swarm_payload({
+            "action": "add",
+            "name": "worker-ui",
+            "model": model_arg,
+            "brief": "Route: role=worker tier=mainstay dial=%s\nRead preamble." % dial,
+        })))
+
     brief = "Route: role=worker tier=mainstay dial=gemini-4-carbon[high]\nRead preamble."
     res = run_hook(swarm_payload({
         "action": "add",
@@ -251,28 +345,37 @@ def case_14_dial_outside_cell_denied():
         "brief": brief,
     }))
     assert_deny(res, "outside worker mainstay")
-    assert_deny(res, "legal dials: gemini-4-hydrogen[high], gemini-4-hydrogen[xhigh]")
-
-    low_effort_brief = "Route: role=worker tier=mainstay dial=gemini-4-hydrogen[medium]\nRead preamble."
     assert_deny(
-        run_hook(swarm_payload({
-            "action": "add",
-            "name": "worker-api",
-            "model": "gemini-4-hydrogen-medium",
-            "brief": low_effort_brief,
-        })),
-        "outside worker mainstay",
+        res,
+        "legal dials: gemini-4-hydrogen[high], gemini-4-hydrogen[xhigh], gemini-4-neon[high], gemini-4-neon[medium]",
     )
+
+    for bad_dial, bad_model in (
+        ("gemini-4-hydrogen[medium]", "gemini-4-hydrogen-medium"),
+        ("gemini-4-neon[low]", "gemini-4-neon-low"),
+        ("gemini-4-neon[xhigh]", "gemini-4-neon-xhigh"),
+    ):
+        assert_deny(
+            run_hook(swarm_payload({
+                "action": "add",
+                "name": "worker-api",
+                "model": bad_model,
+                "brief": "Route: role=worker tier=mainstay dial=%s\nRead preamble." % bad_dial,
+            })),
+            "outside worker mainstay",
+        )
 
 
 def case_15_orchestrator_sessions_require_isolated_workers():
     for display_name, slug in (
         ("Orchestrator (Carbon)", "gemini-pro-orchestrator"),
         ("Orchestrator (Argon)", "gemini-pro-orchestrator-argon"),
+        ("Orchestrator (Neon)", "gemini-pro-orchestrator-neon"),
     ):
         same_brief = "Route: role=worker tier=same-model dial=%s basis=same-model ref=skill doctrine\nRead preamble." % slug
         tiered_brief = "Route: role=worker tier=mainstay dial=gemini-4-hydrogen[high]\nRead preamble."
         explorer_brief = "Route: role=explorer tier=mainstay dial=gemini-4-hydrogen[high]\nRead preamble."
+        advisor_brief = "Route: role=advisor tier=mainstay dial=gemini-4-neon[high]\nRead preamble."
 
         # Single-stream (non-isolated) worker dispatches are denied in Orchestrator sessions
         assert_deny(
@@ -290,7 +393,7 @@ def case_15_orchestrator_sessions_require_isolated_workers():
             "requires workspace share or branch",
         )
 
-        # Concurrent isolated workers (share / branch) and read-only explorers are allowed
+        # Concurrent isolated workers (share / branch) and read-only explorers/advisors are allowed
         assert_allow(run_hook(swarm_payload(
             {"action": "add", "name": "worker-docs", "workspace": "share", "brief": same_brief},
             model_name=display_name,
@@ -305,6 +408,10 @@ def case_15_orchestrator_sessions_require_isolated_workers():
         )))
         assert_allow(run_hook(swarm_payload(
             {"action": "add", "name": "explorer-scan", "model": "gemini-4-hydrogen-high", "brief": explorer_brief},
+            model_name=display_name,
+        )))
+        assert_allow(run_hook(swarm_payload(
+            {"action": "add", "name": "advisor-review", "model": "gemini-4-neon-high", "brief": advisor_brief},
             model_name=display_name,
         )))
 
@@ -435,6 +542,50 @@ def case_21_json_encoded_args_and_unparseable_profile():
         assert_deny(run_hook(payload, plugin_root=tmp), "routing profile unreadable")
 
 
+def case_22_hooks_json_cross_platform_command_and_utf8():
+    data = json.load(open(HOOKS_JSON, encoding="utf-8"))
+    commands = [
+        data["receipt-gate"]["Stop"][0]["command"],
+        data["route-gate"]["PreToolUse"][0]["hooks"][0]["command"],
+    ]
+    for command in commands:
+        for forbidden in ('"', "(", ")", "<", ">", "/dev/null", "NUL"):
+            assert forbidden not in command, "forbidden %r in %r" % (forbidden, command)
+
+    cmd_path = os.path.join(PLUGIN_ROOT, "hooks", "run-hook.cmd")
+    with open(cmd_path, "rb") as handle:
+        cmd_bytes = handle.read()
+    assert b"\r\n" in cmd_bytes and b"\n" not in cmd_bytes.replace(b"\r\n", b""), (
+        "hooks/run-hook.cmd must use CRLF line endings"
+    )
+
+    route_cmd = commands[1]
+    utf8_allow = swarm_payload({
+        "action": "add",
+        "name": "worker-zh",
+        "model": "gemini-4-hydrogen-high",
+        "brief": "Route: role=worker tier=mainstay dial=gemini-4-hydrogen[high]\n中文载荷检查",
+    })
+    utf8_deny = swarm_payload({
+        "action": "add",
+        "name": "worker-zh",
+        "model": "gemini-4-carbon-medium",
+        "brief": "Route: role=worker tier=crux dial=gemini-4-carbon[medium]\n缺少依据的中文任务",
+    })
+    ascii_env = {"PYTHONIOENCODING": "ascii", "PYTHONUTF8": "0", "LC_ALL": "C"}
+    assert_allow(run_hook(utf8_allow, extra_env=ascii_env))
+    assert_deny(run_hook(utf8_deny, extra_env=ascii_env), "basis is required at crux")
+
+    assert_allow(run_hooks_json_command(route_cmd, utf8_allow))
+    assert_deny(run_hooks_json_command(route_cmd, utf8_deny), "basis is required at crux")
+
+    missing_py = run_hooks_json_command(route_cmd, utf8_deny, extra_env={"PATH": ""})
+    assert missing_py.returncode == 0, missing_py
+    assert json.loads(decode_stream(missing_py.stdout)) == {"decision": "allow"}, missing_py.stdout
+    assert "route gate skipped: python runtime missing" in decode_stream(missing_py.stderr), missing_py.stderr
+    assert not os.path.exists(os.path.join(PLUGIN_ROOT, "NUL")), "stray NUL file created"
+
+
 CASES = [
     ("1: hooks.json schema and PreToolUse matcher", case_01_hooks_json_structure),
     ("2: malformed JSON and missing toolCall fields", case_02_malformed_and_missing_fields),
@@ -445,8 +596,8 @@ CASES = [
     ("7: valid explorer mainstay add allowed", case_07_valid_explorer_mainstay),
     ("8: missing model at mainstay denied", case_08_missing_model_at_mainstay_denied),
     ("9: explorer/advisor workspace share denied", case_09_readonly_workspace_share_denied),
-    ("10: advisor fork and mainstay empty Gemini cell denied", case_10_advisor_fork_and_mainstay_empty_cell_denied),
-    ("11: worker crux with share and key-difficulty allowed", case_11_worker_crux_with_share_and_basis),
+    ("10: advisor fork, mainstay neon dials, and empty Gemini cell fixture", case_10_advisor_fork_mainstay_neon_and_empty_cell_denied),
+    ("11: worker and explorer crux with neon/carbon allowed", case_11_worker_and_explorer_crux_with_neon_and_carbon),
     ("12: crux missing basis denied with legal dials", case_12_crux_missing_basis_denied_with_legal_dials),
     ("13: GPT and Orchestrator models on tiered swarm denied", case_13_gpt_and_orchestrator_models_on_tiered_swarm_denied),
     ("14: dial outside cell denied", case_14_dial_outside_cell_denied),
@@ -457,6 +608,7 @@ CASES = [
     ("19: post_message housekeeping, unrouted @worker, and missing same-model session", case_19_post_message_housekeeping_and_missing_route),
     ("20: post_message transcript target dial + Orchestrator isolation + MCP prefix", case_20_post_message_transcript_consistency_and_mcp_prefix),
     ("21: JSON string args allowed and missing profile denied", case_21_json_encoded_args_and_unparseable_profile),
+    ("22: hooks.json cross-platform command, UTF-8 stdin under ASCII locale, and fail-open", case_22_hooks_json_cross_platform_command_and_utf8),
 ]
 
 

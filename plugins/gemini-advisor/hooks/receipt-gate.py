@@ -50,7 +50,7 @@ def runner_in_flight(cwd, digest):
 
 def main():
     try:
-        data = json.load(sys.stdin)
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     except Exception:
         allow()
         return

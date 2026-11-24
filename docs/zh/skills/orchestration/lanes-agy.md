@@ -13,9 +13,9 @@
 
 ## 2. 模型钉选与工作区规则
 
-- **具体模型标识。** `mainstay`、`crux` 与 `rescue` 派发时，必须将 `swarm{action:"add"}` 的 `model` 设为 `routing-profile.md` 中对应的 `<model>-<effort>` 标识（例如 `gemini-4-hydrogen-high`、`gemini-4-hydrogen-xhigh`、`gemini-4-carbon-medium`、`gemini-4-carbon-high`），禁止在三档派发中传入 `gemini-pro-orchestrator` 或 `gemini-pro-orchestrator-argon`。需要查看剩余配额时调用 `swarm{action:"models"}`。
+- **具体模型标识。** `mainstay`、`crux` 与 `rescue` 派发时，必须将 `swarm{action:"add"}` 的 `model` 设为 `routing-profile.md` 中对应的 `<model>-<effort>` 标识（例如 `gemini-4-hydrogen-high`、`gemini-4-neon-high`、`gemini-4-neon-xhigh`、`gemini-4-carbon-medium`、`gemini-4-carbon-high`），禁止在三档派发中传入 `gemini-pro-orchestrator`、`gemini-pro-orchestrator-argon` 或 `gemini-pro-orchestrator-neon`。需要查看剩余配额时调用 `swarm{action:"models"}`。
 - **同模派发。** `tier=same-model`（只允许 `worker`、`basis=same-model`）派发时，在 `swarm{action:"add"}` 中省略 `model`，或显式传入当前会话模型。
-- **内置 Orchestrator 会话。** 当主会话运行在 `Orchestrator (Carbon)`（`gemini-pro-orchestrator`）或 `Orchestrator (Argon)`（`gemini-pro-orchestrator-argon`）时，Antigravity 在主会话内直接调度规划与 Gemini 单流实现：在 `agy` 车道上，只派发只读 `explorer`（`workspace: "inherit"`）、`crux` 或 `rescue` 档位的只读 `advisor`（`workspace: "inherit"`），以及开启 `workspace: "share"` 或 `"branch"` 隔离的并发 `worker`（含已隔离的 `tier=same-model`）。
+- **内置 Orchestrator 会话。** 当主会话运行在 `Orchestrator (Carbon)`（`gemini-pro-orchestrator`）、`Orchestrator (Argon)`（`gemini-pro-orchestrator-argon`）或 `Orchestrator (Neon)`（`gemini-pro-orchestrator-neon`）时，Antigravity 在主会话内直接调度规划与 Gemini 单流实现：在 `agy` 车道上，只派发只读 `explorer`（`workspace: "inherit"`）、只读 `advisor`（`workspace: "inherit"`），以及开启 `workspace: "share"` 或 `"branch"` 隔离的并发 `worker`（含已隔离的 `tier=same-model`）。
 - **工作区隔离。**
   - `explorer` 与 `advisor` 始终使用 `workspace: "inherit"`（默认）。
   - 单个独占写入的 `worker` 可使用 `workspace: "inherit"`。
@@ -48,7 +48,7 @@
 
 插件级 `PreToolUse` 钩子 `hooks/route-gate.py` 会校验每一次 `swarm` 与 `post_message` 调用，不合规则返回 `{"decision": "deny", "reason": "gemini-advisor route gate: ..."}`：
 
-1. **成员命名与隔离。** `narrator` / `monitor`（及 `-N`）之外的 `add` 成员名必须以 `explorer`、`worker` 或 `advisor` 开头（小写连字符）；`explorer` 与 `advisor` 必须使用 `workspace: "inherit"`；`advisor` 必须省略 `fork`；在 `Orchestrator (Carbon)` 与 `Orchestrator (Argon)` 会话中，`worker` 的 `add` 与单成员 `post_message` 都必须具备 `workspace: "share"` 或 `"branch"`。
+1. **成员命名与隔离。** `narrator` / `monitor`（及 `-N`）之外的 `add` 成员名必须以 `explorer`、`worker` 或 `advisor` 开头（小写连字符）；`explorer` 与 `advisor` 必须使用 `workspace: "inherit"`；`advisor` 必须省略 `fork`；在 `Orchestrator (Carbon)`、`Orchestrator (Argon)` 与 `Orchestrator (Neon)` 会话中，`worker` 的 `add` 与单成员 `post_message` 都必须具备 `workspace: "share"` 或 `"branch"`。
 2. **路由行与拨盘。** `add` 的 `brief` 与需要路由的 `post_message` 第一行必须是合法 `Route:` 行，`role` 与成员前缀匹配，`dial` 与归一化后的 `model` 参数（或 `tier=same-model` 时的会话模型）一致，且位于 [routing-profile.md](routing-profile.md)（`Antigravity 候选`）对应格子内。
 3. **依据与同模。** `crux` 与 `rescue` 必须带合法的 `basis` 与非空 `ref`；`tier=same-model` 只限 `worker`，在 `add` 与 `post_message` 上都要求会话模型可解析、`basis=same-model` 且拨盘匹配当前会话模型。
 4. **`post_message` 与就地切模型检查。** 单一角色池成员的 `post_message` 所写拨盘必须与历史中该成员 `swarm` `add` 时的拨盘一致；对角色池成员调用 `swarm{action:"model"}` 会被拒绝，强制经带路由的新 `add` 替换。

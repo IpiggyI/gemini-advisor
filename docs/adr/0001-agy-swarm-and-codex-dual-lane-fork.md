@@ -1,6 +1,6 @@
 # 0001 — 基于 fable-advisor fork 改造为 Antigravity 专用双车道插件 gemini-advisor
 
-- **Status**: accepted（2026-11-16 椰椰确认仓库定位、双车道范围、首选机制与初版路由档案；GPT 型号部分由 [ADR 0002](0002-gpt-6.2-model-generation-update.md) 修订）
+- **Status**: accepted（2026-11-16 椰椰确认仓库定位、双车道范围、首选机制与初版路由档案；GPT 型号部分由 [ADR 0002](0002-gpt-6.2-model-generation-update.md) 修订，Gemini 型号与内置编排清单由 [ADR 0003](0003-gemini-4-neon-and-orchestrator-neon.md) 修订）
 - **Date**: 2026-11-16
 - **影响范围**:
   - 独立仓库 `/home/hyy/develop/personal/GitHub/gemini-advisor`，原生 Antigravity 插件位于 `plugins/gemini-advisor/`，版本 `0.1.0`。

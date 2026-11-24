@@ -1,15 +1,15 @@
 # Gemini Advisor 路由档案
 
-本用户路由档案于 2026-11-17 声明。锚定 `gemini-4-hydrogen`、`gemini-4-carbon`、`gpt-6.2-sol` 与 `gpt-6.2-astra`。任一相关模型换代时重估对应条目。`gemini-advisor:orchestration` 读取本档案并拥有编排行为，包括档位准入与升级梯。运行中的会话重启之前仍用旧档案。
+本用户路由档案于 2026-11-19 声明。锚定 `gemini-4-hydrogen`、`gemini-4-neon`、`gemini-4-carbon`、`gpt-6.2-sol` 与 `gpt-6.2-astra`。任一相关模型换代时重估对应条目。`gemini-advisor:orchestration` 读取本档案并拥有编排行为，包括档位准入与升级梯。运行中的会话重启之前仍用旧档案。
 
 ## 档位与格内选择
 
 - 三列：`mainstay`（主力）承担大多数日常工作，`crux`（攻坚）处理难点，`rescue`（后援）只在 `crux` 失败后或凭我的声明进入。一个档位是每个角色的一组拨盘；同一型号可以按不同强度落在不同档位。
 - `›` 分隔候选。
 - 候选顺序反映我的使用偏好，而非按能力或价格高低排序。不同模型家族各有擅长点，因此按需选择候选。
-- 任务落在某个后面候选的擅长点上时选它。擅长点包括：前端工作优先选格内 `agy` 车道（Gemini）候选；后端与复杂工作优先选格内 `codex` 车道（GPT）候选；价格低本身就是擅长点；跨厂商评审优先选与作者不同厂牌的候选（Gemini 所写 diff 用 `codex` 车道，GPT 所写 diff 在格内有候选时用 `agy` 车道）。
+- 任务落在某个后面候选的擅长点上时选它。擅长点包括：前端工作优先选格内 `agy` 车道（Gemini）候选；后端与复杂工作优先选格内 `codex` 车道（GPT）候选；价格低本身就是擅长点；跨厂商评审优先选与作者不同厂牌的候选（Gemini 所写 diff 用 `codex` 车道，GPT 所写 diff 用 `agy` 车道）。
 - `explorer` 仅使用 `agy` 车道（Gemini 候选）。多车道并存的格中，平手与替换时的车道默认顺序为：`worker` 按 `agy` 车道 › `codex` 车道，`advisor` 按 `codex` 车道 › `agy` 车道。默认顺序只在几个候选同样合适时，以及需要替换候选时起作用——整条车道不可用、单个候选不可用、codex runner 对某个型号启动失败，都按这个顺序换，不按书写顺序。
-- 升档示例路径（worker）：前端或常规 `gemini-4-hydrogen[high]` → `gemini-4-carbon[medium]` → `gemini-4-carbon[high]` → 我；后端 `gpt-6.2-sol[medium]` → `gpt-6.2-astra[low]` → `gpt-6.2-astra[high]` → 我。
+- 升档示例路径（worker）：前端或常规 `gemini-4-hydrogen[high]` → `gemini-4-neon[xhigh]` → `gemini-4-carbon[high]` → 我；后端 `gpt-6.2-sol[medium]` → `gpt-6.2-astra[low]` → `gpt-6.2-astra[high]` → 我。
 
 ## 型号排名
 
@@ -17,10 +17,10 @@
 
 | 家族 | `midrange` | `premium` | `flagship` | 擅长 |
 |---|---|---|---|---|
-| Gemini | gemini-4-hydrogen | — | gemini-4-carbon | 前端 |
+| Gemini | gemini-4-hydrogen | gemini-4-neon | gemini-4-carbon | 前端 |
 | GPT | — | gpt-6.2-sol | gpt-6.2-astra | 后端、复杂任务 |
 
-- 成本随定位升高而上升。`gemini-4-hydrogen` 推理强度固定在 `high` 与 `xhigh`；`gemini-4-carbon` 推理强度固定在 `medium` 与 `high`。
+- 成本随定位升高而上升。`gemini-4-hydrogen` 推理强度固定在 `high` 与 `xhigh`；`gemini-4-neon` 推理强度固定在 `medium`、`high` 与 `xhigh`；`gemini-4-carbon` 推理强度固定在 `medium` 与 `high`。
 - 各型号速度无明显差异。
 
 ## 已声明假设
@@ -50,6 +50,6 @@ Gemini 候选通过 Antigravity 原生 `swarm` 工具以 `action: "add"` 到达�
 
 | 角色 | `mainstay` | `crux` | `rescue` |
 |---|---|---|---|
-| explorer | gemini-4-hydrogen[high] | gemini-4-hydrogen[xhigh] | gemini-4-carbon[medium*, high] |
-| worker | gemini-4-hydrogen[high*, xhigh] › gpt-6.2-sol[medium*, high] | gemini-4-carbon[medium] › gpt-6.2-astra[low*, medium] › gpt-6.2-sol[xhigh*, max] | gemini-4-carbon[high] › gpt-6.2-astra[high*, xhigh] |
-| advisor | gpt-6.2-sol[medium*, high] › gpt-6.2-astra[low*, medium] | gpt-6.2-sol[xhigh] › gemini-4-carbon[medium] › gpt-6.2-astra[high] | gpt-6.2-astra[xhigh] › gemini-4-carbon[high] |
+| explorer | gemini-4-hydrogen[high] | gemini-4-hydrogen[xhigh] › gemini-4-neon[high] | gemini-4-carbon[medium*, high] |
+| worker | gemini-4-hydrogen[high*, xhigh] › gemini-4-neon[medium*, high] › gpt-6.2-sol[medium*, high] | gemini-4-neon[xhigh] › gemini-4-carbon[medium] › gpt-6.2-astra[low*, medium] › gpt-6.2-sol[xhigh*, max] | gemini-4-carbon[high] › gpt-6.2-astra[high*, xhigh] |
+| advisor | gpt-6.2-sol[medium*, high] › gpt-6.2-astra[low*, medium] › gemini-4-neon[medium*, high] | gpt-6.2-sol[xhigh] › gemini-4-carbon[medium] › gpt-6.2-astra[high] | gpt-6.2-astra[xhigh] › gemini-4-carbon[high] |
