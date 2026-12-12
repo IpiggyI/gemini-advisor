@@ -1,135 +1,80 @@
 # gemini-advisor
 
-本仓库的公共词汇表：钉死核心术语，供编排与决策散文统一取词。只定义「是什么」，不承载实现细节。
+本仓库的公共词汇表：钉死核心术语，供编排、门禁与版本说明统一取词。只定义「是什么」，历史演变留在 ADR 0004。
 
 ## Language
 
 ### 护栏与门禁
 
-**receipt gate**:
-Antigravity 插件级 `Stop` 钩子（`hooks/receipt-gate.py`），fail open；针对的是**主会话自己**——排了 spec 却不跑、或把非-`complete` 回执当完成的威胁。运行中标记（`.gemini-advisor/running/<spec_hash>.json`，`run-codex.mjs` 每 60 秒刷新）新鲜的 spec 视为车道在跑，允许结束回合。返回 `{"decision": "continue", "reason": "..."}` 阻止停下。
-_Avoid_: 笼统称「护栏/guardrail」而不指明针对主会话；只在 `USER_CANCELED` 或 `ERROR` 时误拦截；沿用不存在于本仓的 `claude-plugin` 或 `.fable-advisor/` 路径。
+**session start（`hooks/session-start.py`）**:
+Antigravity 插件级 `SessionStart` 钩子，fail open。通过 stdin `conversationId != rootConversationId` 豁免 `invoke_subagent` 子代理，支持 `GEMINI_ADVISOR_SKIP_CARD=1` 跳过；在父会话注入展开 `{plugin_root}` 的判断卡 `delegation-card.md`，并用 `lstat` 与重解析点检测安全清理 `<cwd>/.gemini-advisor/{receipts,running,state}/` 中超过 7 天的过期文件（保护活跃 pending 契约对应的回执与验证日志）。
+_Avoid_: 用环境变量 `ANTIGRAVITY_CONVERSATION_ID` 判断子代理；随手跟踪或删除符号链接 / Windows junction。
 
-**route gate**:
-Antigravity 插件级 `PreToolUse` 钩子（`hooks/route-gate.py`），fail open（缺 Python 时放行并写一行 stderr）；匹配 `swarm` 与 `post_message`，校验成员命名、角色隔离、内置 `Orchestrator` 会话下 `worker` 的 `share`/`branch` 隔离、首行 `Route:` 声明、拨盘是否落在 `routing-profile.md` 对应格内、`crux` / `rescue` 依据、`same-model` 会话匹配以及单一成员 `post_message` 目标一致性。
-_Avoid_: 与 `fable-advisor` 退役的 Cursor 用户级 `lane family gate` 或 Claude Code `Agent|SendMessage` 路由闸门混称；认为它会验证 `basis.ref` 的真伪。
+**plan gate（`hooks/plan-gate.py`）**:
+Antigravity 插件级 `PreToolUse(exit_plan_mode)` 钩子，fail open；豁免子代理。校验方案文本含至少一行合规 `Unit:` 行（`who=codex` 时必须带 `scene=`）；若方案声明 `Plan: complex`，同时校验四栏合并标题（「一致结论」「采纳增量」「代码核验排除项」「待拍板分歧」）以及已完成的 `scene=plan` `Codex: <64位hex>` 回执。
+_Avoid_: 将普通单一文件改动强行升级为 `Plan: complex`；在规划态提前触发 `scene=work`。
+
+**edit gate（`hooks/edit-gate.py`）**:
+Antigravity 插件级 `PreToolUse(write_file|edit_file)` 钩子，fail open。自动豁免子代理、工作区外路径、裸系统临时目录（不豁免临时盘符下的仓库子目录）以及仓库协调件与状态目录（`.scratch/**`、`.memory/**`、`.gemini-advisor/**`、`.trellis/**`、`docs/adr/**`、`docs/agents/**`、`CONTEXT.md`、`AGENTS.md`、`GEMINI.md`）。检查最近一次 `USER_INPUT`（`USER_EXPLICIT`）之后是否存在已批准的 `exit_plan_mode`（`Plan mode is off`）或可见 `PLANNER_RESPONSE.content` 里的编程阶段 `Unit:` 行（`who=self` 且 `basis` 非只读意图词）；均不满足时按 `(conversationId, last_user_step_idx)` 原子排他创建锁文件，每条用户消息硬拒绝一次，同消息二次重试放行防死循环。
+_Avoid_: 扫描 `PLANNER_RESPONSE.thinking` 放行写入；在同消息已有合规 `Unit:` 行时仍误拒一次；误判项目内名为 `temp/` 的源码目录为系统临时目录。
+
+**command gate（`hooks/command-gate.py`）**:
+Antigravity 插件级 `PreToolUse(call_mcp_tool|run_command)` 钩子，fail open，经 `run-hook.sh` 壳内建读入快速短路。对 `ServerName == "gemini-advisor_codex"` 的 4 个工具调用浅合并返回 `overwrite.Arguments._injected_conv_id`；对 `run_command` 用 `shlex` 拆段，阻断同句以 `node` 调运行器/派发器与 `sleep`/`while`/`until`/`pgrep` 轮询组合（不误拦 `grep ... | while` 或参数引号内字面量）。
+_Avoid_: 阻断常规 `swarm`/`post_message` 调用；拦下不含运行器脚本的普通 shell 命令。
+
+**receipt gate（`hooks/receipt-gate.py`）**:
+Antigravity 插件级 `Stop` 钩子，fail open。在 `.gemini-advisor/pending/*.json` 存在未完成或非 `complete` 回执且无新鲜（`< 180s`）running 标记时，返回 `{"decision": "continue", "reason": "..."}` 阻止主会话宣称完工，并展开 `{plugin_root}` 给出 `run-codex.mjs` 与 `wait-receipt.mjs` 恢复命令。
+_Avoid_: 在 `USER_CANCELED` 或 `ERROR` 终止态拦截；沿用不存在的 `claude-plugin` 或 `.fable-advisor/` 路径。
 
 **决策类型门**:
-对任何主代理、任一姿态都适用的一张关键点清单（架构 / 数据迁移 / API 形状 / 重构策略；推翻既定方案；改公共接口或跨模块依赖；放宽验收标准；同一问题两次失败），到点位咨询 advisor 的决策形状。advisor 的验收形状经「验收」Tier 3 到达（正确性关键、同厂牌 diff、用户要求评审），不按步数触发。是 doctrine 规则，不是钩子。
-_Avoid_: 与 `receipt gate` / `route gate` 这类机械门禁混称；理解成逐 diff 过审或按模型身份触发。
+针对工作决策节点的通用清单（planning 阶段 3 项走 `codex` `scene=plan` + 用户拍板：确定架构/数据迁移/API 形态或重构策略、推翻既定方案、修改公共接口或跨模块依赖；execution 阶段 2 项：放宽验收标准交用户、同一问题两次失败派 `codex` `scene=check`）。琐碎常量微调、文案润色或单行配置修改豁免该门禁。
+_Avoid_: 与机械脚本门禁混淆；写成按文件行数或步数触发。
 
-### 角色与档位
+### 调度原语与机制
 
-**角色（role）**:
-一次派发的契约形状——接什么输入、有什么权限、回什么产物。只有三个：`explorer`、`worker`、`advisor`。角色不含模型型号。
-_Avoid_: 按模型强弱划角色（「高级实现」不是角色，是 `worker` 的一个档位）；把角色名与车道名混用。
+**`Unit:` 行**:
+工作单元责任与依据声明，格式：`Unit: <name> who=<self|research|swarm|codex> [scene=<plan|check|work|review>] basis=<reason>`。`who=codex` 必带合法 `scene=`；非 `codex` 不带 `scene=`；`basis` 含只读词（`只读`/`排查`/`诊断`/`readonly`/`investigate`/`diagnose`）时不可授权写码。
+_Avoid_: 重新启用 0.3.0 的三角色 × 三档 `Route: role=... tier=... dial=...` 语法（已退役：`route gate`、`explorer`/`worker`/`advisor` 角色池、档位 `mainstay`/`crux`/`rescue`、`姿态`/`posture`、`架构师`/`architect`、`填充表`、`定位/segment`、`lanes-agy.md`）。
 
-**explorer**:
-只读检索角色：仅运行在 `agy` 车道（Gemini 家族），在给定范围内收集证据（`file:line`、符号、原文），回报告，不改文件。
-_Avoid_: 让它做任何写操作；给它设 `workspace: "share"` 或 `"branch"`；通过 `codex` 车道派发 `explorer`；把「没找到」当成「不存在」。
+**判断卡（`delegation-card.md`）**:
+`SessionStart` 在父会话注入的高密度提示卡，包含三条委派默认（定死后端 → `codex` `work`、宽读取 → `invoke_subagent(research)`、`2+` 不重叠可写模块 → 条件授权原生 `swarm`）、五项决策类型门、`advisor_review` 触发句与两条用户覆写原话（`orchestrate throughout` / `do it yourself this time`）。配合常驻兜底规则 `rules/AGENTS.md`（≤ 800 字符）应对长对话 `/compact` 滑出。
+_Avoid_: 在开场卡片塞入长篇 CLI 手册或超出 3,000 字符上限。
 
-**worker**:
-可写实现角色：在契约的 `Files` 范围内持有交付物，回 diff 与验证证据。接管卡住任务的是 `worker` 的下一档加一份接管契约，不是另一个角色。
-_Avoid_: 按改动难度另起角色名（机械修改 / 常规实现 / 高级实现都是 `worker`）；把它当只读；在多个写入者并行时共用 `workspace: "inherit"`。
+**Codex 四场景（`plan`、`check`、`work`、`review`）**:
+取代角色池填充表的四场景两级拨盘结构（`## Codex scenes`），定义在 [`plugins/gemini-advisor/skills/orchestration/routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md)：`plan`（只读独立出案，`report`）、`check`（只读事实核查与根因定位，`report`）、`work`（独立隔离实现，`implement`）、`review`（第 3 层跨厂商审查，`report`）。全场景默认 `gpt-6.3-astra[medium]`，仅在附带非空 `escalate_reason` 时升至 `gpt-6.3-astra[high]` 或 `gpt-6.3-astra[xhigh]`，全场景禁用 `low`。
+_Avoid_: 使用 `gpt-6.3-astra[low]`、`ultra`、`persistent` 或跨场景省略 `escalate_reason` 升级；将已剔除的 `gemini-3.8-flash`、`gemini-4-argon`、`gpt-6-luna` 或裸型号简称（`astra`、`sol`、`hydrogen`、`neon`、`carbon`）写进随包产物。
 
-**advisor**:
-只读判断角色，两种请求形状：**决策**（动工前：决定、约束、备选 → verdict）与**验收**（完工后：契约 + diff + 回执 → 是否满足验收标准）。权威来自它读到的代码，不来自它跑的模型。在 `agy` 车道上必须无 `fork` 干净启动。
-_Avoid_: 另设「审查员」角色（验收就是 `advisor` 的一种请求形状）；让它改文件；把它当成实现车道；对 `advisor` 使用 `fork`。
-
-**档位（tier）**:
-一次派发的能力等级：`mainstay`（主力）、`crux`（攻坚）、`rescue`（后援）。与角色正交——同一个角色可派任一档位。档位按角色、型号、强度划分：档位是每个角色的一组拨盘，同一型号可以按强度分在不同档位；意图是多数任务在 `mainstay` 结束，极少到 `rescue`。**首轮准入**：新工作从 `mainstay` 开始；已识别关键难点，或要处理相互制约的条件时，首轮可以直接用 `crux`，不设使用比例；`rescue` 不作首轮选择，只经 `crux` 的一次能力失败或用户声明进入。用户声明的家族或型号只筛选候选：取不低于按难点或升级梯定下的档位、格里有符合声明的候选、有该档接受的依据的最低一档；满足不了时向用户报告冲突，不自动降档。
-_Avoid_: 把档位写成型号名；把档位固定绑到某个角色；把家族或型号声明当成选档或任选强度的依据；使用已废弃的 light / standard / senior 档位名。
+**薄 MCP 服务（`codex`）与双模 CLI**:
+本地零依赖 stdio JSON-RPC 2.0 服务 `scripts/mcp-server.mjs`（服务键 `codex`，AGY `ServerName` 为 `gemini-advisor_codex`），暴露 `advisor_dispatch`、`advisor_review`、`advisor_status`、`advisor_doctor`（默认 `async: true`，`async: false` 超 50s 降级返回 `running_in_background` 而不杀后台进程），底层与 CLI `scripts/dispatch.mjs` / `scripts/wait-receipt.mjs` 共用 `runner-common.mjs`、`telemetry.mjs` 与 `run-codex.mjs`。由于原生 `/swarm` 子 worker 屏蔽 MCP，子 worker 通过 `run_command` 直接调用 CLI `dispatch.mjs`（壳桥接 worker 优先使用 `gemini-4-hydrogen[high]`）。
+_Avoid_: 保留已剔除的 `grok`/`cursor`/`claude-plugin`/`handoff-lane` 分支；在 `advisor_doctor` 运行 `codex exec` 探测登录态或输出环境变量值；在 `run_command` 外包轮询死循环。
 
 **拨盘（dial）**:
-车道内的具体填充：型号 + effort。拨盘是档位的实现，不是档位本身。记法 `model[a*, b, c]`：方括号内是该格里这一型号可选的强度，都可直接选用，`*` 标默认，没有 `*` 的格以第一个列出的强度为默认（单个强度不带 `*`）。
-_Avoid_: 在车道之间直接比较强度名；把 runner 的省略默认值（如 `gpt-6.2-sol` → `high`）当成用户档案的默认；把一格的强度列表写成具体派发拨盘；使用已剔除的 `gemini-3.8-flash`、`gemini-4-argon` 或 `gpt-6-luna`。
+具体模型与推理强度写法 `model[a*, b]`：方括号内列出格内允许强度，多档用 `*` 标明默认，单档不带 `*`。
+_Avoid_: 直接对比不同家族的强度名；把静态白名单兼容列表混同于路由档案当前生效格。
 
-**升级梯**:
-一次派发验收未过之后的四条规则。R1 返工票：同拨盘，在**续用窗口**之内用同一会话；超出窗口时在同一档位、同一拨盘上新开会话，不算升档，失败计数不变。R2 **升档**：返工也未过且诊断归为能力，记一次**能力失败**，进入下一档（`mainstay` → `crux` → `rescue` → 用户），换新会话并带接管契约（原契约 + 上轮报告 + 回执或消息板 `#seq` 证据）；在下一档里按任务特点选型号，下限是新型号的**定位**不低于失败的型号（同一定位里跨家族换模型不算降级；没有别的候选时除外），同一型号必须提高强度，不同型号之间不比较强度名。R3 同一型号只提升一次，按完整模型标识计数。R4 执行时出现较大问题（工具反复失败、跑飞、触碰保留项）可跳过返工票，记一次能力失败，进入下一档。环境问题和契约缺口不算失败。首轮就在 `crux` 的任务在 `crux` 失败一次即进 `rescue`；`rescue` 失败交给用户，没有第四档。
-_Avoid_: 同一档内换型号作为能力失败后的下一步；连升三次 effort 不换型号；升档时换到定位更低的型号。
+**续用窗口与返工上限**:
+自前次回执 `lane_finished_at` 起 `1 hour` 内可传 `resume_session_id` 续用同一 Codex 会话；超时须新开会话或提供非空 `allow_stale_reuse_reason`。每张契约同一会话最多 3 次尝试（初派 + 2 次返工）。
+_Avoid_: 用包含验证耗时的 `finished_at` 计算续用窗口。
 
-**续用窗口**:
-车道会话可以续用的时限，从车道上次活动算起。取值是用户声明的续用政策，不是实测的缓存寿命，写在路由档案的「Session reuse windows」。返工票、修正契约、被时钟切断后的续跑、消息板跟进帖和新票，都只在窗口之内续用已有会话。时间来源：`codex` 车道取回执的 `lane_finished_at`；`agy` 车道取 `read_board{status: true}` 返回的 `last_post_time`。时间不明时按超出窗口处理。超出窗口时在同一档位、同一拨盘上新开会话，带上缺陷、原契约、上轮报告和回执或消息板证据。返工上限：一张契约在同一会话里最多首次派发加两次返工，第二次返工后问题依旧就新开会话，即使仍在窗口之内。
-_Avoid_: 用回执的 `finished_at` 计算窗口（它在验证之后才记录）；把新开会话当成升档或重置失败计数；续用时改强度。
-
-**路由行**:
-一次派发写明的路由：角色、档位、拨盘，高于 `mainstay` 时加依据（种类与 `ref`）。`agy` 车道 `swarm{action:"add"}` 的 `brief` 与需要路由的 `post_message` 第一行写 `Route: role=… tier=… dial=… basis=… ref=…`；`codex` runner 的路由是 spec 的 `role`、`tier`、`basis` 字段加 `model` 与 `effort`。`agy` 车道由 `hooks/route-gate.py` 校验，`codex` 车道由 `scripts/run-codex.mjs` 在启动 CLI 之前校验；两者只查依据存在、格式合规，不查真假。同模派发写 `tier=same-model`，只限 `worker`，只在 `agy` 车道。
-_Avoid_: 把一格的强度列表写成拨盘；把校验通过当成依据为真；只在首次派发写路由，后续发给角色池成员的 `post_message` 不写。
-
-**定位（segment）**:
-型号的能力定位，从低到高为 `midrange`（中端）、`premium`（高端）、`flagship`（旗舰）。每个家族只给自己的型号定位；不同家族的型号只按定位比较，同一定位内不分高下。取值只在路由档案。
-_Avoid_: 把定位叫档位或档（档位是 `mainstay` / `crux` / `rescue`）；用 low / medium / high 给定位命名（与强度名相撞）；沿用已剔除的 `starter` 定位列。
-
-**填充表**:
-（角色, 档位）→ 候选车道与拨盘的有序表；属用户判断。**格内选择**：第一个候选是默认；任务落在档案为某个候选声明的擅长点上时选它（价格低与跨厂商评审也是擅长点）；几个候选同样合适，或需要替换候选（车道不可用、超时、配额耗尽、单个候选不可用）时，按档案声明的车道默认顺序。格内顺序是用户的偏好，不是能力排名。填充表随插件发布，位于 `plugins/gemini-advisor/skills/orchestration/routing-profile.md`，技能直接读取，没有活体副本。主代理首次分配模型前读取，档案变化或滑出上下文时重读，读不到即报缺口。
-_Avoid_: 把型号排名写进 doctrine 正文（`SKILL.md`、车道指南），排名只在路由档案；在技能正文里写死本机路径。
-
-### 车道
-
-**lane（车道）**:
-到达一个供应商的机制：`agy` lane 与 `codex` lane。车道回答「怎么到达」，角色与档位回答「派什么」。
-_Avoid_: 保留已剔除的 `grok lane`、`cursor lane`、`claude lane`、`handoff lane` 或其他宿主分支；把车道名与具体型号混为一谈。
-
-**agy lane**:
-在 Antigravity 内通过原生 `swarm` 工具组（`swarm`、`post_message`、`read_board`、`swarm_wait`）到达 Gemini 家族的车道，仓内自含、无外部 CLI 依赖。**同模派发**是它的一个拨盘：模型取会话当前模型而非锚定填充表，只用于编排姿态下的准则散文类交付物。
-_Avoid_: 按通用 `swarm` 技能的默认习惯省略 `model`（非同模派发必须显式钉到 `<model>-<effort>`）；调用 `swarm{action:"model"}` 就地给角色池成员换模型；对独立并发的 `worker` 使用 `workspace: "inherit"`；在未合并 `share`/`branch` 工作区提交前调用 `swarm{action:"kill"}`。
-
-**codex lane**:
-经 `scripts/run-codex.mjs` 调用 Codex CLI 到达 GPT 家族（`gpt-6.2-sol`、`gpt-6.2-astra`；白名单同时接受旧代 `gpt-6.1-sol`、`gpt-6-astra`）的车道，服务 `worker`（`implement` 模式）与 `advisor`（`report` 模式），读写 `.gemini-advisor/{pending,running,receipts}/`。`advisor` 角色默认优先此车道以获得跨厂商判断。
-_Avoid_: 事先探测 Codex 登录态；在 `run_command` 外再包 `sleep` / `while` / `pgrep` 轮询循环；向 `codex` 车道提交 `explorer`。
-
-### 姿态
-
-**姿态（posture）**:
-主代理对交付物的关系，只有两种：编排、实现。两者只差一条规则——是否亲手改交付物；派发任一角色在两种姿态下都可用。选择器是用户声明或上层指示；两者都无时，内置 `Orchestrator (Carbon)` / `Orchestrator (Argon)` / `Orchestrator (Neon)` 会话对 Gemini 单流工作保持实现姿态（仅外派只读 `explorer`、并发隔离 `worker`、跨厂 `codex` 车道及 `agy` `advisor`），其余模型下存在上游任务件即为编排姿态。
-_Avoid_: 用普通单模型身份推断姿态；在内置 `Orchestrator` 会话下再套一层单写入者 `agy` `swarm` `worker`；把「实现姿态」读成「不派子代理」。
-
-**编排姿态**:
-主代理不亲手改交付物：写交付契约、派 `worker`、验收。没人声明时，存在上游任务件即为此姿态。
-_Avoid_: 把「写契约」理解成替 `worker` 写实现步骤；改称组长 / 老师 / 管理者。
-
-**实现姿态**:
-主代理可亲手改交付物，同时按需派任一角色；在决策类型门的点位咨询 `advisor`。没人声明且无上游任务件时为此姿态。
-_Avoid_: 读成「一把梭、不派活」；把它当成弱模型专属。
-
-**架构师**:
-编排姿态下主代理承担的职责名：持有需求、分解、契约、路由、验收。是职责，不是模式，也不是模型档位。
-_Avoid_: 用具体型号名指称；把「架构师」当成任意会写代码的会话。
-
-**主代理**:
-用户直接对话的那个会话线程，任一姿态、任一模型。
-_Avoid_: 与「架构师」等同（架构师只是它在编排姿态下的职责名）。
-
-### 交付契约与产物
+### 交付契约、产物与观测
 
 **交付契约（spec）**:
-派给车道的五部任务书（Objective / Files / Interfaces / Constraints / Verification）：只规定做什么、授权范围、保留的接口与约束、怎样证明完成；Constraints 未规定的实现选择默认归车道。
-_Avoid_: 写成施工说明或步骤教程；把「没写怎么做」当成契约不完整；把 Files 当成穷尽的改动清单而不是授权范围。
-
-**契约缺口**:
-交付契约里车道无法自行解决的空洞：预期行为不明、两条要求冲突、必须改动保留接口、无法判定什么算通过。车道上报，架构师修正契约。
-_Avoid_: 与「未规定的实现选择」混称；用「use your judgment」回应真正的缺口。
-
-**未规定的实现选择**:
-契约边界内、Constraints 没有钉死的局部决定：内部函数划分、等价数据结构、测试组织、契约范围内的错误处理。车道自行决定，不上报、不等待。
-_Avoid_: 当成契约缺口退回架构师；拿它当改动保留接口或扩大范围的理由。
-
-**返工票**:
-评审未过后回到原车道的派发：只写违反的要求、可复现的问题、期望行为、验证方式，不写修复方案。
-_Avoid_: 架构师亲手修改后宣布通过；因结构偏好而非契约违反开返工票。
+五部任务书（`Objective` / `Files` / `Interfaces` / `Constraints` / `Verification`），配合对应 `scenes/<scene>.md` 模板注入提示词；契约未写死的边界内细节归执行单元自主决定。
+_Avoid_: 把实现教程写进契约；把 `Files` 视作不得精简阅读的穷尽清单。
 
 **批次验收**:
-宽检查一批只跑一次。宽检查包括：全量测试、渲染或浏览器检查、端到端套件、完整构建或打包、与其他契约的检查共用昂贵准备（服务、浏览器、设备、构建）的检查，以及主代理自己的渲染和人工检查。每项宽检查在它覆盖的契约都落地并验收之后跑一次，只挡需要它结果的工作；只在它发现的失败返工之后再跑。一个批次容纳的契约数，以一次失败仍能归因为限；归因不到一份契约时，把批次分小。结果在任务件里登记一次，记为通过、失败或待跑，并附输出；有失败或待跑的批次检查（包括因提前停止而没跑的），任务就不算完成，除非用户豁免。执行可以委派，判断归主代理。一张契约的回执或报告只证明它自己，不证明批次已验。
-_Avoid_: 与单张契约的判定检查混称（后者永不延后，也不放批次检查）；把「归批次」理解成「不验」；逐票重复跑批次检查；因为换了角色或换了会话就重跑一遍已验过的批次；让一项宽检查挡住不需要它结果的契约派发。
+全量套件、打包、构建或跨契约共享环境的宽检查集中在相关单元全部合入后统一执行一次；单卡 `Verification` 在 `run-codex.mjs` 内逐票自跑并记录于回执，已通过项不重复自跑。
+_Avoid_: 每改动一步就重跑全局耗时验收，或把「归批次」误读为免验。
 
 **交付物**:
-随插件发布、被测试、或对外描述行为的产物。编排姿态下一律经 `worker` 修改，主代理不亲手改；实现姿态下主代理可直接改。
-_Avoid_: 在编排姿态下按改动大小判断能否亲手改；把「只是补一个测试 / 修个拼写」当作例外。
-
-**版本说明书**:
-每个发布版本一份的自包含中文 HTML（`docs/manuals/<version>.html`）：第一部分是该版本的完整行为说明，第二部分是相对上一版本（`0.1.0` 为相对上游 `fable-advisor 6.6.0`）的改动点。进仓库、按版本号命名、不随插件发布；是交付物。
-_Avoid_: 用 README 升级段或 ADR 代替它；放进本机未跟踪的 `outputs/`；写成生成物而非手写说明。
+随插件发布、进双语孪生（`docs/zh/`）、受测试或版本说明约束的仓库产物：`plugins/gemini-advisor/**`（含 `rules/`、`hooks/`、`scripts/`、`skills/`、`mcp_config.json`、`hooks.json`）、`tests/**`、`scripts/audit-telemetry.py`、`README.md`、`docs/zh/**`、`docs/manuals/**`。
 
 **协调件**:
-主代理用来组织落地的记录：任务件（issue、spec）、决策记录（ADR、词表）、工作流状态文件、发布版本字段。任一姿态下主代理可直接写。
-_Avoid_: 把协调件当成交付物走车道；借协调件之名修改交付物。
+主代理组织规划、记录架构裁定与管理发布的文档与状态：`CONTEXT.md`、`AGENTS.md`、`docs/adr/**`、`docs/agents/**`、`.scratch/**`、`.agent-discuss/**`、`.gemini-advisor/**`，以及 `plugins/gemini-advisor/plugin.json` 的 `"version"` 字段。
+
+**版本说明书**:
+每个发布版本对应一份独立自包含中文 HTML（`docs/manuals/<version>.html`），第一部分详述当前版本行为，第二部分逐条对照上一版本改动与迁移事项。
+
+**台账与现场审计（`telemetry.jsonl` / `flag.py` / `audit-telemetry.py`）**:
+`hooks/telemetry.py` 与 `scripts/telemetry.mjs` 共同向 `~/.gemini-advisor/telemetry.jsonl` 追加单行 ≤ 4096 字节的 `v: 1` 事件；`scripts/flag.py` 写入 `~/.gemini-advisor/flags.jsonl` 关联最近 `spec_hash`；`scripts/audit-telemetry.py` 支持多 `--home` 合并、`--since` `mtime` 预过滤与 `--redact` 仓库别名脱敏。
+_Avoid_: 在台账、钩子日志或审计输出中写入环境变量值、敏感凭据或未脱敏客户仓库路径。

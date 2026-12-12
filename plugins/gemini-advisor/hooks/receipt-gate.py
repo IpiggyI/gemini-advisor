@@ -1,14 +1,4 @@
-"""Stop hook: block claiming completion while pending specs lack receipts.
-
-Specs queued for the codex runner live in <cwd>/.gemini-advisor/pending/.
-The runner writes a receipt keyed by the spec file's sha256 and deletes the
-pending spec on success. While a runner works on a spec it refreshes
-<cwd>/.gemini-advisor/running/<sha256>.json; a fresh marker means the lane is
-in flight, so the stop is allowed and the harness wakes the session when the
-backgrounded command exits. A pending spec with neither a complete receipt nor
-a fresh marker blocks stopping with decision=continue. Deliberately fail-open on
-malformed input: this gate only backstops the main session itself.
-"""
+"""Stop hook: block claiming completion while pending specs lack complete receipts."""
 import glob
 import hashlib
 import json
@@ -16,7 +6,14 @@ import os
 import sys
 import time
 
-# Keep in step with MARKER_STALE_MS in scripts/run-codex.mjs.
+HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
+if HOOK_DIR not in sys.path:
+    sys.path.insert(0, HOOK_DIR)
+
+from telemetry import append_event  # noqa: E402
+from unit_rules import resolve_cwd  # noqa: E402
+
+# Keep in step with MARKER_STALE_MS in scripts/runner-common.mjs.
 MARKER_STALE_SEC = 180
 
 
@@ -25,19 +22,7 @@ def allow():
 
 
 def block(reason):
-    sys.stdout.write(json.dumps({"decision": "continue", "reason": reason}) + "\n")
-
-
-def resolve_cwd(data):
-    cwd = data.get("cwd")
-    if isinstance(cwd, str) and cwd.strip():
-        return cwd
-    workspace_paths = data.get("workspacePaths")
-    if isinstance(workspace_paths, list):
-        for entry in workspace_paths:
-            if isinstance(entry, str) and entry.strip():
-                return entry
-    return os.getcwd()
+    sys.stdout.write(json.dumps({"decision": "continue", "reason": reason}, ensure_ascii=False) + "\n")
 
 
 def runner_in_flight(cwd, digest):
@@ -72,8 +57,13 @@ def main():
         allow()
         return
 
+    spec_paths = sorted(glob.glob(os.path.join(pending_dir, "*.json")))
+    if not spec_paths:
+        allow()
+        return
+
     unmatched = []
-    for spec_path in sorted(glob.glob(os.path.join(pending_dir, "*.json"))):
+    for spec_path in spec_paths:
         name = os.path.basename(spec_path)
         try:
             with open(spec_path, "rb") as f:
@@ -94,13 +84,29 @@ def main():
             status = receipt.get("error_class") if isinstance(receipt, dict) else "invalid"
             unmatched.append("%s (receipt: %s)" % (name, status))
 
+    conv_id = data.get("conversationId")
+    conv_key = conv_id if isinstance(conv_id, str) and conv_id else None
+    append_event(
+        "receipt_gate",
+        {
+            "session_id": conv_key,
+            "main_session_id": data.get("rootConversationId") or conv_key,
+            "cwd": cwd,
+            "decision": "continue" if unmatched else "allow",
+            "blocked_specs": unmatched,
+        },
+    )
+
     if unmatched:
+        plugin_root = os.environ.get("PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        runner_script = os.path.join(plugin_root, "scripts", "run-codex.mjs")
+        wait_script = os.path.join(plugin_root, "scripts", "wait-receipt.mjs")
         block(
             "RECEIPT GATE: pending spec(s) without a complete receipt and with no runner in flight: "
             + ", ".join(unmatched)
-            + ". Run `node <plugin-root>/scripts/run-codex.mjs --spec .gemini-advisor/pending/<file> "
-            "--cwd <repo>` via run_command (set WaitMsBeforeAsync: 500 when running in the background "
-            "and end the turn to wait for completion). If the task was re-routed or abandoned, delete "
+            + f". Run `node \"{runner_script}\" --spec .gemini-advisor/pending/<file> "
+            f"--cwd \"{cwd}\"` (or wait for an active background run via `node \"{wait_script}\" --spec-hash <hash> --cwd \"{cwd}\"` "
+            "with WaitMsBeforeAsync: 500 and end the turn to wait for completion). If the task was re-routed or abandoned, delete "
             "the pending spec file and disclose that to the user before finishing."
         )
         return

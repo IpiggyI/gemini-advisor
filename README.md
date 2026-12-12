@@ -1,35 +1,43 @@
 # Gemini Advisor
 
-**A dual-lane role pool for Antigravity (`agy`). Any model can run the main agent.**
+**A four-stage swimlane workflow for Antigravity (`agy`), combining native AGY scheduling with the `codex` dual-mode MCP/CLI runner.**
 
-`gemini-advisor` is a native Antigravity plugin implementing the three-role (`explorer` / `worker` / `advisor`), three-tier (`mainstay` / `crux` / `rescue`), dual-posture (`orchestrating` / `implementing`) delegation model over two lanes: the **agy lane** (Gemini family via Antigravity's native `swarm` tools) and the **codex lane** (GPT family via `scripts/run-codex.mjs`). Forked from [`DannyMac180/fable-advisor`](https://github.com/DannyMac180/fable-advisor) / [`IpiggyI/fable-advisor`](https://github.com/IpiggyI/fable-advisor); see [ADR 0001](docs/adr/0001-agy-swarm-and-codex-dual-lane-fork.md).
+`gemini-advisor` pairs Antigravity's native execution modes (direct sessions, `Orchestrator`, and conditional multi-module `swarm`) with the GPT family (`gpt-6.3-astra`) across four structured Codex scenes (`plan`, `check`, `work`, `review`). Forked originally from [`DannyMac180/fable-advisor`](https://github.com/DannyMac180/fable-advisor) / [`IpiggyI/fable-advisor`](https://github.com/IpiggyI/fable-advisor); see [ADR 0001](docs/adr/0001-agy-swarm-and-codex-dual-lane-fork.md) and [ADR 0004](docs/adr/0004-swimlane-workflow-native-agy-and-thin-mcp.md).
 
-## Postures, roles, and tiers
+## Four-stage swimlane & native AGY modes
 
-- **Orchestrating posture**: deliverables change only through a `worker`; the main agent (architect) writes delivery contracts, routes dispatches, and verifies deliverables. Activated by user instruction or an existing upstream task artifact (except on `Orchestrator (Carbon)` / `Orchestrator (Argon)` / `Orchestrator (Neon)`, which handle single-stream Gemini planning and implementation in-session unless orchestrating posture is explicitly requested).
-- **Implementing posture**: the main agent may edit deliverables directly while still dispatching `explorer`, `worker`, and `advisor` as needed.
+1. **Frame & decide**: Bounded lookups run directly; wide multi-file exploration delegates to native `invoke_subagent(TypeName="research")`. Five decision points trigger plan consultation.
+2. **Plan & approve**: Standard proposals declare unit assignments (`Unit: <name> who=<self|research|swarm|codex> [scene=<plan|check|work|review>] basis=<reason>`). High-risk changes use blind dual-track planning (`Plan: complex` + `codex` `scene=plan` receipt).
+3. **Execute by unit**:
+   - **Direct session**: Bounded patches execute inline once a visible coding `Unit:` line is declared.
+   - **`Orchestrator`**: `exit_plan_mode` enforces unit breakdown via `plan-gate.py`; approved plans automatically clear `edit-gate.py` during execution turns.
+   - **`/swarm`**: Conditionally authorized for 2+ non-overlapping writable modules (`workspace: "share"`), using `gemini-4-hydrogen[high]` for lightweight shell bridge workers driving `scripts/dispatch.mjs`.
+4. **Verify & close**: Tier 1 contract verification runs inside `run-codex.mjs`; Tier 2 inspects diffs; Tier 3 routes correctness-critical edits and integrated `swarm` diffs through `advisor_review` (`scene=review`).
 
-| Role | Permissions | Returns |
-|---|---|---|
-| `explorer` | read-only | `file:line` evidence, symbols, verbatim quotes |
-| `worker` | writes inside contract `Files` | diff plus scoped verification output (`WORKER REPORT`) |
-| `advisor` | read-only | verdict under 300 words (`decision` or `acceptance` shape) |
+## Codex scenes & dual-mode runner
 
-Tiers `mainstay`, `crux`, and `rescue` are orthogonal to role. New work starts in `mainstay`, may enter `crux` first-round on identified key difficulties or interacting constraints, and reaches `rescue` only after a `crux` capability failure or explicit user declaration. Same-model dispatch (`tier=same-model`) runs on the `agy` lane for `worker` tasks whose artifact class designates same-model ownership.
+The bundled routing profile ([`routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md)) configures four scenes anchored to `gpt-6.3-astra`:
 
-## Lanes
+| Scene | Mode | Default | Escalation (requires `escalate_reason`) |
+|---|---|---|---|
+| `plan` | `report` | `gpt-6.3-astra[medium]` | `gpt-6.3-astra[high*, xhigh]` |
+| `check` | `report` | `gpt-6.3-astra[medium]` | `gpt-6.3-astra[high*, xhigh]` |
+| `work` | `implement` | `gpt-6.3-astra[medium]` | `gpt-6.3-astra[high*, xhigh]` |
+| `review` | `report` | `gpt-6.3-astra[medium]` | `gpt-6.3-astra[high*, xhigh]` |
 
-| Lane | Family | Mechanism |
-|---|---|---|
-| `agy` lane | Gemini (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`) | In-process `swarm` (`swarm`, `post_message`, `read_board`, `swarm_wait`) with pinned `<model>-<effort>` and `workspace` isolation (`share`/`branch` for concurrent writers); sole lane for `explorer`, preferred for frontend `worker` |
-| `codex` lane | GPT (`gpt-6.2-sol`, `gpt-6.2-astra`) | `scripts/run-codex.mjs` runner invoking `codex exec` / `codex exec resume`, storing specs and receipts under `.gemini-advisor/`; serves `worker` and `advisor`, preferred for backend and complex work |
+- **Thin stdio MCP server (`codex`)**: Configured via [`mcp_config.json`](plugins/gemini-advisor/mcp_config.json) and [`mcp-server.mjs`](plugins/gemini-advisor/scripts/mcp-server.mjs), exposing `advisor_dispatch`, `advisor_review`, `advisor_status`, and `advisor_doctor`. Defaults to `async: true`, falling back cleanly on `async: false` timeout without terminating background work.
+- **Zero-dep CLI (`dispatch.mjs` & `wait-receipt.mjs`)**: Supports `--async`, `--images`, automatic `review` git diff collection, compact truncated output, and non-polling wait semantics (`WaitMsBeforeAsync: 500`). Required for `swarm` child workers where MCP is unavailable.
+- **Session reuse & cooldown**: Reuse prior Codex sessions within `1 hour` of `lane_finished_at` via `resume_session_id` (or pass `allow_stale_reuse_reason`). Startup stalls or unavailable CLI trigger a `300s` cooldown in `~/.gemini-advisor/cooldown.json` (override with `--force`).
 
-`explorer` runs exclusively on the `agy` lane. Domain specialties route frontend `worker` work to the `agy` lane and backend work to the `codex` lane. For ties and replacements in multi-lane cells, the default order is `agy` lane › `codex` lane for `worker`, and `codex` lane › `agy` lane for `advisor` so reviews default to cross-vendor GPT judgment. When the host session runs on `Orchestrator (Carbon)` (`gemini-pro-orchestrator`), `Orchestrator (Argon)` (`gemini-pro-orchestrator-argon`), or `Orchestrator (Neon)` (`gemini-pro-orchestrator-neon`), single-stream Gemini work stays in-session and dispatches cover read-only `explorer`, concurrent `share`/`branch` isolated `worker`s, `agy` `advisor`, and the `codex` lane. The bundled fill table lives in [`routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md).
+## Lifecycle hooks, rules & telemetry
 
-## Mechanical gates
-
-- **Route gate (`hooks/route-gate.py`, `PreToolUse`)**: validates every `swarm` and role-pool `post_message` call for role-prefixed member naming (`explorer-*`, `worker-*`, `advisor-*`), read-only workspace isolation (`inherit`), context-clean `advisor` (`fork` forbidden), `share`/`branch` isolation on `agy`-lane `worker`s in `Orchestrator (Carbon)` / `Orchestrator (Argon)` / `Orchestrator (Neon)` sessions, line-1 `Route:` declaration, model normalization against `Antigravity candidates`, `crux` / `rescue` basis syntax, `same-model` session alignment, and target dial matching on `post_message`.
-- **Receipt gate (`hooks/receipt-gate.py`, `Stop`)**: blocks stopping with `decision: "continue"` while any queued `.gemini-advisor/pending/<slug>.json` spec lacks a `complete` receipt and has no fresh `.gemini-advisor/running/<sha256>.json` marker.
+- **`SessionStart` (`hooks/session-start.py`)**: Injects [`delegation-card.md`](plugins/gemini-advisor/skills/orchestration/delegation-card.md) on parent sessions (skips subagents via `conversationId != rootConversationId` and `GEMINI_ADVISOR_SKIP_CARD=1`) and prunes `.gemini-advisor/` files older than 7 days (preserving active pending specs and skipping symlinks).
+- **`PreToolUse(exit_plan_mode)` (`hooks/plan-gate.py`)**: Enforces `Unit:` declarations, `scene=` on `who=codex`, and 4 merge headings + `Codex: <spec_hash>` receipt on `Plan: complex`.
+- **`PreToolUse(write_file|edit_file)` (`hooks/edit-gate.py`)**: Exempts coordination/temp/outside paths and approved plans; allows first-try edits when visible `Unit:` lines precede writes; denies once per user message otherwise.
+- **`PreToolUse(call_mcp_tool|run_command)` (`hooks/command-gate.py`)**: Shallow-merges `_injected_conv_id` into `gemini-advisor_codex` MCP arguments and blocks `sleep`/`while`/`until`/`pgrep` polling wrappers on runner scripts (with zero-fork shell fast-path).
+- **`Stop` (`hooks/receipt-gate.py`)**: Blocks stopping when `.gemini-advisor/pending/` specs lack `complete` receipts and have no fresh `.gemini-advisor/running/` marker (`< 180s`).
+- **Fallback rules (`rules/AGENTS.md`)**: Minimal always-loaded reminders when cards slide out of context or hooks are unavailable.
+- **Telemetry & audit**: Writes bounded `4096`-byte JSONL events to `~/.gemini-advisor/telemetry.jsonl`, manual flags via `scripts/flag.py` to `~/.gemini-advisor/flags.jsonl`, and cross-home usage metrics via `scripts/audit-telemetry.py`.
 
 ## Install
 
@@ -39,7 +47,7 @@ Install directly from GitHub (Linux, macOS, WSL, and Windows):
 agy plugin install https://github.com/IpiggyI/gemini-advisor
 ```
 
-Or validate and install from a local checkout during development:
+Or validate and install from a local checkout:
 
 ```bash
 agy plugin validate plugins/gemini-advisor --strict --json
@@ -48,20 +56,9 @@ agy plugin install ./plugins/gemini-advisor
 
 ## Requirements
 
-- **Antigravity (`agy`)** with the built-in `swarm` plugin enabled for the `agy` lane.
-- **Python 3** for `hooks/route-gate.py` and `hooks/receipt-gate.py` (both hooks fail open with an allow decision and a stderr notice if Python is missing).
-- **Codex lane**: Node ≥ 18 and [OpenAI Codex CLI](https://github.com/openai/codex) authenticated (`codex login`) to run `scripts/run-codex.mjs` against `gpt-6.2-sol` and `gpt-6.2-astra` (with `model_reasoning_effort` `low | medium | high | xhigh | max`; runner omission defaults: `gpt-6.2-astra` → `medium`, `gpt-6.2-sol` → `high`; `run-codex.mjs` also accepts `gpt-6-astra` and `gpt-6.1-sol` in its static whitelist). Add `.gemini-advisor/` to your target repository's `.gitignore`.
-
-## Decision-type gate and escalation
-
-Consult `advisor` in **decision** shape before:
-- committing to an architecture, data migration, API shape, or refactor strategy
-- overturning an established plan
-- changing a public interface or cross-module dependency
-- relaxing acceptance criteria
-- the same problem failing twice
-
-**Escalation ladder.** R1: failed acceptance receives a same-dial rework ticket inside the lane's reuse window (`1 hour` on `agy`, `30 minutes` on `codex`, maximum two reworks per session). R2: a diagnosed capability failure after rework raises to the next tier (`mainstay` → `crux` → `rescue` → user) in a fresh session with a takeover contract, never dropping below the failed model's segment unless no other candidate exists. R3: each full model id is raised at most once. R4: severe execution breakdown skips rework and counts directly as a capability failure.
+- **Antigravity (`agy`)** `1.5.30+` (with built-in `swarm` enabled for parallel module workflows).
+- **Python 3** for lifecycle hooks, `flag.py`, and `audit-telemetry.py` (all hooks fail open if Python is missing).
+- **Codex lane**: Node ≥ 20 and authenticated [OpenAI Codex CLI](https://github.com/openai/codex) (`codex login`) driving `gpt-6.3-astra`. Add `.gemini-advisor/` to target repositories' `.gitignore`.
 
 ## Development & tests
 
@@ -69,11 +66,20 @@ Consult `advisor` in **decision** shape before:
 agy plugin validate plugins/gemini-advisor --strict --json
 python3 tests/test_zh_mirror.py
 python3 tests/test_shipped_wording.py
-python3 tests/test_routing_profile_parity.py
-python3 tests/test_receipt_gate.py
-python3 tests/test_route_gate.py
+python3 tests/test_context_budget.py
+python3 tests/test_gate_list_parity.py
 python3 tests/test_runner_contract.py
 python3 tests/test_runner_lifecycle.py
+python3 tests/test_dispatch.py
+python3 tests/test_mcp_server.py
+python3 tests/test_session_start.py
+python3 tests/test_plan_gate.py
+python3 tests/test_edit_gate.py
+python3 tests/test_command_gate.py
+python3 tests/test_receipt_gate.py
+python3 tests/test_telemetry.py
+python3 tests/test_flag.py
+python3 tests/test_audit_telemetry.py
 node tests/test_runner_lifecycle_windows.cjs
 node tests/test_hooks_windows.cjs
 ```

@@ -1,8 +1,8 @@
 {
   "name": "gemini-advisor",
   "displayName": "Gemini Advisor",
-  "version": "0.3.0",
-  "description": "Role pool for Antigravity: any model can run the main agent in orchestrating or implementing posture, dispatching explorer, worker, and advisor across mainstay, crux, and rescue tiers through the agy and codex lanes.",
+  "version": "1.0.0",
+  "description": "Four-stage swimlane workflow for Antigravity: combines native research subagents, Orchestrator plan-gate, and conditional multi-module swarm with the four Codex scenes (plan, check, work, review) via thin MCP and CLI runners.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "IpiggyI",
@@ -10,8 +10,8 @@
   },
   "repository": "https://github.com/IpiggyI/gemini-advisor",
   "suggestedPrompts": [
-    "Design this feature in orchestrating posture, consult the advisor at decision points, and delegate implementation",
-    "Dispatch parallel explorers across independent modules and synthesize file:line evidence",
-    "Run an independent Tier 3 advisor acceptance review on the current contract and diff"
+    "Plan this multi-module feature with Unit assignments and consult codex plan scene before coding",
+    "Dispatch isolated backend implementation to codex work scene and verify with tier 3 review",
+    "Run advisor_review on the current repository diff and close all blocking findings"
   ]
 }

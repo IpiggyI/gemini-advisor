@@ -10,7 +10,7 @@ import sys
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN_REL = os.path.join("plugins", "gemini-advisor")
 ROOTS = (PLUGIN_REL, os.path.join("docs", "zh"))
-SUFFIXES = (".md", ".json", ".py", ".mjs", ".toml", ".yaml", ".yml", ".sh")
+SUFFIXES = (".md", ".json", ".py", ".mjs", ".toml", ".yaml", ".yml", ".sh", ".cmd")
 PROFILE = "skills/orchestration/routing-profile.md"
 WORDING = 'AGENTS.md "Wording of shipped text"'
 NOTATION = 'AGENTS.md "Canonical notation for the user\'s declarations"'
@@ -130,7 +130,7 @@ def check_dial(model, efforts, anchors):
 
 
 def table_cells(lines):
-    """Model cells of the fill tables and the segment table."""
+    """Model cells of scene, fill, and segment tables."""
     cells, kind = [], None
     for number, line in enumerate(lines, 1):
         if not line.startswith("|"):
@@ -139,11 +139,19 @@ def table_cells(lines):
         parts = [c.strip() for c in line.strip().strip("|").split("|")]
         if kind is None:
             head = parts[0]
-            kind = "fill" if head in ("Role", "角色") else "segment" if head in ("Family", "家族") else "other"
+            kind = (
+                "scene"
+                if head in ("Scene", "场景")
+                else "fill"
+                if head in ("Role", "角色")
+                else "segment"
+                if head in ("Family", "家族")
+                else "other"
+            )
             continue
         if set(parts[0]) <= set("-") or kind == "other":
             continue
-        row = parts[1:] if kind == "fill" else parts[1:-1]
+        row = parts[2:] if kind == "scene" else parts[1:] if kind == "fill" else parts[1:-1]
         for cell in row:
             for candidate in cell.split("›"):
                 cells.append((number, candidate.strip()))

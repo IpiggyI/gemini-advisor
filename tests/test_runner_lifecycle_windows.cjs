@@ -48,31 +48,41 @@ if (cmd === 'taskkill') {
 `);
 async function run(killMode) {
   const dir = path.join(tmp, 'codex-' + (killMode || 'exit'));
-  const scripts = path.join(dir, 'plugins', 'gemini-advisor', 'scripts');
-  const preambles = path.join(dir, 'plugins', 'gemini-advisor', 'skills', 'orchestration');
+  const pluginRoot = path.join(dir, 'plugins', 'gemini-advisor');
+  const scripts = path.join(pluginRoot, 'scripts');
+  const preambles = path.join(pluginRoot, 'skills', 'orchestration');
   const cwd = path.join(dir, 'work');
-  for (const folder of [scripts, preambles, cwd]) fs.mkdirSync(folder, {recursive: true});
+  const homeDir = path.join(dir, 'home');
+  for (const folder of [scripts, preambles, cwd, homeDir]) fs.mkdirSync(folder, {recursive: true});
   const runner = path.join(scripts, 'run-codex.mjs');
-  fs.copyFileSync(path.join(root, 'plugins', 'gemini-advisor', 'scripts', 'run-codex.mjs'), runner);
-  fs.copyFileSync(path.join(root, 'plugins', 'gemini-advisor', 'scripts', 'routing-profile.mjs'), path.join(scripts, 'routing-profile.mjs'));
-  const cell = 'gpt-6.2-sol[high]';
-  const table = '| Role | `mainstay` | `crux` | `rescue` |\n|---|---|---|---|\n' +
-    ['explorer', 'worker', 'advisor'].map(role => `| ${role} | ${cell} | ${cell} | ${cell} |\n`).join('');
-  fs.writeFileSync(path.join(preambles, 'routing-profile.md'), '## Antigravity candidates\n\n' + table);
+  fs.copyFileSync(path.join(root, 'plugins', 'gemini-advisor', 'plugin.json'), path.join(pluginRoot, 'plugin.json'));
+  for (const name of ['run-codex.mjs', 'routing-profile.mjs', 'runner-common.mjs', 'telemetry.mjs']) {
+    fs.copyFileSync(path.join(root, 'plugins', 'gemini-advisor', 'scripts', name), path.join(scripts, name));
+  }
+  const table = '| Scene | Mode | Default | Escalation |\n|---|---|---|---|\n' +
+    [
+      '| plan | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |',
+      '| check | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |',
+      '| work | implement | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |',
+      '| review | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |',
+    ].join('\n') + '\n';
+  fs.writeFileSync(
+    path.join(preambles, 'routing-profile.md'),
+    '## Codex scenes\n\n' + table + '\n## Session reuse windows\n\n- codex lane: 1 hour\n',
+  );
   fs.writeFileSync(path.join(preambles, 'lane-preamble.md'), 'Fixture preamble');
   fs.writeFileSync(path.join(preambles, 'lane-preamble-report.md'), 'Fixture report preamble');
   const specPath = path.join(cwd, '.gemini-advisor', 'pending', 'job.json');
   fs.mkdirSync(path.dirname(specPath), {recursive:true});
   fs.writeFileSync(specPath, JSON.stringify({
-    objective:'native pipes', files:[], interfaces:'none', constraints:'none',
-    role:'advisor', tier:'mainstay', effort:'high',
-    mode:'report', verification:[], model:'gpt-6.2-sol',
+    scene:'check', mode:'report', objective:'native pipes', files:[], interfaces:'none', constraints:'none',
+    verification:[], model:'gpt-6.3-astra', effort:'medium',
     ...(killMode ? {timeout_sec:0.3} : {}),
   }));
   const pids = path.join(dir, 'pids');
   const started = Date.now();
   const child = spawn(process.execPath, [runner, '--spec', specPath, '--cwd', cwd], {
-    env:{...process.env, NODE_OPTIONS:'--require=' + preload, FIXTURE:fixture, PIDS:pids,
+    env:{...process.env, HOME: homeDir, USERPROFILE: homeDir, NODE_OPTIONS:'--require=' + preload, FIXTURE:fixture, PIDS:pids,
          KILL_MODE:killMode},
     stdio:['ignore','pipe','pipe'],
   });
@@ -86,7 +96,7 @@ async function run(killMode) {
     const receipt = JSON.parse(stdout);
     assert.equal(code, killMode ? 1 : 0, stderr);
     assert.equal(receipt.error_class, killMode ? 'timeout' : 'complete', stderr);
-    assert.equal(receipt.model_used, 'gpt-6.2-sol');
+    assert.equal(receipt.model_used, 'gpt-6.3-astra');
     assert(elapsed < 6500, elapsed);
     assert.equal(receipt.report, 'x'.repeat(262144));
     const receiptDir = path.join(cwd, '.gemini-advisor', 'receipts');

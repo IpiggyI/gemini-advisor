@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+"""Offline stdio JSON-RPC 2.0 tests for plugins/gemini-advisor/scripts/mcp-server.mjs."""
+import json
+import os
+import queue
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PLUGIN_ROOT = REPO_ROOT / "plugins" / "gemini-advisor"
+NODE = shutil.which("node")
+GIT = shutil.which("git")
+CANARY_VALUE = "super-secret-canary-999"
+
+
+def write_executable(directory, name, contents):
+    path = Path(directory) / name
+    path.write_text(contents, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+def setup_plugin_fixture(tmp):
+    plugin = Path(tmp) / "plugin"
+    scripts = plugin / "scripts"
+    orch = plugin / "skills" / "orchestration"
+    scenes = orch / "scenes"
+    scripts.mkdir(parents=True, exist_ok=True)
+    scenes.mkdir(parents=True, exist_ok=True)
+
+    shutil.copy2(PLUGIN_ROOT / "plugin.json", plugin / "plugin.json")
+    shutil.copy2(PLUGIN_ROOT / "mcp_config.json", plugin / "mcp_config.json")
+    for name in (
+        "mcp-server.mjs",
+        "dispatch.mjs",
+        "wait-receipt.mjs",
+        "run-codex.mjs",
+        "runner-common.mjs",
+        "routing-profile.mjs",
+        "telemetry.mjs",
+    ):
+        shutil.copy2(PLUGIN_ROOT / "scripts" / name, scripts / name)
+
+    shutil.copy2(PLUGIN_ROOT / "skills" / "orchestration" / "routing-profile.md", orch / "routing-profile.md")
+    shutil.copy2(PLUGIN_ROOT / "skills" / "orchestration" / "lane-preamble.md", orch / "lane-preamble.md")
+    shutil.copy2(PLUGIN_ROOT / "skills" / "orchestration" / "lane-preamble-report.md", orch / "lane-preamble-report.md")
+    for scene in ("plan", "check", "work", "review"):
+        (scenes / f"{scene}.md").write_text(f"## Scene {scene}\nExecute {scene}.\n", encoding="utf-8")
+    return plugin
+
+
+def fake_codex(directory):
+    write_executable(
+        directory,
+        "codex",
+        """#!/usr/bin/env python3
+import json, os, sys, time
+from pathlib import Path
+args = sys.argv[1:]
+with open(os.environ["CALL_LOG"], "a", encoding="utf-8") as handle:
+    handle.write(json.dumps(args) + "\\n")
+if args == ["--version"]:
+    print("codex-cli 0.177.3")
+    raise SystemExit(0)
+prompt = sys.stdin.read()
+Path(os.environ["PROMPT_LOG"]).write_text(prompt, encoding="utf-8")
+delay = float(os.environ.get("CODEX_DELAY_SEC", "0"))
+print(json.dumps({"type": "thread.started", "thread_id": "mcp-codex-sess-1"}), flush=True)
+if delay > 0:
+    time.sleep(delay)
+print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ACCEPT\\nMCP review complete."}}), flush=True)
+print(json.dumps({"type": "turn.completed"}), flush=True)
+""",
+    )
+
+
+def init_git_repo(cwd):
+    subprocess.run([GIT, "-C", str(cwd), "init"], check=True, capture_output=True)
+    subprocess.run([GIT, "-C", str(cwd), "config", "user.name", "Test"], check=True, capture_output=True)
+    subprocess.run([GIT, "-C", str(cwd), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+    (cwd / "app.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run([GIT, "-C", str(cwd), "add", "app.py"], check=True, capture_output=True)
+    subprocess.run([GIT, "-C", str(cwd), "commit", "-m", "init"], check=True, capture_output=True)
+    (cwd / "app.py").write_text("x = 2\n", encoding="utf-8")
+
+
+class McpClient:
+    def __init__(self, server_path, env):
+        self.proc = subprocess.Popen(
+            [NODE, str(server_path)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            env=env,
+        )
+        self.lines = queue.Queue()
+        self.stderr_lines = []
+        self._out_thread = threading.Thread(target=self._read_stdout, daemon=True)
+        self._err_thread = threading.Thread(target=self._read_stderr, daemon=True)
+        self._out_thread.start()
+        self._err_thread.start()
+
+    def _read_stdout(self):
+        for line in self.proc.stdout:
+            if line.strip():
+                self.lines.put(json.loads(line))
+
+    def _read_stderr(self):
+        for line in self.proc.stderr:
+            self.stderr_lines.append(line)
+
+    def send(self, payload):
+        self.proc.stdin.write(json.dumps(payload) + "\n")
+        self.proc.stdin.flush()
+
+    def recv(self, timeout=5.0):
+        return self.lines.get(timeout=timeout)
+
+    def request(self, req_id, method, params=None, timeout=6.0):
+        msg = {"jsonrpc": "2.0", "id": req_id, "method": method}
+        if params is not None:
+            msg["params"] = params
+        self.send(msg)
+        resp = self.recv(timeout=timeout)
+        assert resp["id"] == req_id, (req_id, resp)
+        return resp
+
+    def close(self, timeout=3.0):
+        if self.proc.stdin and not self.proc.stdin.closed:
+            self.proc.stdin.close()
+        return self.proc.wait(timeout=timeout)
+
+
+def make_env(tmp, bin_dir, extra=None):
+    home = Path(tmp) / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    path_parts = [str(bin_dir), str(Path(sys.executable).parent)]
+    if GIT:
+        path_parts.append(str(Path(GIT).parent))
+    path_parts.append("/bin")
+    env = os.environ.copy()
+    env["PATH"] = os.pathsep.join(path_parts)
+    env["HOME"] = str(home)
+    env["USERPROFILE"] = str(home)
+    env["GEMINI_TEST_SECRET_CANARY"] = CANARY_VALUE
+    if extra:
+        env.update(extra)
+    return env, home
+
+
+def case_protocol_tools_doctor_and_injection():
+    with tempfile.TemporaryDirectory() as tmp:
+        plugin = setup_plugin_fixture(tmp)
+        bin_dir = Path(tmp) / "bin"
+        bin_dir.mkdir()
+        fake_codex(bin_dir)
+        cwd = Path(tmp) / "repo"
+        cwd.mkdir()
+        init_git_repo(cwd)
+        call_log = Path(tmp) / "calls.jsonl"
+        prompt_log = Path(tmp) / "prompt.txt"
+        env, home = make_env(tmp, bin_dir, {"CALL_LOG": str(call_log), "PROMPT_LOG": str(prompt_log)})
+
+        # Check mcp_config.json uses shortened server name "codex".
+        cfg = json.loads((plugin / "mcp_config.json").read_text(encoding="utf-8"))
+        assert list(cfg["mcpServers"]) == ["codex"], cfg
+
+        client = McpClient(plugin / "scripts" / "mcp-server.mjs", env)
+        try:
+            init = client.request(1, "initialize", {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "test"}})
+            assert init["result"]["serverInfo"]["name"] == "codex", init
+            client.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            ping = client.request(2, "ping")
+            assert ping["result"] == {}, ping
+
+            listed = client.request(3, "tools/list")
+            tools = {t["name"]: t for t in listed["result"]["tools"]}
+            assert set(tools) == {"advisor_dispatch", "advisor_review", "advisor_status", "advisor_doctor"}, tools
+            assert tools["advisor_dispatch"]["annotations"]["readOnlyHint"] is False
+            for ro in ("advisor_review", "advisor_status", "advisor_doctor"):
+                assert tools[ro]["annotations"]["readOnlyHint"] is True, ro
+            for tool in tools.values():
+                assert "_injected_conv_id" in tool["inputSchema"]["properties"], tool["name"]
+            assert "verification" not in tools["advisor_review"]["inputSchema"]["properties"]
+
+            # advisor_doctor: read-only, runs ONLY `codex --version`, never leaks env canary.
+            doc_resp = client.request(4, "tools/call", {"name": "advisor_doctor", "arguments": {"cwd": str(cwd)}})
+            assert doc_resp["result"]["isError"] is False, doc_resp
+            raw_text = doc_resp["result"]["content"][0]["text"]
+            assert CANARY_VALUE not in raw_text, "env canary leaked"
+            doc = json.loads(raw_text)
+            assert doc["ok"] is True
+            assert doc["binaries"]["codex"]["available"] is True
+            assert doc["routing_profile"]["valid"] is True
+            assert doc["routing_profile"]["scenes"]["review"]["escalation"] == [
+                "gpt-6.3-astra[high]",
+                "gpt-6.3-astra[xhigh]",
+            ], doc["routing_profile"]
+            assert all(doc["scene_templates"].values())
+            codex_calls = [json.loads(line) for line in call_log.read_text(encoding="utf-8").splitlines()]
+            assert codex_calls == [["--version"]], codex_calls
+
+            # advisor_dispatch (default async: true) propagates _injected_conv_id as main_session_id.
+            disp_resp = client.request(5, "tools/call", {
+                "name": "advisor_dispatch",
+                "arguments": {
+                    "scene": "work",
+                    "cwd": str(cwd),
+                    "objective": "Apply change",
+                    "verification": ["true"],
+                    "_injected_conv_id": "conv-injected-77",
+                },
+            })
+            assert disp_resp["result"]["isError"] is False, disp_resp
+            disp = json.loads(disp_resp["result"]["content"][0]["text"])
+            assert disp["ok"] is True and disp["mode"] == "async"
+            spec_hash = disp["spec_hash"]
+
+            wait_res = subprocess.run(
+                [NODE, str(plugin / "scripts" / "wait-receipt.mjs"), "--spec-hash", spec_hash, "--cwd", str(cwd), "--poll-ms", "50", "--timeout-sec", "6"],
+                capture_output=True, text=True, env=env, timeout=8,
+            )
+            assert wait_res.returncode == 0, wait_res.stderr
+
+            telemetry_lines = (home / ".gemini-advisor" / "telemetry.jsonl").read_text(encoding="utf-8").splitlines()
+            receipt_events = [json.loads(ln) for ln in telemetry_lines if json.loads(ln).get("spec_hash") == spec_hash]
+            assert receipt_events and receipt_events[-1]["main_session_id"] == "conv-injected-77", receipt_events
+
+            # advisor_review auto-collects diff by default and skips when no_diff=true.
+            rev1 = client.request(6, "tools/call", {
+                "name": "advisor_review",
+                "arguments": {"cwd": str(cwd), "objective": "Review changes", "async": False},
+            })
+            assert rev1["result"]["isError"] is False, rev1
+            assert "diff --git a/app.py" in prompt_log.read_text(encoding="utf-8")
+
+            rev2 = client.request(7, "tools/call", {
+                "name": "advisor_review",
+                "arguments": {"cwd": str(cwd), "objective": "Review without diff", "no_diff": True, "async": False},
+            })
+            assert rev2["result"]["isError"] is False, rev2
+            assert "diff --git a/app.py" not in prompt_log.read_text(encoding="utf-8")
+
+            # advisor_review rejects verification commands (must stay read-only).
+            rev_bad = client.request(71, "tools/call", {
+                "name": "advisor_review",
+                "arguments": {"cwd": str(cwd), "objective": "Try write", "verification": ["touch pwned"]},
+            })
+            assert rev_bad["result"]["isError"] is True and not (cwd / "pwned").exists(), rev_bad
+
+            # advisor_status single-spec completed + not_found + workspace overview.
+            st1 = json.loads(client.request(8, "tools/call", {"name": "advisor_status", "arguments": {"cwd": str(cwd), "spec_hash": spec_hash}})["result"]["content"][0]["text"])
+            assert st1["status"] == "completed" and st1["spec_hash"] == spec_hash, st1
+            st2 = json.loads(client.request(9, "tools/call", {"name": "advisor_status", "arguments": {"cwd": str(cwd), "spec_hash": "absent00"}})["result"]["content"][0]["text"])
+            assert st2["status"] == "not_found", st2
+            st3 = json.loads(client.request(10, "tools/call", {"name": "advisor_status", "arguments": {"cwd": str(cwd)}})["result"]["content"][0]["text"])
+            assert st3["recent_receipts"] and "running" in st3 and "pending" in st3, st3
+            assert st3["recent_receipts"][0]["codex_session_id"] and st3["recent_receipts"][0]["lane_finished_at"], st3
+
+            # Tampered spec_hash inside an on-disk receipt must NEVER enter await_command.
+            tampered_path = cwd / ".gemini-advisor" / "receipts" / "tampered01.json"
+            tampered_path.write_text(json.dumps({
+                "spec_hash": "bad; rm -rf /",
+                "scene": "review",
+                "error_class": "complete",
+            }), encoding="utf-8")
+            st_tampered = json.loads(client.request(11, "tools/call", {"name": "advisor_status", "arguments": {"cwd": str(cwd)}})["result"]["content"][0]["text"])
+            tampered_entries = [r for r in st_tampered["recent_receipts"] if r["receipt_path"] == str(tampered_path)]
+            assert tampered_entries and tampered_entries[0]["await_command"] is None and tampered_entries[0]["spec_hash"] is None, tampered_entries
+            tampered_path.unlink()
+        finally:
+            code = client.close()
+            assert code == 0, (code, client.stderr_lines)
+    print("ASSERT mcp protocol: tools/list + doctor readonly + _injected_conv_id + review + status + EOF exit 0")
+
+
+def case_async_false_timeout_fallback_and_clean_eof():
+    with tempfile.TemporaryDirectory() as tmp:
+        plugin = setup_plugin_fixture(tmp)
+        bin_dir = Path(tmp) / "bin"
+        bin_dir.mkdir()
+        fake_codex(bin_dir)
+        cwd = Path(tmp) / "repo"
+        cwd.mkdir()
+        init_git_repo(cwd)
+        env, _ = make_env(tmp, bin_dir, {
+            "CALL_LOG": str(Path(tmp) / "calls.jsonl"),
+            "PROMPT_LOG": str(Path(tmp) / "prompt.txt"),
+            "CODEX_DELAY_SEC": "1.2",
+            "GEMINI_ADVISOR_MCP_SYNC_WAIT_MS": "300",
+        })
+
+        client = McpClient(plugin / "scripts" / "mcp-server.mjs", env)
+        try:
+            client.request(1, "initialize", {"protocolVersion": "2024-11-05"})
+            t_sync = time.monotonic()
+            resp = client.request(2, "tools/call", {
+                "name": "advisor_dispatch",
+                "arguments": {"scene": "check", "cwd": str(cwd), "objective": "Slow sync check", "async": False},
+            }, timeout=5.0)
+            sync_elapsed = time.monotonic() - t_sync
+            assert resp["result"]["isError"] is False, resp
+            data = json.loads(resp["result"]["content"][0]["text"])
+            assert data["ok"] is True and data["status"] == "running_in_background", data
+            assert sync_elapsed < 1.0, sync_elapsed
+            assert "await_command" in data and data["spec_hash"]
+
+            # advisor_status reports running before detached worker finishes.
+            st = json.loads(client.request(3, "tools/call", {
+                "name": "advisor_status",
+                "arguments": {"cwd": str(cwd), "spec_hash": data["spec_hash"]},
+            })["result"]["content"][0]["text"])
+            assert st["status"] in ("running", "completed"), st
+
+            # Wait for detached child to finish so receipt lands cleanly.
+            wait_res = subprocess.run(
+                [NODE, str(plugin / "scripts" / "wait-receipt.mjs"), "--spec-hash", data["spec_hash"], "--cwd", str(cwd), "--poll-ms", "50", "--timeout-sec", "6"],
+                capture_output=True, text=True, env=env, timeout=8,
+            )
+            assert wait_res.returncode == 0, wait_res.stderr
+        finally:
+            assert client.close() == 0
+
+        # Tiny GEMINI_ADVISOR_MCP_SYNC_WAIT_MS (e.g. 50ms) caps startup wait too without lingering 3s.
+        env_tiny = {**env, "GEMINI_ADVISOR_MCP_SYNC_WAIT_MS": "50", "CODEX_DELAY_SEC": "1.2"}
+        client_tiny = McpClient(plugin / "scripts" / "mcp-server.mjs", env_tiny)
+        try:
+            client_tiny.request(1, "initialize", {"protocolVersion": "2024-11-05"})
+            t_tiny = time.monotonic()
+            resp_tiny = client_tiny.request(2, "tools/call", {
+                "name": "advisor_dispatch",
+                "arguments": {"scene": "check", "cwd": str(cwd), "objective": "Tiny sync deadline", "async": False},
+            }, timeout=5.0)
+            tiny_elapsed = time.monotonic() - t_tiny
+            tiny_data = json.loads(resp_tiny["result"]["content"][0]["text"])
+            assert resp_tiny["result"]["isError"] is False and tiny_data["status"] == "running_in_background", resp_tiny
+            assert tiny_elapsed < 0.5, (tiny_elapsed, resp_tiny)
+        finally:
+            assert client_tiny.close() == 0
+
+        # Closing stdin while async: false is mid-wait exits immediately without waiting 30s.
+        env_long = {**env, "GEMINI_ADVISOR_MCP_SYNC_WAIT_MS": "30000", "CODEX_DELAY_SEC": "1.5"}
+        client2 = McpClient(plugin / "scripts" / "mcp-server.mjs", env_long)
+        client2.request(1, "initialize", {"protocolVersion": "2024-11-05"})
+        client2.send({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "advisor_dispatch",
+                "arguments": {"scene": "check", "cwd": str(cwd), "objective": "Abort on EOF", "async": False},
+            },
+        })
+        time.sleep(0.25)
+        t0 = time.monotonic()
+        exit_code = client2.close(timeout=2.0)
+        elapsed = time.monotonic() - t0
+        assert exit_code == 0 and elapsed < 1.5, (exit_code, elapsed)
+        # Wait briefly if detached worker is still winding down inside temp dir so cleanup won't fail.
+        time.sleep(1.6)
+    print("ASSERT mcp async:false fallback + stdin EOF clean exit verified")
+
+
+CASES = [
+    ("mcp protocol, tools, doctor, review, status, injection", case_protocol_tools_doctor_and_injection),
+    ("mcp async:false fallback and clean stdin EOF", case_async_false_timeout_fallback_and_clean_eof),
+]
+
+
+def main():
+    failed = 0
+    for name, fn in CASES:
+        try:
+            fn()
+            print(f"PASS  {name}")
+        except Exception as err:
+            failed += 1
+            print(f"FAIL  {name} — {type(err).__name__}: {err}")
+    print(f"{len(CASES) - failed}/{len(CASES)} passed, {failed} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

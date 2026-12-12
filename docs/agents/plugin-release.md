@@ -21,11 +21,22 @@ Every `plugins/gemini-advisor/**/*.md` touched by the release has a twin at the 
 agy plugin validate plugins/gemini-advisor --strict --json
 python3 tests/test_zh_mirror.py
 python3 tests/test_shipped_wording.py
-python3 tests/test_routing_profile_parity.py
-python3 tests/test_receipt_gate.py
-python3 tests/test_route_gate.py
+python3 tests/test_context_budget.py
+python3 tests/test_gate_list_parity.py
 python3 tests/test_runner_contract.py
 python3 tests/test_runner_lifecycle.py
+python3 tests/test_dispatch.py
+python3 tests/test_mcp_server.py
+python3 tests/test_session_start.py
+python3 tests/test_plan_gate.py
+python3 tests/test_edit_gate.py
+python3 tests/test_command_gate.py
+python3 tests/test_receipt_gate.py
+python3 tests/test_telemetry.py
+python3 tests/test_flag.py
+python3 tests/test_audit_telemetry.py
+node tests/test_runner_lifecycle_windows.cjs
+node tests/test_hooks_windows.cjs
 ```
 
 ## 2. Commit and push

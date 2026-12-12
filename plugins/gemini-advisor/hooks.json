@@ -1,24 +1,61 @@
 {
+  "session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "set _='& hooks\\run-hook.cmd session-start & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh session-start",
+        "timeout": 10
+      }
+    ]
+  },
+  "plan-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "^exit_plan_mode$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "set _='& hooks\\run-hook.cmd plan-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh plan-gate",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "edit-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "^(?:write_file|edit_file)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "set _='& hooks\\run-hook.cmd edit-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh edit-gate",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "command-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "^(?:call_mcp_tool|run_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "set _='& hooks\\run-hook.cmd command-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh command-gate",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
   "receipt-gate": {
     "Stop": [
       {
         "type": "command",
         "command": "set _='& hooks\\run-hook.cmd receipt-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh receipt-gate",
         "timeout": 10
-      }
-    ]
-  },
-  "route-gate": {
-    "PreToolUse": [
-      {
-        "matcher": "^(?:.*_)?(?:swarm|post_message)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "set _='& hooks\\run-hook.cmd route-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh route-gate",
-            "timeout": 10
-          }
-        ]
       }
     ]
   }

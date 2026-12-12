@@ -1,0 +1,2 @@
+{"type":"USER_INPUT","source":"USER_EXPLICIT","step_index":0,"created_at":"2026-12-10T09:00:00Z","content":"Refactor backend API"}
+{"type":"PLANNER_RESPONSE","step_index":1,"created_at":"2026-12-10T09:00:10Z","content":"Unit: api-core who=self basis=verified scope","tool_calls":[{"name":"read_file","args":{"Path":"/plugin/skills/orchestration/SKILL.md"}},{"name":"edit_file","args":{"Path":"/srv/work/project-alpha/src/api.py"}}]}

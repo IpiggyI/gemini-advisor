@@ -1,18 +1,43 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { lstat, mkdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { parseRoutingProfile, validateRoute } from "./routing-profile.mjs";
+import {
+  HEARTBEAT_MS,
+  INTERRUPT_GRACE_MS,
+  PROCESS_GRACE_MS,
+  STATE_DIR_NAME,
+  TEMP_DIFF_NAME_RE,
+  acquireRunningMarker,
+  captureProcess,
+  collectChangedFiles,
+  createDeadlineTimer,
+  errorMessage,
+  hashSpec,
+  killProcessTree,
+  latestLaneActivity,
+  monitorProcess,
+  parseReviewFindings,
+  readCooldown,
+  recordCooldown,
+  recordReceipt,
+  requirePositiveNumber,
+  requireString,
+  requireStringArray,
+  runVerification,
+  validateTitle,
+} from "./runner-common.mjs";
+import { SCENES, parseRoutingProfile, validateSceneSpec } from "./routing-profile.mjs";
 
-const DEFAULT_MODEL = "gpt-6.2-astra";
+const DEFAULT_MODEL = "gpt-6.3-astra";
 const DEFAULT_EFFORTS = new Map([
+  ["gpt-6.3-astra", "medium"],
   ["gpt-6.2-astra", "medium"],
   ["gpt-6.2-sol", "high"],
   ["gpt-6-astra", "medium"],
@@ -21,18 +46,6 @@ const DEFAULT_EFFORTS = new Map([
 const DEFAULT_IDLE_TIMEOUT_SEC = 600;
 const interruption = new AbortController();
 const SESSION_TIMEOUT_MS = 30_000;
-const OUTPUT_TAIL_LENGTH = 2_000;
-const LOG_QUEUE_LIMIT = 16 * 1024 * 1024;
-const MAX_TIMER_DELAY_MS = 2_147_483_647;
-const PROCESS_GRACE_MS = 2_000;
-// A stopped CLI gets this long after SIGINT to close its session before SIGKILL.
-const INTERRUPT_GRACE_MS = 5_000;
-// The receipt gate treats a running marker older than MARKER_STALE_MS as dead; keep both values in step with hooks/receipt-gate.py.
-const HEARTBEAT_MS = 60_000;
-const MARKER_STALE_MS = 180_000;
-const progress = { phase: "preparing", events: 0, lastEventAt: null, sessionId: null };
-let releaseRunningMarker = async () => {};
-let forcedCleanup = false;
 const IS_WINDOWS = process.platform === "win32";
 const VALID_MODELS = new Set(DEFAULT_EFFORTS.keys());
 const VALID_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
@@ -47,9 +60,7 @@ const PREAMBLE_PATH = path.join(PREAMBLE_DIR, "lane-preamble.md");
 const REPORT_PREAMBLE_PATH = path.join(PREAMBLE_DIR, "lane-preamble-report.md");
 const ROUTING_PROFILE_PATH = path.join(PREAMBLE_DIR, "routing-profile.md");
 const SPEC_KEYS = new Set([
-  "role",
-  "tier",
-  "basis",
+  "scene",
   "mode",
   "objective",
   "files",
@@ -58,75 +69,74 @@ const SPEC_KEYS = new Set([
   "verification",
   "model",
   "effort",
+  "escalate_reason",
+  "allow_stale_reuse_reason",
+  "images",
   "service_tier",
   "profile",
   "timeout_sec",
   "idle_timeout_sec",
   "resume_session_id",
   "title",
+  "main_session_id",
 ]);
 
-function diagnostic(message) {
-  process.stderr.write(`[run-codex] ${message}\n`);
-}
-
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error);
-}
+const progress = { phase: "preparing", events: 0, lastEventAt: null, sessionId: null };
+let releaseRunningMarker = async () => {};
+let refreshRunningMarker = () => {};
+const runtime = {
+  runner: "codex",
+  heartbeatMs: HEARTBEAT_MS,
+  forcedCleanup: false,
+  onMarkerReady(fn) {
+    refreshRunningMarker = fn;
+  },
+  diagnostic(message) {
+    process.stderr.write(`[run-codex] ${message}\n`);
+  },
+};
 
 function parseArguments(argv) {
   let specPath;
   let cwd;
+  let force = false;
+  let mainSessionId;
+  const cleanupFiles = [];
 
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
-    if (argument !== "--spec" && argument !== "--cwd") {
-      return { specPath, cwd, error: `unknown argument: ${argument}` };
+    if (argument === "--force") {
+      if (force) return { specPath, cwd, force, mainSessionId, cleanupFiles, error: "--force may only be provided once" };
+      force = true;
+      continue;
+    }
+    if (!["--spec", "--cwd", "--main-session-id", "--cleanup-file"].includes(argument)) {
+      return { specPath, cwd, force, mainSessionId, cleanupFiles, error: `unknown argument: ${argument}` };
     }
 
     const value = argv[index + 1];
     if (!value || value.startsWith("--")) {
-      return { specPath, cwd, error: `missing value for ${argument}` };
+      return { specPath, cwd, force, mainSessionId, cleanupFiles, error: `missing value for ${argument}` };
     }
     if (argument === "--spec") {
-      if (specPath !== undefined) {
-        return { specPath, cwd, error: "--spec may only be provided once" };
-      }
+      if (specPath !== undefined) return { specPath, cwd, force, mainSessionId, cleanupFiles, error: "--spec may only be provided once" };
       specPath = value;
-    } else {
-      if (cwd !== undefined) {
-        return { specPath, cwd, error: "--cwd may only be provided once" };
-      }
+    } else if (argument === "--cwd") {
+      if (cwd !== undefined) return { specPath, cwd, force, mainSessionId, cleanupFiles, error: "--cwd may only be provided once" };
       cwd = value;
+    } else if (argument === "--cleanup-file") {
+      cleanupFiles.push(value);
+    } else {
+      if (mainSessionId !== undefined) return { specPath, cwd, force, mainSessionId, cleanupFiles, error: "--main-session-id may only be provided once" };
+      mainSessionId = value;
     }
     index += 1;
   }
 
   if (specPath === undefined) {
-    return { specPath, cwd, error: "--spec is required" };
+    return { specPath, cwd, force, mainSessionId, cleanupFiles, error: "--spec is required" };
   }
-  return { specPath, cwd, error: null };
-}
-
-function requireString(value, name, { nonEmpty = false } = {}) {
-  if (typeof value !== "string" || (nonEmpty && value.trim() === "")) {
-    throw new Error(`${name} must be ${nonEmpty ? "a non-empty string" : "a string"}`);
-  }
-}
-
-function requireStringArray(value, name, { nonEmptyItems = false, minLength = 0 } = {}) {
-  if (!Array.isArray(value) || value.length < minLength) {
-    throw new Error(`${name} must be an array with at least ${minLength} item(s)`);
-  }
-  for (const item of value) {
-    requireString(item, `${name} item`, { nonEmpty: nonEmptyItems });
-  }
-}
-
-function requirePositiveNumber(value, name) {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throw new Error(`${name} must be a positive number`);
-  }
+  return { specPath, cwd, force, mainSessionId, cleanupFiles, error: null };
 }
 
 function normalizeSpec(value) {
@@ -139,20 +149,22 @@ function normalizeSpec(value) {
     throw new Error(`unknown top-level key(s): ${unknownKeys.join(", ")}`);
   }
 
+  requireString(value.scene, "scene", { nonEmpty: true });
+  if (!SCENES.includes(value.scene)) {
+    throw new Error(`scene must be one of: ${SCENES.join(", ")}`);
+  }
+  const expectedMode = value.scene === "work" ? "implement" : "report";
   if (value.mode !== undefined) {
     requireString(value.mode, "mode");
     if (!["implement", "report"].includes(value.mode)) {
       throw new Error("mode must be one of: implement, report");
     }
+    if (value.mode !== expectedMode) {
+      throw new Error(`scene ${value.scene} requires mode ${expectedMode}`);
+    }
   }
-  const mode = value.mode ?? "implement";
-  const roles = mode === "implement" ? ["worker"] : ["advisor"];
-  if (!roles.includes(value.role)) {
-    throw new Error(`role for ${mode} must be one of: ${roles.join(", ")}`);
-  }
-  if (!["mainstay", "crux", "rescue"].includes(value.tier)) {
-    throw new Error("tier must be one of: mainstay, crux, rescue");
-  }
+  const mode = expectedMode;
+
   requireString(value.objective, "objective", { nonEmpty: true });
   requireStringArray(value.files, "files");
   requireString(value.interfaces, "interfaces");
@@ -174,6 +186,15 @@ function normalizeSpec(value) {
       throw new Error(`effort must be one of: ${[...VALID_EFFORTS].join(", ")}`);
     }
   }
+  if (value.escalate_reason !== undefined) {
+    requireString(value.escalate_reason, "escalate_reason", { nonEmpty: true });
+  }
+  if (value.allow_stale_reuse_reason !== undefined) {
+    requireString(value.allow_stale_reuse_reason, "allow_stale_reuse_reason", { nonEmpty: true });
+  }
+  if (value.images !== undefined) {
+    requireStringArray(value.images, "images", { nonEmptyItems: true });
+  }
   if (value.service_tier !== undefined) {
     requireString(value.service_tier, "service_tier");
     if (!VALID_SERVICE_TIERS.has(value.service_tier)) {
@@ -193,32 +214,53 @@ function normalizeSpec(value) {
     requireString(value.resume_session_id, "resume_session_id", { nonEmpty: true });
   }
   if (value.title !== undefined) {
-    if (typeof value.title !== "string" || value.title === "") {
-      throw new Error("title must be a non-empty string");
-    }
+    validateTitle(value.title);
+  }
+  if (value.main_session_id !== undefined) {
+    requireString(value.main_session_id, "main_session_id", { nonEmpty: true });
   }
 
-  const model = value.model ?? DEFAULT_MODEL;
-
   return {
-    role: value.role,
-    tier: value.tier,
-    basis: value.basis,
-    objective: value.objective,
+    scene: value.scene,
     mode,
+    objective: value.objective,
     files: value.files,
     interfaces: value.interfaces,
     constraints: value.constraints,
     verification: value.verification,
-    model,
-    effort: value.effort ?? DEFAULT_EFFORTS.get(model),
+    rawModel: value.model,
+    rawEffort: value.effort,
+    model: value.model ?? DEFAULT_MODEL,
+    effort: value.effort ?? DEFAULT_EFFORTS.get(value.model ?? DEFAULT_MODEL),
+    escalate_reason: value.escalate_reason ?? null,
+    allow_stale_reuse_reason: value.allow_stale_reuse_reason ?? null,
+    images: value.images ?? [],
     service_tier: value.service_tier ?? null,
     profile: value.profile ?? null,
     timeout_sec: value.timeout_sec ?? null,
     idle_timeout_sec: value.idle_timeout_sec ?? DEFAULT_IDLE_TIMEOUT_SEC,
     resume_session_id: value.resume_session_id ?? null,
     title: value.title ?? null,
+    main_session_id: value.main_session_id ?? null,
   };
+}
+
+async function resolveAndCheckImages(images, cwd) {
+  const resolved = [];
+  for (const imagePath of images) {
+    const absPath = path.isAbsolute(imagePath) ? imagePath : path.resolve(cwd, imagePath);
+    let info;
+    try {
+      info = await stat(absPath);
+    } catch (error) {
+      throw new Error(`image path unreadable (${imagePath}): ${errorMessage(error)}`);
+    }
+    if (!info.isFile()) {
+      throw new Error(`image path is not a regular file: ${imagePath}`);
+    }
+    resolved.push(absPath);
+  }
+  return resolved;
 }
 
 function renderPrompt(spec) {
@@ -276,159 +318,14 @@ function extractSessionId(event) {
   return null;
 }
 
-function createDeadlineTimer(delayMs, callback) {
-  const deadline = Date.now() + delayMs;
-  let handle;
-
-  const schedule = () => {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      callback();
-      return;
-    }
-    handle = setTimeout(schedule, Math.min(remaining, MAX_TIMER_DELAY_MS));
-  };
-
-  schedule();
-  return () => clearTimeout(handle);
-}
-
-function monitorProcess(child, onExit = () => {}) {
-  const result = { code: null, signal: null, spawnError: null, stopped: false, closedAt: null };
-  let drainTimer;
-  let drainDeadline = Infinity;
-  let settled = false;
-  let resolveDone;
-  const done = new Promise((resolve) => { resolveDone = resolve; });
-  const finish = (closedAt = null) => {
-    if (settled) return;
-    settled = true;
-    clearTimeout(drainTimer);
-    result.closedAt = closedAt;
-    if (closedAt === null) {
-      forcedCleanup = true;
-      diagnostic(`process ${child.pid ?? "unstarted"} cleanup deadline reached; exit observed: ${result.stopped}; closing pipes, later output will be discarded`);
-      for (const stream of child.stdio) stream?.destroy();
-      child.unref();
-    }
-    resolveDone(result);
-  };
-  const stop = (delayMs = PROCESS_GRACE_MS) => {
-    // A descendant can retain pipes after exit, or survive a tree-kill attempt.
-    // A later call only brings the deadline forward.
-    const deadline = Date.now() + delayMs;
-    if (settled || deadline >= drainDeadline) return;
-    clearTimeout(drainTimer);
-    drainDeadline = deadline;
-    drainTimer = setTimeout(() => finish(), delayMs);
-  };
-  child.once("exit", (code, signal) => {
-    result.code = code;
-    result.signal = signal;
-    result.stopped = true;
-    onExit(new Date().toISOString());
-    stop();
-  });
-  child.once("error", (error) => {
-    result.spawnError = error;
-    if (!child.pid) {
-      result.stopped = true;
-      onExit();
-      stop();
-    }
-  });
-  child.once("close", (code, signal) => {
-    result.code = code;
-    result.signal = signal;
-    finish(Date.now());
-  });
-  return { done, stop };
-}
-
-async function captureProcess(command, args, options = {}, timeoutMs = null) {
-  let child;
-  try {
-    child = spawn(command, args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
-  } catch (error) {
-    return { code: null, stdout: "", stderr: "", error };
-  }
-
-  let stdout = "";
-  let stderr = "";
-  let timeoutError = null;
-  const lifecycle = monitorProcess(child);
-  const timer = timeoutMs === null ? null : setTimeout(() => {
-    timeoutError = new Error(`${command} termination deadline reached`);
-    lifecycle.stop();
-    child.kill("SIGKILL");
-  }, timeoutMs);
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stdout.on("data", (chunk) => { stdout += chunk; });
-  child.stderr.on("data", (chunk) => { stderr += chunk; });
-  const result = await lifecycle.done;
-  clearTimeout(timer);
-  return { code: result.code, stdout, stderr, error: timeoutError ?? result.spawnError };
-}
-
 // shell:true on Windows concatenates args without escaping, so quoting is manual.
 function quoteForShell(argument) {
   return /[\s"^&|<>()%!]/u.test(argument) ? `"${argument.replace(/"/gu, '""')}"` : argument;
 }
 
 async function codexIsAvailable() {
-  const result = await captureProcess("codex", ["--version"], { shell: IS_WINDOWS });
-  return result.error === null;
-}
-
-async function killProcessTree(child) {
-  if (!child.pid) {
-    return;
-  }
-
-  if (process.platform === "win32") {
-    const result = await captureProcess(
-      "taskkill", ["/pid", String(child.pid), "/T", "/F"], {}, PROCESS_GRACE_MS,
-    );
-    if (result.error || result.code !== 0) {
-      diagnostic(`taskkill failed: ${errorMessage(result.error ?? result.stderr.trim())}`);
-    }
-    return;
-  }
-
-  if (!signalProcessGroup(child, "SIGINT")) return;
-  if (await processGroupExits(child.pid, INTERRUPT_GRACE_MS)) return;
-  signalProcessGroup(child, "SIGKILL");
-}
-
-// Returns false when the process group is already gone.
-function signalProcessGroup(child, signal) {
-  try {
-    process.kill(-child.pid, signal);
-    return true;
-  } catch (error) {
-    if (error?.code === "ESRCH") return false;
-    diagnostic(`process-group ${signal} failed: ${errorMessage(error)}`);
-    try {
-      child.kill(signal);
-    } catch (fallbackError) {
-      diagnostic(`child ${signal} failed: ${errorMessage(fallbackError)}`);
-    }
-    return true;
-  }
-}
-
-async function processGroupExits(pid, waitMs) {
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    try {
-      process.kill(-pid, 0);
-    } catch (error) {
-      if (error?.code === "ESRCH") return true;
-    }
-    if (Date.now() >= deadline) return false;
-    await new Promise((resolve) => { setTimeout(resolve, 100); });
-  }
+  const result = await captureProcess(runtime, "codex", ["--version"], { shell: IS_WINDOWS });
+  return result.error === null && result.code === 0;
 }
 
 function observeCodexEvents(child, state, onEvent) {
@@ -457,6 +354,7 @@ function observeCodexEvents(child, state, onEvent) {
       if (sessionId !== null) {
         state.codexSessionId = sessionId;
         progress.sessionId = sessionId;
+        refreshRunningMarker();
       }
     }
     if (event.type === "item.completed" && event.item?.type === "agent_message") {
@@ -482,8 +380,8 @@ async function executeCodex(spec, cwd, promptContents) {
     eventObserved: false,
     resumed: spec.resume_session_id !== null,
   };
-  // `codex exec resume` does not accept --profile, so it follows `exec` on both paths.
   const profileArgs = spec.profile === null ? [] : ["--profile", spec.profile];
+  const imageArgs = spec.images.map((imagePath) => `--image=${imagePath}`);
   const args = spec.resume_session_id === null
     ? [
       "exec",
@@ -496,6 +394,7 @@ async function executeCodex(spec, cwd, promptContents) {
         ? "read-only"
         : IS_WINDOWS ? "danger-full-access" : "workspace-write",
       "--skip-git-repo-check",
+      ...imageArgs,
       "--cd", cwd,
     ]
     : [
@@ -507,6 +406,7 @@ async function executeCodex(spec, cwd, promptContents) {
       "--model", spec.model,
       "-c", `model_reasoning_effort=${spec.effort}`,
       "--skip-git-repo-check",
+      ...imageArgs,
     ];
   if (spec.service_tier !== null) {
     args.push("-c", `service_tier=${spec.service_tier}`);
@@ -515,7 +415,7 @@ async function executeCodex(spec, cwd, promptContents) {
     args.push(spec.resume_session_id, "-");
   }
   if (interruption.signal.aborted) {
-    return { ...state, childExitCode: null, errorClass: "interrupted", endToCloseMs: null };
+    return { ...state, childPid: null, childExitCode: null, processStopped: true, errorClass: "interrupted", endToCloseMs: null };
   }
   state.lastEventAt = performance.now();
   const child = spawn("codex", IS_WINDOWS ? args.map(quoteForShell) : args, {
@@ -530,7 +430,7 @@ async function executeCodex(spec, cwd, promptContents) {
   let termination = Promise.resolve();
   let clearIdleTimer = () => {};
   let clearSessionTimer = () => {};
-  const lifecycle = monitorProcess(child, (exitedAt = null) => {
+  const lifecycle = monitorProcess(runtime, child, (exitedAt = null) => {
     state.laneFinishedAt = exitedAt;
     exited = true;
     clearWallTimer();
@@ -543,14 +443,22 @@ async function executeCodex(spec, cwd, promptContents) {
     lifecycle.stop(process.platform === "win32"
       ? PROCESS_GRACE_MS
       : INTERRUPT_GRACE_MS + PROCESS_GRACE_MS);
-    termination = killProcessTree(child);
+    termination = killProcessTree(runtime, child);
   };
   const armIdleTimer = () => {
     if (failure !== null || exited) return;
     clearIdleTimer();
     clearIdleTimer = createDeadlineTimer(
       spec.idle_timeout_sec * 1_000,
-      () => failAndKill("idle_timeout"),
+      () => {
+        if (state.lastEventAt !== null) {
+          state.maxIdleMs = Math.max(
+            state.maxIdleMs ?? 0,
+            Math.floor(performance.now() - state.lastEventAt),
+          );
+        }
+        failAndKill("idle_timeout");
+      },
     );
   };
   const onInterrupt = () => failAndKill("interrupted");
@@ -577,7 +485,7 @@ async function executeCodex(spec, cwd, promptContents) {
     armIdleTimer();
   });
   child.stderr.pipe(process.stderr);
-  child.stdin.on("error", (error) => diagnostic(`codex stdin failed: ${errorMessage(error)}`));
+  child.stdin.on("error", (error) => runtime.diagnostic(`codex stdin failed: ${errorMessage(error)}`));
   child.stdin.end(promptContents);
 
   const result = await lifecycle.done;
@@ -601,6 +509,7 @@ async function executeCodex(spec, cwd, promptContents) {
 
   return {
     ...state,
+    childPid: child.pid ?? null,
     childExitCode: result.code,
     processStopped: result.stopped,
     errorClass: failure,
@@ -608,118 +517,85 @@ async function executeCodex(spec, cwd, promptContents) {
   };
 }
 
-function parseChangedFiles(output) {
-  return output.split(/\r?\n/u).flatMap((line) => {
-    if (line.length < 4) return [];
-    const status = line.slice(0, 2);
-    let file = line.slice(3);
-    if (status.includes("R") || status.includes("C")) {
-      const renameSeparator = file.lastIndexOf(" -> ");
-      if (renameSeparator !== -1) {
-        file = file.slice(renameSeparator + 4);
-      }
-    }
-    return file === "" ? [] : [file];
-  });
-}
+function buildDiagnostics(state) {
+  let reason = state.errorReason;
+  let nextAction = state.errorNextAction;
 
-async function collectChangedFiles(cwd) {
-  const result = await captureProcess("git", ["-C", cwd, "status", "--porcelain"]);
-  if (result.error || result.code !== 0) {
-    diagnostic(`git status unavailable: ${errorMessage(result.error ?? result.stderr.trim())}`);
-    return { files: [], failed: true };
-  }
-  return { files: parseChangedFiles(result.stdout), failed: false };
-}
-
-function appendTail(current, chunk) {
-  const combined = current + chunk;
-  return combined.length <= OUTPUT_TAIL_LENGTH
-    ? combined
-    : combined.slice(-OUTPUT_TAIL_LENGTH);
-}
-
-function openVerificationLog(cwd, logPath) {
-  const stream = createWriteStream(path.join(cwd, logPath));
-  const closed = new Promise((resolve) => { stream.once("close", resolve); });
-  let failure = null;
-  let fellBehind = false;
-  stream.on("error", (error) => { failure ??= error; });
-  return {
-    write(chunk) {
-      if (failure !== null) return;
-      stream.write(chunk);
-      // shortcut: a log that falls behind the command's output is dropped rather than slowing the command it records; ceiling: when disk writes lag the output by more than LOG_QUEUE_LIMIT bytes, output_log is null; replace when: a receipt shows output_log null with a "fell more than" diagnostic.
-      if (stream.writableLength > LOG_QUEUE_LIMIT) {
-        fellBehind = true;
-        failure = new Error(`writing fell more than ${LOG_QUEUE_LIMIT} bytes behind the output`);
-        stream.destroy();
-      }
-    },
-    async close() {
-      stream.end();
-      await closed;
-      if (failure === null) return logPath;
-      diagnostic(`could not write verification log ${logPath}: ${errorMessage(failure)}`);
-      if (fellBehind) {
-        try {
-          await unlink(path.join(cwd, logPath));
-        } catch (error) {
-          diagnostic(`could not remove partial verification log ${logPath}: ${errorMessage(error)}`);
-        }
-      }
-      return null;
-    },
-  };
-}
-
-async function runVerificationCommand(command, cwd, logPath) {
-  const log = openVerificationLog(cwd, logPath);
-  let outputTail = "";
-  const record = (chunk) => {
-    outputTail = appendTail(outputTail, chunk);
-    log.write(chunk);
-  };
-  let child;
-  try {
-    child = spawn(command, { cwd, shell: true, stdio: ["ignore", "pipe", "pipe"] });
-  } catch (error) {
-    record(errorMessage(error));
-    return { command, exit_code: 1, output_tail: outputTail, output_log: await log.close() };
+  switch (state.errorClass) {
+    case "complete":
+      return { reason: null, next_action: null };
+    case "spec_invalid":
+      reason ??= "spec validation failed";
+      nextAction ??= "Fix the invalid spec field(s) named in reason and re-run.";
+      break;
+    case "codex_unavailable":
+      reason ??= "codex CLI is not available on PATH";
+      nextAction ??= "Verify `codex` installation and authentication (or pass `--force` if cooling down), or inform the user.";
+      break;
+    case "preparation_stalled":
+      reason ??= "no CLI events observed before startup deadline";
+      nextAction ??= "Check codex CLI startup or network health, then retry once.";
+      break;
+    case "idle_timeout":
+      reason ??= `no CLI events for ${state.idleTimeoutSec}s${
+        state.maxIdleMs !== null ? ` (observed max_idle_ms=${state.maxIdleMs})` : ""
+      }`;
+      nextAction ??= "Resume with `resume_session_id` within 1 hour to let the lane finish, or raise `idle_timeout_sec`.";
+      break;
+    case "timeout":
+      reason ??= `wall-clock timeout after ${state.timeoutSec}s`;
+      nextAction ??= "Resume with `resume_session_id` within 1 hour to finish work and verification.";
+      break;
+    case "interrupted":
+      reason ??= "run interrupted by signal";
+      nextAction ??= "Resume with `resume_session_id` on an updated spec, or delete the pending spec if abandoned.";
+      break;
+    case "codex_failed":
+      reason ??= `codex CLI exited with status ${state.childExitCode ?? "null"}`;
+      nextAction ??= "Inspect stderr diagnostics and retry or escalate with `escalate_reason`.";
+      break;
+    case "verification_failed":
+      reason ??= "one or more verification commands exited non-zero";
+      nextAction ??= "Read `.gemini-advisor/receipts/<hash>.verification-*.log` and send a rework ticket with `resume_session_id` (or escalate on capability failure).";
+      break;
+    case "unexpected_diff":
+      reason ??= `read-only report run dirtied ${state.changedFiles.length} file(s)`;
+      nextAction ??= "Inspect and revert unexpected working-tree modifications before re-running the report.";
+      break;
+    case "empty_report":
+      reason ??= "report-mode run produced an empty final message";
+      nextAction ??= "Resume with `resume_session_id` or re-run asking explicitly for a structured report.";
+      break;
+    case "git_status_failed":
+      reason ??= "git status failed after implement run";
+      nextAction ??= "Confirm working directory is a readable git repository and re-run.";
+      break;
+    case "no_diff":
+      reason ??= "implement run with non-empty files produced no repository diff";
+      nextAction ??= "If reworking a non-reproducing defect, delete the pending spec and report; otherwise clarify the contract and re-run.";
+      break;
+    default:
+      reason ??= `run ended with ${state.errorClass}`;
+      nextAction ??= "Inspect receipt details and retry.";
   }
 
-  const lifecycle = monitorProcess(child);
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stdout.on("data", record);
-  child.stderr.on("data", record);
-  const result = await lifecycle.done;
-  if (result.spawnError) record(errorMessage(result.spawnError));
-  return { command, exit_code: result.code ?? 1, output_tail: outputTail, output_log: await log.close() };
-}
-
-async function runVerification(commands, cwd, specHash) {
-  const receiptDirectory = path.join(cwd, ".gemini-advisor", "receipts");
-  try {
-    await mkdir(receiptDirectory, { recursive: true });
-  } catch (error) {
-    diagnostic(`could not create receipt directory ${receiptDirectory}: ${errorMessage(error)}`);
+  if (state.processStopped === false) {
+    nextAction = `Exit of Codex CLI process (pid ${state.childPid ?? "unknown"}) was not observed; confirm and stop any surviving process before resuming or dispatching another writer. ${nextAction}`;
   }
-  const results = [];
-  for (const [index, command] of commands.entries()) {
-    const logPath = `.gemini-advisor/receipts/${specHash}.verification-${index + 1}.log`;
-    results.push(await runVerificationCommand(command, cwd, logPath));
-  }
-  return results;
+  return { reason, next_action: nextAction };
 }
 
 function initialState(startedAt) {
   return {
     specHash: null,
+    rawSpecObjective: null,
+    scene: null,
     mode: "implement",
-    role: null,
-    tier: null,
-    basis: null,
+    escalated: false,
+    escalateReason: null,
+    allowStaleReuseReason: null,
+    images: [],
+    main_session_id: null,
     laneFinishedAt: null,
     cwd: process.cwd(),
     model: DEFAULT_MODEL,
@@ -735,9 +611,13 @@ function initialState(startedAt) {
     maxIdleMs: null,
     idleTimeoutSec: null,
     timeoutSec: null,
+    childPid: null,
     childExitCode: null,
+    processStopped: true,
     startedAt,
     errorClass: null,
+    errorReason: null,
+    errorNextAction: null,
     dirtyBaseline: null,
     changedFiles: [],
     verification: [],
@@ -747,14 +627,25 @@ function initialState(startedAt) {
 
 function buildReceipt(state) {
   const exitStatus = state.childExitCode ?? null;
+  const reportText = state.mode === "report" ? (state.codexFinalMessage ?? "") : null;
+  const findings = state.mode === "report" && state.scene === "review"
+    ? parseReviewFindings(reportText)
+    : { verdict: null, blocking_count: null, suggestion_count: null };
+  const { reason, next_action } = buildDiagnostics(state);
+
   return {
     receipt_version: 1,
+    scene: state.scene,
     mode: state.mode,
-    role: state.role,
-    tier: state.tier,
-    basis: state.basis,
+    escalated: state.escalated,
+    escalate_reason: state.escalateReason,
+    allow_stale_reuse_reason: state.allowStaleReuseReason,
+    images: state.images,
     lane_finished_at: state.laneFinishedAt,
-    report: state.mode === "report" ? (state.codexFinalMessage ?? "") : null,
+    report: reportText,
+    verdict: findings.verdict,
+    blocking_count: findings.blocking_count,
+    suggestion_count: findings.suggestion_count,
     spec_hash: state.specHash,
     cwd: state.cwd,
     producer: "codex",
@@ -775,6 +666,8 @@ function buildReceipt(state) {
     finished_at: new Date().toISOString(),
     exit_status: exitStatus,
     error_class: state.errorClass,
+    reason,
+    next_action,
     dirty_baseline: state.dirtyBaseline,
     changed_files: state.changedFiles,
     verification: state.verification,
@@ -787,27 +680,31 @@ async function emitReceipt(state) {
   const json = `${JSON.stringify(receipt, null, 2)}\n`;
 
   if (state.specHash !== null) {
-    const receiptDirectory = path.join(state.cwd, ".gemini-advisor", "receipts");
+    const receiptDirectory = path.join(state.cwd, STATE_DIR_NAME, "receipts");
     const receiptPath = path.join(receiptDirectory, `${state.specHash}.json`);
     try {
       await mkdir(receiptDirectory, { recursive: true });
       await writeFile(receiptPath, json, "utf8");
     } catch (error) {
-      diagnostic(`could not write receipt ${receiptPath}: ${errorMessage(error)}`);
+      runtime.diagnostic(`could not write receipt ${receiptPath}: ${errorMessage(error)}`);
     }
   }
 
   process.stdout.write(json);
+  await recordReceipt(
+    runtime,
+    { ...receipt, main_session_id: state.main_session_id },
+    state.codexSessionId,
+  );
   return receipt.error_class === "complete" ? 0 : 1;
 }
 
 async function loadSpec(specPath, state) {
   const raw = await readFile(specPath);
-  state.specHash = createHash("sha256").update(raw).digest("hex");
+  state.specHash = hashSpec(raw);
   const value = JSON.parse(raw.toString("utf8"));
-  state.role = value?.role ?? null;
-  state.tier = value?.tier ?? null;
-  state.basis = value?.basis ?? null;
+  state.scene = typeof value?.scene === "string" ? value.scene : null;
+  state.rawSpecObjective = typeof value?.objective === "string" ? value.objective : null;
   return normalizeSpec(value);
 }
 
@@ -822,123 +719,151 @@ async function removePromptFile(promptPath) {
   try {
     await unlink(promptPath);
   } catch (error) {
-    diagnostic(`could not remove prompt file ${promptPath}: ${errorMessage(error)}`);
+    runtime.diagnostic(`could not remove prompt file ${promptPath}: ${errorMessage(error)}`);
   }
 }
 
-function formatDuration(ms) {
-  const seconds = Math.floor(ms / 1_000);
-  return `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
-}
-
-async function claimMarker(markerPath, contents) {
+async function cleanupValidatedTempDiffs(cleanupFiles, objectiveText) {
+  if (!Array.isArray(cleanupFiles) || cleanupFiles.length === 0 || typeof objectiveText !== "string" || !objectiveText) return;
+  let tmpRoot;
   try {
-    await writeFile(markerPath, contents, { encoding: "utf8", flag: "wx" });
-    return true;
-  } catch (error) {
-    if (error?.code !== "EEXIST") throw error;
+    tmpRoot = await realpath(tmpdir());
+  } catch {
+    return;
   }
-  const { mtimeMs } = await stat(markerPath);
-  if (Date.now() - mtimeMs < MARKER_STALE_MS) return false;
-  await writeFile(markerPath, contents, "utf8");
-  return true;
-}
-
-// The running marker tells the receipt gate and a second runner that this spec is in flight.
-async function acquireRunningMarker(state, specPath) {
-  const markerDirectory = path.join(state.cwd, ".gemini-advisor", "running");
-  const markerPath = path.join(markerDirectory, `${state.specHash}.json`);
-  const startedMs = Date.now();
-  const render = () => `${JSON.stringify({
-    runner: "codex",
-    pid: process.pid,
-    spec: path.resolve(specPath),
-    started_at: state.startedAt,
-    heartbeat_at: new Date().toISOString(),
-    phase: progress.phase,
-    events: progress.events,
-    session_id: progress.sessionId,
-  }, null, 2)}\n`;
-  try {
-    await mkdir(markerDirectory, { recursive: true });
-    if (!(await claimMarker(markerPath, render()))) {
-      diagnostic(`another runner is running this spec (marker ${markerPath}); wait for that runner to exit instead of starting a second one`);
-      return null;
-    }
-  } catch (error) {
-    diagnostic(`could not write running marker ${markerPath}: ${errorMessage(error)}; the receipt gate will not see this run`);
-    return async () => {};
-  }
-
-  let pendingWrite = Promise.resolve();
-  const heartbeat = setInterval(() => {
-    const lastEvent = progress.lastEventAt === null
-      ? "none yet"
-      : `${formatDuration(Date.now() - progress.lastEventAt)} ago`;
-    diagnostic(`running ${formatDuration(Date.now() - startedMs)}; phase ${progress.phase}; ${progress.events} events; last event ${lastEvent}`);
-    pendingWrite = writeFile(markerPath, render(), "utf8").catch((error) => {
-      diagnostic(`could not refresh running marker ${markerPath}: ${errorMessage(error)}`);
-    });
-  }, HEARTBEAT_MS);
-  heartbeat.unref();
-  return async () => {
-    clearInterval(heartbeat);
-    await pendingWrite;
+  for (const cleanupPath of cleanupFiles) {
+    if (typeof cleanupPath !== "string" || !cleanupPath) continue;
     try {
-      await unlink(markerPath);
-    } catch (error) {
-      diagnostic(`could not remove running marker ${markerPath}: ${errorMessage(error)}`);
+      const info = await lstat(cleanupPath);
+      if (info.isSymbolicLink() || !info.isFile()) continue;
+      const realTarget = await realpath(cleanupPath);
+      if (path.dirname(realTarget) !== tmpRoot) continue;
+      if (!TEMP_DIFF_NAME_RE.test(path.basename(realTarget))) continue;
+      if (!objectiveText.includes(cleanupPath) && !objectiveText.includes(realTarget)) continue;
+      await unlink(realTarget);
+    } catch {
+      // Ignore missing or unowned cleanup targets so receipt emission is never masked.
     }
-  };
+  }
 }
 
 async function main() {
   const state = initialState(new Date().toISOString());
   const parsedArguments = parseArguments(process.argv.slice(2));
+  return await runMainWithArgs(state, parsedArguments);
+}
+
+async function runMainWithArgs(state, parsedArguments) {
   if (parsedArguments.cwd !== undefined) {
     state.cwd = path.resolve(parsedArguments.cwd);
   }
+  state.main_session_id = parsedArguments.mainSessionId ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? null;
+
   if (parsedArguments.error) {
-    diagnostic(parsedArguments.error);
+    runtime.diagnostic(parsedArguments.error);
     state.errorClass = "spec_invalid";
+    state.errorReason = parsedArguments.error;
     return emitReceipt(state);
   }
 
   let spec;
   try {
-    spec = await loadSpec(parsedArguments.specPath, state);
-    state.mode = spec.mode;
-    state.role = spec.role;
-    state.tier = spec.tier;
-    state.basis = spec.basis ?? null;
+    try {
+      spec = await loadSpec(parsedArguments.specPath, state);
+      state.scene = spec.scene;
+      state.mode = spec.mode;
+      state.escalateReason = spec.escalate_reason;
+      state.allowStaleReuseReason = spec.allow_stale_reuse_reason;
+      state.model = spec.model;
+      state.modelRequested = spec.rawModel ?? spec.model;
+      state.modelUsed = spec.model;
+      state.effort = spec.effort;
+      state.service_tier = spec.service_tier;
+      state.profile = spec.profile;
+      state.codexSessionId = spec.resume_session_id;
+      state.resumedFrom = spec.resume_session_id;
+      state.idleTimeoutSec = spec.idle_timeout_sec;
+      state.timeoutSec = spec.timeout_sec;
+      if (spec.main_session_id && !parsedArguments.mainSessionId) {
+        state.main_session_id = spec.main_session_id;
+      }
+    } catch (error) {
+      const msg = errorMessage(error);
+      runtime.diagnostic(`invalid spec: ${msg}`);
+      state.errorClass = "spec_invalid";
+      state.errorReason = msg;
+      return emitReceipt(state);
+    }
+
+    let profile;
+  try {
+    profile = parseRoutingProfile(await readFile(ROUTING_PROFILE_PATH, "utf8"));
+    const verdict = validateSceneSpec(
+      {
+        scene: spec.scene,
+        mode: spec.mode,
+        model: spec.rawModel,
+        effort: spec.rawEffort,
+        escalateReason: spec.escalate_reason,
+      },
+      profile,
+    );
+    if (!verdict.valid) throw new Error(verdict.message);
+    spec.model = verdict.effectiveModel;
+    spec.effort = verdict.effectiveEffort;
+    state.escalated = verdict.escalated;
     state.model = spec.model;
-    state.modelRequested = spec.model;
     state.modelUsed = spec.model;
     state.effort = spec.effort;
-    state.service_tier = spec.service_tier;
-    state.profile = spec.profile;
-    state.codexSessionId = spec.resume_session_id;
-    state.resumedFrom = spec.resume_session_id;
-    state.idleTimeoutSec = spec.idle_timeout_sec;
-    state.timeoutSec = spec.timeout_sec;
+    if (spec.rawModel === undefined) state.modelRequested = spec.model;
   } catch (error) {
-    diagnostic(`invalid spec: ${errorMessage(error)}`);
+    const msg = `routing profile ${ROUTING_PROFILE_PATH}: ${errorMessage(error)}`;
+    runtime.diagnostic(`invalid spec: ${msg}`);
     state.errorClass = "spec_invalid";
+    state.errorReason = msg;
     return emitReceipt(state);
   }
 
   try {
-    const tables = parseRoutingProfile(await readFile(ROUTING_PROFILE_PATH, "utf8"));
-    const verdict = validateRoute(spec.role, spec.tier, `${spec.model}[${spec.effort}]`, spec.basis, tables);
-    if (!verdict.valid) throw new Error(verdict.message);
+    spec.images = await resolveAndCheckImages(spec.images, state.cwd);
+    state.images = spec.images;
   } catch (error) {
-    diagnostic(`invalid spec: routing profile ${ROUTING_PROFILE_PATH}: ${errorMessage(error)}`);
+    const msg = errorMessage(error);
+    runtime.diagnostic(`invalid spec: ${msg}`);
     state.errorClass = "spec_invalid";
+    state.errorReason = msg;
     return emitReceipt(state);
   }
 
+  if (spec.resume_session_id !== null) {
+    try {
+      const lastActivityMs = await latestLaneActivity(
+        state.cwd,
+        spec.resume_session_id,
+        "codex_session_id",
+      );
+      const stale = lastActivityMs === null || (Date.now() - lastActivityMs > profile.codexReuseWindowMs);
+      if (stale && !spec.allow_stale_reuse_reason) {
+        const reason = lastActivityMs === null
+          ? `resume_session_id ${spec.resume_session_id} has no traceable lane_finished_at in ${state.cwd}/${STATE_DIR_NAME}/receipts`
+          : `resume_session_id ${spec.resume_session_id} exceeded the ${Math.round(profile.codexReuseWindowMs / 60_000)}m session reuse window`;
+        runtime.diagnostic(`invalid spec: ${reason}`);
+        state.errorClass = "spec_invalid";
+        state.errorReason = reason;
+        state.errorNextAction = "Omit resume_session_id to start a fresh session carrying the defect, contract, prior report, and receipt; or supply a non-empty allow_stale_reuse_reason.";
+        return emitReceipt(state);
+      }
+    } catch (error) {
+      const msg = errorMessage(error);
+      runtime.diagnostic(`invalid spec: ${msg}`);
+      state.errorClass = "spec_invalid";
+      state.errorReason = msg;
+      return emitReceipt(state);
+    }
+  }
+
   progress.sessionId = spec.resume_session_id;
-  const release = await acquireRunningMarker(state, parsedArguments.specPath);
+  const release = await acquireRunningMarker(runtime, state, parsedArguments.specPath, progress);
   if (release === null) return 1;
   releaseRunningMarker = release;
 
@@ -947,17 +872,33 @@ async function main() {
   try {
     preamble = await readFile(preamblePath, "utf8");
   } catch (error) {
-    diagnostic(`could not read lane preamble ${preamblePath}: ${errorMessage(error)}`);
+    runtime.diagnostic(`could not read lane preamble ${preamblePath}: ${errorMessage(error)}`);
     return 1;
   }
 
+  if (!parsedArguments.force) {
+    try {
+      const cooldown = await readCooldown("codex");
+      if (cooldown) {
+        state.errorClass = "codex_unavailable";
+        state.errorReason = `codex lane is in ${cooldown.remaining_sec}s cooldown after ${cooldown.error_class} at ${cooldown.failed_at}`;
+        state.errorNextAction = "Wait for cooldown expiry or pass `--force` to override.";
+        runtime.diagnostic(state.errorReason);
+        return emitReceipt(state);
+      }
+    } catch (error) {
+      runtime.diagnostic(`cooldown check warning: ${errorMessage(error)}`);
+    }
+  }
+
   if (!(await codexIsAvailable())) {
-    diagnostic("codex is not available on PATH");
+    runtime.diagnostic("codex is not available on PATH");
     state.errorClass = "codex_unavailable";
+    await recordCooldown("codex", "codex_unavailable").catch(() => {});
     return emitReceipt(state);
   }
 
-  const baseline = await collectChangedFiles(state.cwd);
+  const baseline = await collectChangedFiles(runtime, state.cwd);
   state.dirtyBaseline = baseline.failed ? null : baseline.files.length > 0;
 
   let promptPath;
@@ -967,16 +908,19 @@ async function main() {
     promptPath = await writePromptFile(prompt);
     const promptContents = await readFile(promptPath);
     progress.phase = "cli";
+    refreshRunningMarker();
     const codexResult = await executeCodex(spec, state.cwd, promptContents);
     state.codexSessionId = codexResult.codexSessionId;
     state.codexFinalMessage = codexResult.codexFinalMessage;
+    state.childPid = codexResult.childPid;
     state.childExitCode = codexResult.childExitCode;
+    state.processStopped = codexResult.processStopped;
     state.laneFinishedAt = codexResult.laneFinishedAt ?? null;
     state.errorClass = codexResult.errorClass;
     state.endToCloseMs = codexResult.endToCloseMs;
     state.maxIdleMs = codexResult.maxIdleMs;
   } catch (error) {
-    diagnostic(`codex execution failed: ${errorMessage(error)}`);
+    runtime.diagnostic(`codex execution failed: ${errorMessage(error)}`);
     state.errorClass = "codex_failed";
   } finally {
     if (promptPath !== undefined) {
@@ -984,7 +928,7 @@ async function main() {
     }
   }
 
-  let changedFilesResult = await collectChangedFiles(state.cwd);
+  let changedFilesResult = await collectChangedFiles(runtime, state.cwd);
   state.changedFiles = changedFilesResult.files;
   if (interruption.signal.aborted) state.errorClass = "interrupted";
   if (state.errorClass !== "preparation_stalled"
@@ -992,9 +936,10 @@ async function main() {
     && state.errorClass !== "idle_timeout"
     && state.errorClass !== "interrupted") {
     progress.phase = "verifying";
-    state.verification = await runVerification(spec.verification, state.cwd, state.specHash);
+    refreshRunningMarker();
+    state.verification = await runVerification(runtime, spec.verification, state.cwd, state.specHash);
     if (spec.mode === "report" && spec.verification.length > 0) {
-      changedFilesResult = await collectChangedFiles(state.cwd);
+      changedFilesResult = await collectChangedFiles(runtime, state.cwd);
       state.changedFiles = changedFilesResult.files;
     }
     // shortcut: report mode skips unexpected_diff when the tree was dirty at start, and never raises git_status_failed; ceiling: a lane write on an already-dirty or non-git tree goes undetected (the read-only sandbox is the only guard); replace when: a report-mode lane writes under dirty_baseline true or when git is unavailable, or implement mode misreports because of pre-existing dirt twice.
@@ -1008,6 +953,13 @@ async function main() {
         state.errorClass = "git_status_failed";
       } else if (spec.mode === "report" && !(state.codexFinalMessage ?? "").trim()) {
         state.errorClass = "empty_report";
+      } else if (
+        spec.mode === "report"
+        && state.scene === "review"
+        && parseReviewFindings(state.codexFinalMessage ?? "").verdict === null
+      ) {
+        state.errorClass = "empty_report";
+        state.errorReason = "review report line 1 must declare ACCEPT, ACCEPT-WITH-REWORK, or REJECT";
       } else if (spec.mode === "implement"
         && spec.files.length > 0 && state.changedFiles.length === 0) {
         state.errorClass = "no_diff";
@@ -1017,10 +969,14 @@ async function main() {
     }
   }
 
+  if (state.errorClass === "preparation_stalled") {
+    await recordCooldown("codex", state.errorClass).catch(() => {});
+  }
+
   const exitCode = await emitReceipt(state);
   if (state.errorClass === "complete") {
     const resolvedSpecPath = path.resolve(parsedArguments.specPath);
-    const pendingDirectory = path.resolve(state.cwd, ".gemini-advisor", "pending");
+    const pendingDirectory = path.resolve(state.cwd, STATE_DIR_NAME, "pending");
     const relativeSpecPath = path.relative(pendingDirectory, resolvedSpecPath);
     const isPendingSpec = relativeSpecPath !== ""
       && relativeSpecPath !== ".."
@@ -1029,13 +985,16 @@ async function main() {
     if (isPendingSpec) {
       try {
         await unlink(resolvedSpecPath);
-        diagnostic(`cleared pending spec ${resolvedSpecPath}`);
+        runtime.diagnostic(`cleared pending spec ${resolvedSpecPath}`);
       } catch (error) {
-        diagnostic(`could not clear pending spec ${resolvedSpecPath}: ${errorMessage(error)}`);
+        runtime.diagnostic(`could not clear pending spec ${resolvedSpecPath}: ${errorMessage(error)}`);
       }
     }
   }
-  return exitCode;
+    return exitCode;
+  } finally {
+    await cleanupValidatedTempDiffs(parsedArguments.cleanupFiles, state.rawSpecObjective);
+  }
 }
 
 const onInterrupt = () => interruption.abort();
@@ -1049,9 +1008,7 @@ try {
   process.removeListener("SIGINT", onInterrupt);
 }
 
-if (process.platform === "win32" && forcedCleanup) {
-  // Windows can retain a pending stdin shutdown after its pipe is destroyed.
-  // Flush the receipt and diagnostics after main finishes all file cleanup.
+if (process.platform === "win32" && runtime.forcedCleanup) {
   await Promise.all([process.stdout, process.stderr].map((stream) => new Promise(
     (resolve, reject) => stream.write("", (error) => error ? reject(error) : resolve()),
   )));

@@ -15,9 +15,13 @@ HOOK = os.path.join(PLUGIN_ROOT, "hooks", "receipt-gate.py")
 HOOKS_JSON = os.path.join(PLUGIN_ROOT, "hooks.json")
 
 
-def run_hook(cwd, stdin_payload, extra_env=None):
+def run_hook(cwd, stdin_payload, extra_env=None, *, home_dir=None):
     """Run receipt-gate.py with the given stdin (str or dict). Returns (CompletedProcess, parsed_json)."""
     env = os.environ.copy()
+    isolated_home = home_dir or os.path.join(cwd, ".test-home")
+    os.makedirs(isolated_home, exist_ok=True)
+    env["HOME"] = isolated_home
+    env["USERPROFILE"] = isolated_home
     if extra_env:
         for k, v in extra_env.items():
             if v is None:
@@ -197,14 +201,22 @@ def case_13_utf8_stdin_and_hooks_json_launcher():
             ["/bin/sh", "-c", stop_cmd],
             input=raw,
             capture_output=True,
+            env={**os.environ, "HOME": os.path.join(tmp, ".test-home"), "USERPROFILE": os.path.join(tmp, ".test-home")},
             cwd=PLUGIN_ROOT,
         )
         assert res.returncode == 0 and res.stderr == b"", res
         data = json.loads(res.stdout.decode("utf-8"))
         assert data.get("decision") == "continue" and "zh.json" in data.get("reason", ""), data
+        assert "<plugin-root>" not in data["reason"], data["reason"]
+        assert str(PLUGIN_ROOT) in data["reason"] and "wait-receipt.mjs" in data["reason"], data["reason"]
+        telemetry_file = os.path.join(tmp, ".test-home", ".gemini-advisor", "telemetry.jsonl")
+        assert os.path.isfile(telemetry_file), telemetry_file
+        events = [json.loads(line) for line in open(telemetry_file, encoding="utf-8")]
+        assert events[-1]["event"] == "receipt_gate" and events[-1]["decision"] == "continue", events[-1]
 
         env = os.environ.copy()
         env["PATH"] = ""
+        env["HOME"] = os.path.join(tmp, ".test-home")
         fail_open = subprocess.run(
             ["/bin/sh", "-c", stop_cmd],
             input=raw,

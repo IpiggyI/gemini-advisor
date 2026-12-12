@@ -2,14 +2,31 @@
 setlocal
 set "ERRORLEVEL="
 set "HOOK=%~1"
-if "%HOOK%"=="route-gate" goto route_label
+set "IS_SESSION=0"
+if "%HOOK%"=="session-start" goto session_label
+if "%HOOK%"=="plan-gate" goto plan_label
+if "%HOOK%"=="edit-gate" goto edit_label
+if "%HOOK%"=="command-gate" goto command_label
 if "%HOOK%"=="receipt-gate" goto receipt_label
 >&2 echo gemini-advisor unknown hook %HOOK% (fail open)
 echo {"decision":"allow"}
 exit /b 0
 
-:route_label
-set "LABEL=route gate"
+:session_label
+set "LABEL=session start"
+set "IS_SESSION=1"
+goto probe
+
+:plan_label
+set "LABEL=plan gate"
+goto probe
+
+:edit_label
+set "LABEL=edit gate"
+goto probe
+
+:command_label
+set "LABEL=command gate"
 goto probe
 
 :receipt_label
@@ -28,7 +45,11 @@ python3 -c "import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)" <NUL >NU
 if %ERRORLEVEL% equ 0 goto run_python3
 
 >&2 echo gemini-advisor %LABEL% skipped: python runtime missing (fail open)
-echo {"decision":"allow"}
+if "%IS_SESSION%"=="1" (
+  echo {}
+) else (
+  echo {"decision":"allow"}
+)
 exit /b 0
 
 :run_py

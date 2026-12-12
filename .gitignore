@@ -1,4 +1,6 @@
 .gemini-advisor/
+!tests/fixtures/telemetry/*/.gemini-advisor/
+!tests/fixtures/telemetry/*/.gemini-advisor/**
 .memory/
 __pycache__/
 *.pyc

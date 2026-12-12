@@ -1,6 +1,6 @@
 # 0003 — 纳入 gemini-4-neon 与内置 Orchestrator (Neon) 支持
 
-- **Status**: accepted（2026-11-19 椰椰确认将 `gemini-4-neon` 纳入 Gemini `premium` 定位，开放 `medium`、`high`、`xhigh` 三档强度，按渐进梯队方案更新 3×3 填充表，同步识别内置 `Orchestrator (Neon)`，并按 `0.3.0` 发版重装本机 WSL 插件）
+- **Status**: accepted（2026-11-19 椰椰确认将 `gemini-4-neon` 纳入 Gemini `premium` 定位，开放 `medium`、`high`、`xhigh` 三档强度，按渐进梯队方案更新 3×3 填充表，同步识别内置 `Orchestrator (Neon)`，并按 `0.3.0` 发版重装本机 WSL 插件；角色池填充表与 `route-gate.py` 硬编码识别由 [ADR 0004](0004-swimlane-workflow-native-agy-and-thin-mcp.md) 取代）
 - **Date**: 2026-11-19
 - **影响范围**:
   - `plugins/gemini-advisor/plugin.json`（升版至 `0.3.0`）、`docs/manuals/0.3.0.html`、`README.md`。

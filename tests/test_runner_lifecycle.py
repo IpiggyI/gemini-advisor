@@ -66,7 +66,10 @@ raise SystemExit(7 if mode == "nonzero" else 0)
             result, receipt = run_runner(
                 runner, cwd,
                 base_spec(
-                    model="gpt-6.2-astra" if mode == "kill_failed" else "gpt-6.2-sol",
+                    scene="check" if mode == "drain" else "work",
+                    model="gpt-6.3-astra",
+                    effort="medium" if mode == "kill_failed" else "high",
+                    **({"escalate_reason": "lifecycle pipe test"} if mode != "kill_failed" else {}),
                     **({"timeout_sec": 0.3} if mode == "timeout" else {}),
                     **({"idle_timeout_sec": 0.3} if mode == "idle" else {}),
                     **({"timeout_sec": 0.5, "idle_timeout_sec": 0.3}
@@ -84,9 +87,10 @@ raise SystemExit(7 if mode == "nonzero" else 0)
             }.get(mode, "complete")
             assert (result.returncode == 0) == (expected == "complete"), (result.stderr, receipt)
             assert receipt["error_class"] == expected, receipt
-            assert receipt["model_used"] == (
-                "gpt-6.2-astra" if mode == "kill_failed" else "gpt-6.2-sol"
-            ), receipt
+            assert receipt["model_used"] == "gpt-6.3-astra", receipt
+            assert receipt["effort"] == ("medium" if mode == "kill_failed" else "high"), receipt
+            if mode == "kill_failed":
+                assert "process" in (receipt.get("next_action") or "").lower(), receipt
             if mode == "nonzero":
                 assert receipt["exit_status"] == 7, receipt
             elif expected == "complete":
@@ -217,6 +221,9 @@ time.sleep(60)
             result, receipt = run_runner(
                 runner, cwd,
                 base_spec(
+                    scene="work",
+                    model="gpt-6.3-astra",
+                    effort="medium",
                     **({"timeout_sec": 0.3} if path == "timeout" else {}),
                     **({"idle_timeout_sec": 0.3} if path == "idle" else {}),
                 ),

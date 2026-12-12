@@ -1,0 +1,2 @@
+{"type":"USER_INPUT","source":"USER_EXPLICIT","step_index":0,"created_at":"2025-05-01T08:00:00Z","content":"Old task"}
+{"type":"PLANNER_RESPONSE","step_index":1,"created_at":"2025-05-01T08:00:10Z","content":"Editing old file","tool_calls":[{"name":"write_file","args":{"Path":"/srv/work/project-ancient/old.py"}}]}
