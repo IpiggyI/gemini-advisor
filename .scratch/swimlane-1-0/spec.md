@@ -1,6 +1,6 @@
 # 1.0.0 四阶段泳道协同、原生 `agy` 调度与 Codex 四场景双模薄 MCP 改造
 
-Status: ready-for-agent
+Status: resolved
 
 依据：[ADR 0004](../../docs/adr/0004-swimlane-workflow-native-agy-and-thin-mcp.md)（`Status: accepted`，2026-12-12 椰椰审定）。第 0 阶段实机探针记录：[工单 01](issues/01-agy-hooks-and-mcp-probes.md)（`Status: resolved`）。
 
@@ -35,7 +35,7 @@ Status: ready-for-agent
 | [03](issues/03-hooks-session-edit-plan-command-receipt.md) | 5 个钩子（`session-start.py`、`plan-gate.py`、`edit-gate.py`、`command-gate.py`、`receipt-gate.py`）、`telemetry.py`、`hooks.json`、跨平台包装脚本、删除 `route-gate.py` 与旧路由测试、新增全套钩子与 Windows 测试 | 01、02（场景与 `routing-profile` 接口） | `resolved` |
 | [04](issues/04-telemetry-flag-and-audit-script.md) | `flag.py`、双侧审计脚本 `scripts/audit-telemetry.py`（`--since` 预过滤 + WSL/Windows 聚合 + `--redact`）及回归测试 | 02、03（台账事件格式定型） | `resolved` |
 | [05](issues/05-skills-scenes-rules-zh-mirror-and-budget.md) | `rules/AGENTS.md`、`delegation-card.md`、`SKILL.md`、`runners.md`、`plan-gate.md`、`lanes-swarm.md`、4 份 `scenes/*.md`、`lane-preamble*.md`、删 `lanes-agy.md`、`plugin.json` 描述、`docs/zh/**` 孪生、`README.md`、`CONTEXT.md`、`AGENTS.md`、`test_context_budget.py`、`test_gate_list_parity.py`、`test_shipped_wording.py`、`test_zh_mirror.py` | 02、03 | `resolved` |
-| [06](issues/06-manual-release-and-verification.md) | `docs/manuals/1.0.0.html`、`plugin.json` 升版 `1.0.0`、仓外 `~/.gemini/AGENTS.md` 可选更新指引、全量批次验收、授权后提交推送与 WSL/Windows 双端更新并跑通实机冒烟 | 02–05 全部完成验收 | `ready-for-human` |
+| [06](issues/06-manual-release-and-verification.md) | `docs/manuals/1.0.0.html`、`plugin.json` 升版 `1.0.0`、仓外 `~/.gemini/AGENTS.md` 可选更新指引、全量批次验收、授权后提交推送与 WSL/Windows 双端更新并跑通实机冒烟 | 02–05 全部完成验收 | `resolved` |
 
 **分工表（`Unit:` 行）：**
 
@@ -66,4 +66,4 @@ Status: ready-for-agent
 - **Python 全量单元测试（WSL）：** 逐一运行 `tests/test_*.py`（含新增的 `test_dispatch.py`、`test_mcp_server.py`、`test_session_start.py`、`test_plan_gate.py`、`test_edit_gate.py`、`test_command_gate.py`、`test_telemetry.py`、`test_flag.py`、`test_audit_telemetry.py`、`test_context_budget.py`、`test_gate_list_parity.py`，以及更新后的 `test_runner_contract.py`、`test_runner_lifecycle.py`、`test_receipt_gate.py`、`test_shipped_wording.py`、`test_zh_mirror.py`）。覆盖工单：02–05；执行者：主代理；时机：工单 06 统一执行；结果：`passed`（最终改码后实测 `task-896` 16/16 套件全过：预算 `7/7`、镜像 `13/13`、措辞 `50/50`、`dispatch` `4/4`、`mcp_server` `2/2`、`session_start` `2/2`、`receipt_gate` `13/13`、`runner_contract` `27/27` 及 `runner_lifecycle` 全量通过；另有第 3 层 `codex` `review` 三轮追溯 `2569835a...` -> `bb418abc...` -> `8a1cc5cf...` 到达 3 轮上限后的 4 项收口修复已纳入并经本轮全量复测验证）。
 - **Windows 原生生命周期与钩子回归：** 在 Windows 原生 Node 运行 `node tests/test_runner_lifecycle_windows.cjs` 与 `node tests/test_hooks_windows.cjs`（覆盖 `run-hook.cmd`、Windows 长提示词与进程树清理）。覆盖工单：02、03；执行者：主代理；时机：工单 03 合入后与工单 06 发版前；结果：`passed`（最终改码后 `task-901` Windows 暂存目录实测：生命周期 3/3 通过 `2481ms`/`982ms`/`2671ms`，`cmd /c` 钩子 `PASS 1`..`PASS 6` 全过）。
 - **复盘审计脚本端到端校验：** 运行 `python3 scripts/audit-telemetry.py --home <wsl-home> --since 2026-11-16 --redact` 验证零报错且正常输出事件统计与脱敏报告。覆盖工单：04；执行者：主代理；时机：工单 04 完成后；结果：`passed`（最终改码后 `task-896` 实测 `elapsed=0.085s`、`rc=0`，`tests/fixtures/` 8 份合成夹具已取消 `.gitignore` 屏蔽并在 `git status` 可见）。
-- **双端安装后实机冒烟（需椰椰授权）：** 在授权提交推送并执行双端 `agy plugin install` 后，于新会话验证 `SessionStart` 注入、`edit-gate` 拦截放行、`plan-gate` 校验、`advisor_doctor`、一次 `advisor_dispatch` / `advisor_review` 与原生 `/swarm` 无干扰运行。覆盖工单：06；执行者：主代理配合椰椰；时机：工单 06 收尾；结果：`pending`。
+- **双端安装后实机冒烟（需椰椰授权）：** 在授权提交推送并执行双端 `agy plugin install` 后，于新会话验证 `SessionStart` 注入、`edit-gate` 拦截放行、`plan-gate` 校验、`advisor_doctor`、一次 `advisor_dispatch` / `advisor_review` 与原生 `/swarm` 无干扰运行。覆盖工单：06；执行者：主代理配合椰椰；时机：工单 06 收尾；结果：`passed`（已提交推送 `52cd4ec`，WSL 与 Windows 双侧 `agy plugin list` 均显示 `1.0.0` 与 `1 skill, 1 rule, 1 MCP server, 5 hooks`；WSL 隔离仓三项实机冒烟通过：`SessionStart` 注入、`edit-gate` 缺 `Unit:` 拒后带 `Unit:` 放行、`advisor_doctor` `1.0.0` 通过、`advisor_review` `13s` 返回 `ACCEPT` 且 `main_session_id` 回填准确、`Orchestrator` `plan_gate`+`approved_plan` 免拒放行、` /swarm` 无干扰完成，WSL `~/.gemini-advisor/telemetry.jsonl` 写入 `11` 条 `v1.0.0` 事件；Windows 隔离仓实机冒烟通过：`SessionStart` 注入、`edit_gate` `unit_present` 放行、`command_gate` `mcp_inject` 与 `advisor_doctor` 返回 `ok: true` / `plugin_version: 1.0.0`，Windows 台账写入 `3` 条 `v1.0.0` 事件）。
