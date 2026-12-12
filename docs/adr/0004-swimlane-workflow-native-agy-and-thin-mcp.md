@@ -170,3 +170,7 @@
 6. 规划模式下误调用 `advisor_dispatch(scene="work")` `≥ 1` 次 → 在 `command-gate.py` 增加基于 `transcriptPath` 规划态的机械阻断。
 7. 复杂方案盲双轨单次耗时过长被打断 `≥ 2` 次，或四栏合并「采纳增量」连续 `5` 次为空 → 复议盲双轨触发条件与默认拨盘。
 8. 主线程自改正确性关键代码却在会话结束时无 `advisor_review` 回执 `≥ 3` 个 → 评估在 `receipt-gate.py` 增设检查提示。
+
+## 后续演进
+
+- **1.1.0 简化与纠偏（见 [ADR 0005](0005-simplify-routing-review-triage-and-drop-telemetry.md)）：** `1.1.0` 周期保留本文四阶段泳道与原生机制优先架构，局部演进以下决定：取消运行器静态模型/强度白名单改由路由档案单一校验并原样透传安全标识符；彻底移除 `telemetry.jsonl` / `flag.py` / `audit-telemetry.py` 与 `_injected_conv_id` / `main_session_id` 会话归属注入链并将 `command-gate` 收窄为仅防轮询；解耦 `[车道]` 可读标题与待处理文件名并改由 `stdin` 直传提示词；将跨厂商审查细化为 `blocking` / `suggestion` / `rare` 三级与两轮封顶；补全工作树/蜂群反向边界、固定槽位、脏工作区按 `Files` 验收、`research` 默认 `Model="flash"`，并将 13 份随包文档压至 `≤ 17,000` 字符与用 `docs/agents/periodic-review.md` 取代自动台账复盘。

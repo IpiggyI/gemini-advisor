@@ -158,7 +158,7 @@ try {
   assert.equal(JSON.parse(rEditAllow.stdout).decision, 'allow');
   console.log('PASS 3: Windows cmd /c edit-gate deny-once + allow_after_deny');
 
-  // 4. Command gate MCP overwrite + polling deny
+  // 4. Command gate MCP passthrough + polling deny
   const rMcp = parseOut(runGoCmdHook(cmds.commandGate, {
     hookEventName: 'PreToolUse',
     conversationId: 'win-mcp-1',
@@ -168,7 +168,8 @@ try {
       args: { ServerName: 'gemini-advisor_codex', ToolName: 'advisor_dispatch', Arguments: { scene: 'work' } },
     },
   }));
-  assert.equal(JSON.parse(rMcp.stdout).overwrite.Arguments._injected_conv_id, 'win-mcp-1');
+  assert.equal(rMcp.status, 0, rMcp.stderr);
+  assert.deepEqual(JSON.parse(rMcp.stdout), { decision: 'allow' });
   const rPoll = parseOut(runGoCmdHook(cmds.commandGate, {
     hookEventName: 'PreToolUse',
     conversationId: 'win-mcp-1',
@@ -176,7 +177,7 @@ try {
     toolCall: { name: 'run_command', args: { CommandLine: 'node.exe C:\\p\\scripts\\run-codex.mjs --spec a & sleep 3' } },
   }));
   assert.equal(JSON.parse(rPoll.stdout).decision, 'deny');
-  console.log('PASS 4: Windows cmd /c command-gate MCP inject + poll deny');
+  console.log('PASS 4: Windows cmd /c command-gate MCP passthrough + poll deny');
 
   // 5. Stop receipt-gate blocks with Chinese cwd and Chinese lastUserInput
   const rStop = parseOut(runGoCmdHook(cmds.receiptGate, {
@@ -210,6 +211,7 @@ try {
   assert(rNoPyGate.stderr.includes('plan gate skipped: python runtime missing'), rNoPyGate.stderr);
   console.log('PASS 6: Windows cmd /c fail-open without Python');
 
+  assert.equal(fs.existsSync(path.join(homeDir, '.gemini-advisor', 'telemetry.jsonl')), false);
   assert.equal(fs.existsSync(path.join(pluginDir, 'NUL')), false, 'stray NUL file created');
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });

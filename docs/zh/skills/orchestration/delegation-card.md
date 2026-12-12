@@ -1,26 +1,28 @@
 # 编排判断卡
 
-在修改交付物前按工作单元做委派判断，并以如下格式声明：
+改交付物前公开声明各单元分工。
 
 `Unit: <name> who=<self|research|swarm|codex> [scene=<plan|check|work|review>] basis=<reason>`
 
-（`who=codex` 时必须带 `scene=`；具体示例：`Unit: bug-fix who=self basis=bounded single-file fix` 与 `Unit: backend-api who=codex scene=work basis=isolated backend module`）。`basis` 含只读意图词（`只读`、`排查`、`诊断`、`readonly`、`investigate`）时不得直接改交付物。
+仅 `who=codex` 必填 `scene=`，其余禁填。`investigate` 等只读理由不能授权编辑。
+- `Unit: typo who=self basis=修正标签`
+- `Unit: api who=codex scene=work basis=独立后端`
 
-## 三条委派默认
+## 委派
 
-1. **接口已定死的独立后端或多文件改造** -> 派发 `codex`（经 `advisor_dispatch` 传 `scene=work`，或运行 `node "{plugin_root}/scripts/dispatch.mjs" --scene work ...`）。默认拨盘 `gpt-6.3-astra[medium]`；仅在给出具体 `escalate_reason` 时升级至 `gpt-6.3-astra[high]` 或 `gpt-6.3-astra[xhigh]`。
-2. **宽范围或可并行的只读探查** -> 使用原生 `invoke_subagent`（`TypeName="research"`）。
-3. **两个及以上文件不重叠的可写独立模块** -> 显式授权自主启用原生 `swarm`（`workspace: "share"`）或多隔离工作区并发；轻量壳桥接 worker 调 `scripts/dispatch.mjs` 时优先选用 `gemini-4-hydrogen[high]`（`gemini-4-hydrogen-high`）。
+- 独立后端或契约已定的多文件工作交 `advisor_dispatch`（`scene=work`），或用 `node "{plugin_root}/scripts/dispatch.mjs" --scene work ...`。查阅 `routing-profile.md`。推荐升级档 `Escalation` 和其他非默认选择均须给出具体的 `escalate_reason`。
+- 常规宽读取与核对用 `invoke_subagent(TypeName="research")`，显式传 `Model="flash"`。仅深度跨模块分析用 `pro` 或 `inherit`。避免 `flash_lite`。用 `Role` 写明具体任务意图。
+- 仅在并行写入互不重叠的文件时允许工作树或 `swarm`（`workspace: "share"`）。先查 `lanes-swarm.md` 中的禁用条件。
+- 自改涉及关键正确性时用 `advisor_review`。
 
-## 拍板触发与决策类型门
+## 决策门
 
-遇到新功能、跨越两模块及以上改动，或需派 `codex` `scene=work` 时，先呈交含 `Unit:` 分工表的方案待拍板。遇到以下五类情形须按对应路径处理后再继续：
-1. architecture, data migration, API shape, or refactor strategy（确定架构、数据迁移、API 形态或重构策略）→ 咨询 `codex`（`scene=plan`）并交用户拍板
-2. overturning an established plan（推翻既定方案）→ 咨询 `codex`（`scene=plan`）并交用户拍板
-3. changing a public interface or cross-module dependency（修改公共接口或跨模块依赖）→ 咨询 `codex`（`scene=plan`）并交用户拍板
-4. relaxing acceptance criteria（放宽验收标准）→ 直接交用户拍板
-5. the same problem failing twice（同一问题连续两次失败）→ 先派 `codex`（`scene=check`）核查根因再改
+新功能、跨至少两个模块的改动或 `scene=work` 须先提交含 `Unit:` 的方案请用户批准。琐碎常量调整、文案润色和单行配置改值免过决策门。
 
-琐碎常量调整、文案润色或单行配置修改不触发上述门禁。关键正确性自改完成后，经 `advisor_review`（`scene=review`）获取插件回执完成第 3 层验收。
+1. 确定架构、数据迁移、API 形态或重构策略，先咨询 `codex` 的 `scene=plan`，再请用户批准。
+2. 推翻既定方案，先咨询 `codex` 的 `scene=plan`，再请用户批准。
+3. 修改公共接口或跨模块依赖，先咨询 `codex` 的 `scene=plan`，再请用户批准。
+4. 放宽验收标准直接请用户批准。
+5. 实现或检查中同一问题两次失败，重试前先派 `codex` 的 `scene=check`。
 
-**显式声明原话：** `orchestrate throughout`（全程委托修改交付物）与 `do it yourself this time`（本次直写但仍受决策门约束）。完整流程见 `{plugin_root}/skills/orchestration/SKILL.md`。
+`orchestrate throughout` 委派全部交付物编辑。`do it yourself this time` 由主代理直接编辑。两者均保留门禁。详见 `{plugin_root}/skills/orchestration/SKILL.md`。

@@ -1,29 +1,16 @@
-"""PreToolUse(call_mcp_tool|run_command) hook: inject session ID into MCP calls and block runner polling."""
+"""PreToolUse(run_command) hook: block runner polling."""
 import json
-import os
 import re
 import sys
 
-HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
-if HOOK_DIR not in sys.path:
-    sys.path.insert(0, HOOK_DIR)
-
-from telemetry import append_event  # noqa: E402
-from unit_rules import resolve_cwd  # noqa: E402
-
-MCP_SERVER_NAME = "gemini-advisor_codex"
-MCP_TOOLS = frozenset({"advisor_dispatch", "advisor_review", "advisor_status", "advisor_doctor"})
 OUR_SCRIPTS = ("run-codex.mjs", "dispatch.mjs", "wait-receipt.mjs")
 WRAPPER_WORDS = frozenset({"!", "time", "exec", "env", "if", "then", "do", "elif", "else", "{", "("})
 POLL_WORDS = frozenset({"sleep", "while", "until", "pgrep"})
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
 
 
-def _allow(extra=None):
-    payload = {"decision": "allow"}
-    if extra:
-        payload.update(extra)
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+def _allow():
+    sys.stdout.write(json.dumps({"decision": "allow"}) + "\n")
 
 
 def _deny(reason):
@@ -133,52 +120,6 @@ def _node_entrypoint(rest_args):
     return None
 
 
-def _handle_mcp(data, args):
-    server = args.get("ServerName")
-    tool = args.get("ToolName")
-    if server != MCP_SERVER_NAME or tool not in MCP_TOOLS:
-        _allow()
-        return
-
-    conv_id = data.get("conversationId")
-    if not isinstance(conv_id, str) or not conv_id.strip():
-        _allow()
-        return
-
-    raw_args = args.get("Arguments")
-    if raw_args is None:
-        updated = {}
-    elif isinstance(raw_args, dict):
-        updated = dict(raw_args)
-    elif isinstance(raw_args, str):
-        try:
-            parsed = json.loads(raw_args)
-        except ValueError:
-            _allow()
-            return
-        if not isinstance(parsed, dict):
-            _allow()
-            return
-        updated = dict(parsed)
-    else:
-        _allow()
-        return
-
-    updated["_injected_conv_id"] = conv_id
-    append_event(
-        "command_gate",
-        {
-            "session_id": conv_id,
-            "main_session_id": data.get("rootConversationId") or conv_id,
-            "cwd": resolve_cwd(data),
-            "action": "mcp_inject",
-            "decision": "allow",
-            "tool_name": tool,
-        },
-    )
-    _allow({"overwrite": {"Arguments": updated}})
-
-
 def _inspect_command_line(command_line):
     runs_our_script = False
     found_poll_words = set()
@@ -211,7 +152,7 @@ def _inspect_command_line(command_line):
     return runs_our_script, found_poll_words
 
 
-def _handle_run_command(data, args):
+def _handle_run_command(args):
     cmd = args.get("CommandLine")
     if not isinstance(cmd, str) or not any(script in cmd for script in OUR_SCRIPTS):
         _allow()
@@ -219,19 +160,6 @@ def _handle_run_command(data, args):
 
     runs_our_script, poll_words = _inspect_command_line(cmd)
     if runs_our_script and poll_words:
-        conv_id = data.get("conversationId")
-        conv_key = conv_id if isinstance(conv_id, str) and conv_id else None
-        append_event(
-            "command_gate",
-            {
-                "session_id": conv_key,
-                "main_session_id": data.get("rootConversationId") or conv_key,
-                "cwd": resolve_cwd(data),
-                "action": "poll_block",
-                "decision": "deny",
-                "reason": ",".join(sorted(poll_words)),
-            },
-        )
         _deny(
             "do not poll runner scripts with `sleep`/`while`/`until`/`pgrep`; use `dispatch.mjs --async` and run `wait-receipt.mjs` with `WaitMsBeforeAsync: 500`, then end the turn to wait for completion."
         )
@@ -253,10 +181,8 @@ def main():
     tool_name = tool_call.get("name")
     args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
 
-    if tool_name == "call_mcp_tool":
-        _handle_mcp(data, args)
-    elif tool_name == "run_command":
-        _handle_run_command(data, args)
+    if tool_name == "run_command":
+        _handle_run_command(args)
     else:
         _allow()
 

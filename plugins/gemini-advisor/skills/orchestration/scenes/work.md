@@ -1,7 +1,5 @@
-## Scene: `work` (Isolated Deliverable Implementation)
+## Scene: `work` (Implementation)
 
-Implement the requested changes cleanly within the contract's authorized `Files` scope:
-- Read immediate callers and existing conventions before writing code; reuse shared helpers rather than duplicating logic.
-- Keep edits strictly surgical: do not modify unrelated files, comments, or formatting outside your contract scope.
-- Preserve every stated `Interfaces` and `Constraints` boundary. If a blocking contradiction or missing requirement appears inside constraints, leave unblocked work clean and report the gap under `GAPS`.
-- Run every command listed in `Verification` once after your final edit and resolve any in-scope failure before returning your `WORKER REPORT`.
+Read immediate callers and local conventions first. Reuse shared helpers. Limit edits to the requested change, including comments and formatting.
+
+Run each `Verification` command once after your final edit unless an external prerequisite blocks it. Fix in-scope failures and report remaining gaps.

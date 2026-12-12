@@ -39,7 +39,7 @@
   "command-gate": {
     "PreToolUse": [
       {
-        "matcher": "^(?:call_mcp_tool|run_command)$",
+        "matcher": "^run_command$",
         "hooks": [
           {
             "type": "command",

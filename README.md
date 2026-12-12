@@ -6,13 +6,17 @@
 
 ## Four-stage swimlane & native AGY modes
 
-1. **Frame & decide**: Bounded lookups run directly; wide multi-file exploration delegates to native `invoke_subagent(TypeName="research")`. Five decision points trigger plan consultation.
+1. **Frame & decide**: Bounded lookups run directly; wide multi-file exploration delegates to native `invoke_subagent(TypeName="research")` with `Model="flash"` and a task-specific `Role`. Follow the [decision gate](plugins/gemini-advisor/skills/orchestration/delegation-card.md).
 2. **Plan & approve**: Standard proposals declare unit assignments (`Unit: <name> who=<self|research|swarm|codex> [scene=<plan|check|work|review>] basis=<reason>`). High-risk changes use blind dual-track planning (`Plan: complex` + `codex` `scene=plan` receipt).
 3. **Execute by unit**:
    - **Direct session**: Bounded patches execute inline once a visible coding `Unit:` line is declared.
    - **`Orchestrator`**: `exit_plan_mode` enforces unit breakdown via `plan-gate.py`; approved plans automatically clear `edit-gate.py` during execution turns.
    - **`/swarm`**: Conditionally authorized for 2+ non-overlapping writable modules (`workspace: "share"`), using `gemini-4-hydrogen[high]` for lightweight shell bridge workers driving `scripts/dispatch.mjs`.
 4. **Verify & close**: Tier 1 contract verification runs inside `run-codex.mjs`; Tier 2 inspects diffs; Tier 3 routes correctness-critical edits and integrated `swarm` diffs through `advisor_review` (`scene=review`).
+
+Use `wt-1` and `wt-2` for concurrent disjoint writes. Never create worktrees or shared swarm workers for single-stream writes, post-write reviews, batch checks, serial wrap-up or quick fixes. Even in a dirty tree, start new contracts with clean target files. Rework can retain prior edits. Verify the contract's `Files` against the starting state.
+
+The main agent reclassifies [review findings](plugins/gemini-advisor/skills/orchestration/scenes/review.md) by user impact and frequency. Only blocking findings trigger rework. Suggestions are optional and rare items stay documented. Stop patching if the same mechanism blocks twice. Delivery allows three attempts per contract in a session. Review stops after two rounds with outstanding blockers referred to the user.
 
 ## Codex scenes & dual-mode runner
 
@@ -25,19 +29,20 @@ The bundled routing profile ([`routing-profile.md`](plugins/gemini-advisor/skill
 | `work` | `implement` | `gpt-6.3-astra[medium]` | `gpt-6.3-astra[high*, xhigh]` |
 | `review` | `report` | `gpt-6.3-astra[medium]` | `gpt-6.3-astra[high*, xhigh]` |
 
+Omitted model and effort independently use the scene defaults. Any deviation, including `low` or out-of-profile values, requires safe identifiers and a non-empty `escalate_reason`. Codex CLI determines availability. Omit `title` to derive a readable session name from the objective.
+
 - **Thin stdio MCP server (`codex`)**: Configured via [`mcp_config.json`](plugins/gemini-advisor/mcp_config.json) and [`mcp-server.mjs`](plugins/gemini-advisor/scripts/mcp-server.mjs), exposing `advisor_dispatch`, `advisor_review`, `advisor_status`, and `advisor_doctor`. Defaults to `async: true`, falling back cleanly on `async: false` timeout without terminating background work.
 - **Zero-dep CLI (`dispatch.mjs` & `wait-receipt.mjs`)**: Supports `--async`, `--images`, automatic `review` git diff collection, compact truncated output, and non-polling wait semantics (`WaitMsBeforeAsync: 500`). Required for `swarm` child workers where MCP is unavailable.
 - **Session reuse & cooldown**: Reuse prior Codex sessions within `1 hour` of `lane_finished_at` via `resume_session_id` (or pass `allow_stale_reuse_reason`). Startup stalls or unavailable CLI trigger a `300s` cooldown in `~/.gemini-advisor/cooldown.json` (override with `--force`).
 
-## Lifecycle hooks, rules & telemetry
+## Lifecycle hooks and rules
 
 - **`SessionStart` (`hooks/session-start.py`)**: Injects [`delegation-card.md`](plugins/gemini-advisor/skills/orchestration/delegation-card.md) on parent sessions (skips subagents via `conversationId != rootConversationId` and `GEMINI_ADVISOR_SKIP_CARD=1`) and prunes `.gemini-advisor/` files older than 7 days (preserving active pending specs and skipping symlinks).
 - **`PreToolUse(exit_plan_mode)` (`hooks/plan-gate.py`)**: Enforces `Unit:` declarations, `scene=` on `who=codex`, and 4 merge headings + `Codex: <spec_hash>` receipt on `Plan: complex`.
 - **`PreToolUse(write_file|edit_file)` (`hooks/edit-gate.py`)**: Exempts coordination/temp/outside paths and approved plans; allows first-try edits when visible `Unit:` lines precede writes; denies once per user message otherwise.
-- **`PreToolUse(call_mcp_tool|run_command)` (`hooks/command-gate.py`)**: Shallow-merges `_injected_conv_id` into `gemini-advisor_codex` MCP arguments and blocks `sleep`/`while`/`until`/`pgrep` polling wrappers on runner scripts (with zero-fork shell fast-path).
+- **`PreToolUse(run_command)` (`hooks/command-gate.py`)**: Blocks `sleep`/`while`/`until`/`pgrep` polling wrappers on runner scripts (with zero-fork shell fast-path).
 - **`Stop` (`hooks/receipt-gate.py`)**: Blocks stopping when `.gemini-advisor/pending/` specs lack `complete` receipts and have no fresh `.gemini-advisor/running/` marker (`< 180s`).
 - **Fallback rules (`rules/AGENTS.md`)**: Minimal always-loaded reminders when cards slide out of context or hooks are unavailable.
-- **Telemetry & audit**: Writes bounded `4096`-byte JSONL events to `~/.gemini-advisor/telemetry.jsonl`, manual flags via `scripts/flag.py` to `~/.gemini-advisor/flags.jsonl`, and cross-home usage metrics via `scripts/audit-telemetry.py`.
 
 ## Install
 
@@ -57,10 +62,12 @@ agy plugin install ./plugins/gemini-advisor
 ## Requirements
 
 - **Antigravity (`agy`)** `1.5.30+` (with built-in `swarm` enabled for parallel module workflows).
-- **Python 3** for lifecycle hooks, `flag.py`, and `audit-telemetry.py` (all hooks fail open if Python is missing).
+- **Python 3** for lifecycle hooks (all hooks fail open if Python is missing).
 - **Codex lane**: Node ≥ 20 and authenticated [OpenAI Codex CLI](https://github.com/openai/codex) (`codex login`) driving `gpt-6.3-astra`. Add `.gemini-advisor/` to target repositories' `.gitignore`.
 
 ## Development & tests
+
+Run the [read-only periodic review](docs/agents/periodic-review.md) every one to two weeks.
 
 ```bash
 agy plugin validate plugins/gemini-advisor --strict --json
@@ -77,9 +84,6 @@ python3 tests/test_plan_gate.py
 python3 tests/test_edit_gate.py
 python3 tests/test_command_gate.py
 python3 tests/test_receipt_gate.py
-python3 tests/test_telemetry.py
-python3 tests/test_flag.py
-python3 tests/test_audit_telemetry.py
 node tests/test_runner_lifecycle_windows.cjs
 node tests/test_hooks_windows.cjs
 ```

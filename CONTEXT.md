@@ -19,7 +19,7 @@ Antigravity 插件级 `PreToolUse(write_file|edit_file)` 钩子，fail open。�
 _Avoid_: 扫描 `PLANNER_RESPONSE.thinking` 放行写入；在同消息已有合规 `Unit:` 行时仍误拒一次；误判项目内名为 `temp/` 的源码目录为系统临时目录。
 
 **command gate（`hooks/command-gate.py`）**:
-Antigravity 插件级 `PreToolUse(call_mcp_tool|run_command)` 钩子，fail open，经 `run-hook.sh` 壳内建读入快速短路。对 `ServerName == "gemini-advisor_codex"` 的 4 个工具调用浅合并返回 `overwrite.Arguments._injected_conv_id`；对 `run_command` 用 `shlex` 拆段，阻断同句以 `node` 调运行器/派发器与 `sleep`/`while`/`until`/`pgrep` 轮询组合（不误拦 `grep ... | while` 或参数引号内字面量）。
+Antigravity 插件级 `PreToolUse(run_command)` 钩子，异常时放行。`run-hook.sh` 先快速筛选，钩子再用 `shlex` 拆段，阻断在同句中用 `sleep`、`while`、`until` 或 `pgrep` 轮询运行器或派发器。
 _Avoid_: 阻断常规 `swarm`/`post_message` 调用；拦下不含运行器脚本的普通 shell 命令。
 
 **receipt gate（`hooks/receipt-gate.py`）**:
@@ -27,7 +27,7 @@ Antigravity 插件级 `Stop` 钩子，fail open。在 `.gemini-advisor/pending/*
 _Avoid_: 在 `USER_CANCELED` 或 `ERROR` 终止态拦截；沿用不存在的 `claude-plugin` 或 `.fable-advisor/` 路径。
 
 **决策类型门**:
-针对工作决策节点的通用清单（planning 阶段 3 项走 `codex` `scene=plan` + 用户拍板：确定架构/数据迁移/API 形态或重构策略、推翻既定方案、修改公共接口或跨模块依赖；execution 阶段 2 项：放宽验收标准交用户、同一问题两次失败派 `codex` `scene=check`）。琐碎常量微调、文案润色或单行配置修改豁免该门禁。
+五项决策以 `delegation-card.md` 为准。`plan-gate.md` 按规划与执行阶段分流。第 5 项只管实现或检查失败，审查同处连续两轮阻断按主技能停补。
 _Avoid_: 与机械脚本门禁混淆；写成按文件行数或步数触发。
 
 ### 调度原语与机制
@@ -37,15 +37,15 @@ _Avoid_: 与机械脚本门禁混淆；写成按文件行数或步数触发。
 _Avoid_: 重新启用 0.3.0 的三角色 × 三档 `Route: role=... tier=... dial=...` 语法（已退役：`route gate`、`explorer`/`worker`/`advisor` 角色池、档位 `mainstay`/`crux`/`rescue`、`姿态`/`posture`、`架构师`/`architect`、`填充表`、`定位/segment`、`lanes-agy.md`）。
 
 **判断卡（`delegation-card.md`）**:
-`SessionStart` 在父会话注入的高密度提示卡，包含三条委派默认（定死后端 → `codex` `work`、宽读取 → `invoke_subagent(research)`、`2+` 不重叠可写模块 → 条件授权原生 `swarm`）、五项决策类型门、`advisor_review` 触发句与两条用户覆写原话（`orchestrate throughout` / `do it yourself this time`）。配合常驻兜底规则 `rules/AGENTS.md`（≤ 800 字符）应对长对话 `/compact` 滑出。
-_Avoid_: 在开场卡片塞入长篇 CLI 手册或超出 3,000 字符上限。
+`SessionStart` 在父会话注入分工语法、委派默认、五项决策门、审查入口和用户覆写原话（`orchestrate throughout` / `do it yourself this time`）。常规宽读取与核对派 `research`，显式传 `Model="flash"`，`Role` 写明任务意图。常驻规则见 `rules/AGENTS.md`。
+_Avoid_: 在判断卡重复运行器手册或突破 `tests/test_context_budget.py` 的单文件与总预算。
 
 **Codex 四场景（`plan`、`check`、`work`、`review`）**:
-取代角色池填充表的四场景两级拨盘结构（`## Codex scenes`），定义在 [`plugins/gemini-advisor/skills/orchestration/routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md)：`plan`（只读独立出案，`report`）、`check`（只读事实核查与根因定位，`report`）、`work`（独立隔离实现，`implement`）、`review`（第 3 层跨厂商审查，`report`）。全场景默认 `gpt-6.3-astra[medium]`，仅在附带非空 `escalate_reason` 时升至 `gpt-6.3-astra[high]` 或 `gpt-6.3-astra[xhigh]`，全场景禁用 `low`。
-_Avoid_: 使用 `gpt-6.3-astra[low]`、`ultra`、`persistent` 或跨场景省略 `escalate_reason` 升级；将已剔除的 `gemini-3.8-flash`、`gemini-4-argon`、`gpt-6-luna` 或裸型号简称（`astra`、`sol`、`hydrogen`、`neon`、`carbon`）写进随包产物。
+取代角色池填充表的四场景两级拨盘结构（`## Codex scenes`），定义在 [`plugins/gemini-advisor/skills/orchestration/routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md)：`plan`（只读独立出案，`report`）、`check`（只读事实核查与根因定位，`report`）、`work`（独立隔离实现，`implement`）、`review`（第 3 层跨厂商审查，`report`）。省略的模型与强度各自取默认拨盘 `gpt-6.3-astra[medium]` 的对应值。推荐升级档为 `gpt-6.3-astra[high*, xhigh]`。任何非默认组合，包括 `low` 或表外值，均须使用安全标识符并提供非空 `escalate_reason`。Codex CLI 决定可用性。
+_Avoid_: 将推荐档当作白名单，或在执行失败时静默回退。
 
 **薄 MCP 服务（`codex`）与双模 CLI**:
-本地零依赖 stdio JSON-RPC 2.0 服务 `scripts/mcp-server.mjs`（服务键 `codex`，AGY `ServerName` 为 `gemini-advisor_codex`），暴露 `advisor_dispatch`、`advisor_review`、`advisor_status`、`advisor_doctor`（默认 `async: true`，`async: false` 超 50s 降级返回 `running_in_background` 而不杀后台进程），底层与 CLI `scripts/dispatch.mjs` / `scripts/wait-receipt.mjs` 共用 `runner-common.mjs`、`telemetry.mjs` 与 `run-codex.mjs`。由于原生 `/swarm` 子 worker 屏蔽 MCP，子 worker 通过 `run_command` 直接调用 CLI `dispatch.mjs`（壳桥接 worker 优先使用 `gemini-4-hydrogen[high]`）。
+本地零依赖 stdio JSON-RPC 2.0 服务 `scripts/mcp-server.mjs`（服务键 `codex`，AGY `ServerName` 为 `gemini-advisor_codex`），暴露 `advisor_dispatch`、`advisor_review`、`advisor_status`、`advisor_doctor`（默认 `async: true`，`async: false` 超 50s 降级返回 `running_in_background` 而不杀后台进程），底层与 CLI `scripts/dispatch.mjs` / `scripts/wait-receipt.mjs` 共用 `runner-common.mjs` 与 `run-codex.mjs`。由于原生 `/swarm` 子 worker 屏蔽 MCP，子 worker 通过 `run_command` 直接调用 CLI `dispatch.mjs`（壳桥接 worker 优先使用 `gemini-4-hydrogen[high]`）。
 _Avoid_: 保留已剔除的 `grok`/`cursor`/`claude-plugin`/`handoff-lane` 分支；在 `advisor_doctor` 运行 `codex exec` 探测登录态或输出环境变量值；在 `run_command` 外包轮询死循环。
 
 **拨盘（dial）**:
@@ -53,7 +53,7 @@ _Avoid_: 保留已剔除的 `grok`/`cursor`/`claude-plugin`/`handoff-lane` 分�
 _Avoid_: 直接对比不同家族的强度名；把静态白名单兼容列表混同于路由档案当前生效格。
 
 **续用窗口与返工上限**:
-自前次回执 `lane_finished_at` 起 `1 hour` 内可传 `resume_session_id` 续用同一 Codex 会话；超时须新开会话或提供非空 `allow_stale_reuse_reason`。每张契约同一会话最多 3 次尝试（初派 + 2 次返工）。
+自前次回执 `lane_finished_at` 起 `1 hour` 内可传 `resume_session_id` 续用同一 Codex 会话；超时须新开会话或提供非空 `allow_stale_reuse_reason`。每张契约同一会话最多 3 次尝试（初派 + 2 次返工）。审查同一会话最多 2 轮，按工作区内已完成的审查回执计数。
 _Avoid_: 用包含验证耗时的 `finished_at` 计算续用窗口。
 
 ### 交付契约、产物与观测
@@ -67,7 +67,7 @@ _Avoid_: 把实现教程写进契约；把 `Files` 视作不得精简阅读的�
 _Avoid_: 每改动一步就重跑全局耗时验收，或把「归批次」误读为免验。
 
 **交付物**:
-随插件发布、进双语孪生（`docs/zh/`）、受测试或版本说明约束的仓库产物：`plugins/gemini-advisor/**`（含 `rules/`、`hooks/`、`scripts/`、`skills/`、`mcp_config.json`、`hooks.json`）、`tests/**`、`scripts/audit-telemetry.py`、`README.md`、`docs/zh/**`、`docs/manuals/**`。
+随插件发布、进双语孪生（`docs/zh/`）、受测试或版本说明约束的仓库产物：`plugins/gemini-advisor/**`（含 `rules/`、`hooks/`、`scripts/`、`skills/`、`mcp_config.json`、`hooks.json`）、`tests/**`、`README.md`、`docs/zh/**`、`docs/manuals/**`。
 
 **协调件**:
 主代理组织规划、记录架构裁定与管理发布的文档与状态：`CONTEXT.md`、`AGENTS.md`、`docs/adr/**`、`docs/agents/**`、`.scratch/**`、`.agent-discuss/**`、`.gemini-advisor/**`，以及 `plugins/gemini-advisor/plugin.json` 的 `"version"` 字段。
@@ -75,6 +75,13 @@ _Avoid_: 每改动一步就重跑全局耗时验收，或把「归批次」误�
 **版本说明书**:
 每个发布版本对应一份独立自包含中文 HTML（`docs/manuals/<version>.html`），第一部分详述当前版本行为，第二部分逐条对照上一版本改动与迁移事项。
 
-**台账与现场审计（`telemetry.jsonl` / `flag.py` / `audit-telemetry.py`）**:
-`hooks/telemetry.py` 与 `scripts/telemetry.mjs` 共同向 `~/.gemini-advisor/telemetry.jsonl` 追加单行 ≤ 4096 字节的 `v: 1` 事件；`scripts/flag.py` 写入 `~/.gemini-advisor/flags.jsonl` 关联最近 `spec_hash`；`scripts/audit-telemetry.py` 支持多 `--home` 合并、`--since` `mtime` 预过滤与 `--redact` 仓库别名脱敏。
-_Avoid_: 在台账、钩子日志或审计输出中写入环境变量值、敏感凭据或未脱敏客户仓库路径。
+**三级审查**：
+主代理按 [`scenes/review.md`](plugins/gemini-advisor/skills/orchestration/scenes/review.md) 结合后果与频率重判。阻断项触发返工，建议可选修，罕见项只记录。同处连续两轮阻断时停补，达到轮次上限后将剩余阻断交用户裁定。
+
+**隔离槽位**：
+并行写入互不重叠的模块时复用 `wt-1`、`wt-2`。单一写入、事后只读审查、批次宽检查、串行收尾或几分钟的小修均不建工作树或新开蜂群共享工作者。脏工作区的新契约目标须干净，返工除外。按 `Files` 对照开工状态验收。
+_Avoid_: 凭整目录 `changed_files` 或 `no_diff` 判断交付归属。
+
+**定期复盘**：
+每一至两周按[定期复盘指南](docs/agents/periodic-review.md)执行只读复盘。
+_Avoid_: 恢复旧台账与会话注入链中的 `telemetry.py`、`telemetry.mjs`、`telemetry.jsonl`、`flags.jsonl`、`flag.py`、`audit-telemetry.py`、`_injected_conv_id`、`main_session_id` 或 `--main-session-id`。

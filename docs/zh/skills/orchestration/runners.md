@@ -1,46 +1,28 @@
-# Codex 执行与双模调用手册（MCP 与 CLI）
+# Codex 运行器
 
-通过本地 `codex` MCP 服务或零依赖 CLI（`dispatch.mjs` + `wait-receipt.mjs`）调用 `gpt-6.3-astra`。默认拨盘 `gpt-6.3-astra[medium]`；仅在传入非空 `escalate_reason` 时升至 `gpt-6.3-astra[high]` 或 `gpt-6.3-astra[xhigh]`。
+## MCP 服务 `codex`
 
-## 薄 MCP 工具（`codex` 服务）
+- `advisor_dispatch` 接收场景与目标。`work` 须提供验证命令。
+- `advisor_review` 执行只读审查。自动收集相对 `base_ref`（默认 `HEAD`）的 `git diff` 和未跟踪的非状态文件。自行提供证据时传 `no_diff: true`。内联 `diff --git` 会跳过自动收集，显式指定基线时除外。
+- `advisor_status` 显示运行中任务、冷却状态与回执，可按 `spec_hash` 查询。
+- `advisor_doctor` 检查本地前提、档案、模板与认证文件是否存在，不发起推理。
 
-4 个工具均支持可选 `cwd`、`timeout_sec`、`idle_timeout_sec`，并由 `command-gate.py` 自动注入会话 ID（`_injected_conv_id`）：
+两个派发工具均默认 `async: true`。传 `async: false` 时，等待 50 秒后仍未完成就返回 `running_in_background` 和 `await_command`，工作者继续运行。
 
-1. **`advisor_dispatch`：** 派发任意场景（`plan`、`check`、`work`、`review`），必填 `scene` 与 `objective`（`work` 还须提供至少一条 `verification` 命令）。默认 `async: true` 秒返 `spec_hash` 与 `await_command`；传 `async: false` 时最多等待 `50s`，未完成则返回 `status: "running_in_background"` 与 `await_command` 且不杀后台进程。
-2. **`advisor_review`（只读）：** 专用于 `review` 场景。未带 `diff --git` 且未设 `no_diff: true` 时自动附带 `git diff <base_ref>`（默认 `HEAD`）及未跟踪新文件。
-3. **`advisor_status`（只读）：** 查看 `.gemini-advisor/` 运行标记、冷却状态与近期回执摘要，或按 `spec_hash` 查单个回执。
-4. **`advisor_doctor`（只读）：** 体检 `node`、`codex --version`、`git --version`、Python、`routing-profile.md`、场景模板与鉴权文件存在性；绝不运行 `codex exec` 探活或返回环境变量值。
-
-## CLI 兜底入口（`dispatch.mjs` 与 `wait-receipt.mjs`）
-
-屏蔽 MCP 的 `swarm` 子 worker 或终端脚本改用 `dispatch.mjs`：
+## 命令行备用入口
 
 ```bash
-node "<plugin-root>/scripts/dispatch.mjs" \
-  --scene <plan|check|work|review> \
-  --cwd <repo> \
-  --objective "<任务目标>" \
-  [--objective-file <path>] \
-  [--files a.py,b.py] [--interfaces "..."] [--constraints "..."] \
-  [--verification "cmd1"] [--images screenshot.png] \
-  [--diff HEAD] [--no-diff] \
-  [--model gpt-6.3-astra --effort high --escalate-reason "..."] \
-  [--resume <session_id> --allow-stale-reuse-reason "..."] \
-  [--async] [--force]
+node "<plugin-root>/scripts/dispatch.mjs" --scene work --cwd . --objective "修正解析器" --files parser.py --verification "python3 test_parser.py" --async
 ```
 
-使用 `--async` 返回的 `await_command`（配合 `WaitMsBeforeAsync: 500`）运行并结束当前回合等待唤醒，严禁搭配 `sleep`/`while`/`until`/`pgrep` 轮询：
+省略 `title` 时从任务目标首个有效行提取可读会话标题，最多 40 个 Unicode 码点。显式标题限单行、最多 80 个码点。通过 `images` 或重复 `--images` 附加已有图片文件。
 
-```bash
-node "<plugin-root>/scripts/wait-receipt.mjs" --spec-hash <hash> --cwd <repo>
-```
+用 `run_command` 执行返回的 `await_command`（`scripts/wait-receipt.mjs`），传 `WaitMsBeforeAsync: 500`。结束本轮等待唤醒。禁止用轮询循环包裹运行器。
 
-`wait-receipt.mjs` 退出码：`0` 取得回执（输出精简截断 JSON）；`1` 参数非法或任务缺失；`2` 运行标记超时 `180s` 失活或无回执消失；`124` 超出 `--timeout-sec`。
+## 验收与恢复
 
-## 回执判读、续用窗口与现场打点
+读取 `.gemini-advisor/receipts/<spec_hash>.json`、验证日志和 `next_action`。脏工作区按契约基线核对 `git diff HEAD -- <Files>` 和 `git status --porcelain -- <Files>`，直接查看新文件。`changed_files` 和 `no_diff` 都不能确定本次交付归属。
 
-回执位于 `.gemini-advisor/receipts/<spec_hash>.json`（验证日志见 `<spec_hash>.verification-<n>.log`）：
-- `error_class`：区分 `complete`、`verification_failed`、`no_diff`、`unexpected_diff`、`empty_report`、`codex_failed`、`codex_unavailable`、`preparation_stalled`、`idle_timeout`、`timeout`、`interrupted`、`spec_invalid`、`git_status_failed`。
-- `reason` / `next_action`：明确失败原因与恢复步骤（`complete` 时为 `null`；`idle_timeout` 附 `max_idle_ms`；子进程未确认退出时附 PID 清理警示）。
-- `verdict`、`blocking_count`、`suggestion_count`：兼容中英文审查标题计数。
-- **续用与冷却：** `resume_session_id` 须距前次回执 `lane_finished_at` 不超 `1 hour`（超时须重开或传 `allow_stale_reuse_reason`）。启动失活或未就绪会触发 `300s` 冷却，修复后可传 `--force` 解除。可用 `python3 "<plugin-root>/scripts/flag.py" "<说明>"` 记录误报或异常备注。
+从 `lane_finished_at` 起 1 小时内将 `codex_session_id` 传给 `resume_session_id`。超时新开会话或给出 `allow_stale_reuse_reason`。续审时 `dispatch.mjs` 按当前工作区内该会话已完成的审查回执计数。完成一轮后自动在目标前加 `=== Round 2 ===`，完成两轮后拒绝续审。失败不计数。
+
+启动停滞或 Codex 不可用会触发 300 秒冷却。解决原因后才可用 `force: true` 或 `--force` 覆写。

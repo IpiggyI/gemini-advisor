@@ -30,66 +30,15 @@ def main():
 
         assert run_hook("not json", home) == {"decision": "allow"}
 
-        # 1. MCP call_mcp_tool injection for all 4 tools (dict and string Arguments).
-        for tool_name in ("advisor_dispatch", "advisor_review", "advisor_status", "advisor_doctor"):
-            out = run_hook(
-                {
-                    "hookEventName": "PreToolUse",
-                    "conversationId": "conv-root-99",
-                    "rootConversationId": "conv-root-99",
-                    "cwd": tmp,
-                    "toolCall": {
-                        "name": "call_mcp_tool",
-                        "args": {
-                            "ServerName": "gemini-advisor_codex",
-                            "ToolName": tool_name,
-                            "Arguments": {"scene": "check", "objective": "inspect"},
-                        },
-                    },
-                },
-                home,
-            )
-            assert out == {
-                "decision": "allow",
-                "overwrite": {
-                    "Arguments": {
-                        "scene": "check",
-                        "objective": "inspect",
-                        "_injected_conv_id": "conv-root-99",
-                    }
-                },
-            }, (tool_name, out)
+        hooks = json.loads((PLUGIN_ROOT / "hooks.json").read_text(encoding="utf-8"))
+        assert hooks["command-gate"]["PreToolUse"][0]["matcher"] == "^run_command$"
+        mcp = {
+            "conversationId": "c1",
+            "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "gemini-advisor_codex", "ToolName": "advisor_doctor"}},
+        }
+        assert run_hook(mcp, home) == {"decision": "allow"}
 
-        out_str = run_hook(
-            {
-                "conversationId": "conv-str-1",
-                "toolCall": {
-                    "name": "call_mcp_tool",
-                    "args": {
-                        "ServerName": "gemini-advisor_codex",
-                        "ToolName": "advisor_status",
-                        "Arguments": '{"spec_hash":"abc"}',
-                    },
-                },
-            },
-            home,
-        )
-        assert out_str["overwrite"]["Arguments"] == {"spec_hash": "abc", "_injected_conv_id": "conv-str-1"}
-
-        # Unrelated MCP server or tool stays untouched (no overwrite).
-        unrelated = run_hook(
-            {
-                "conversationId": "conv-1",
-                "toolCall": {
-                    "name": "call_mcp_tool",
-                    "args": {"ServerName": "other_mcp", "ToolName": "advisor_dispatch", "Arguments": {"x": 1}},
-                },
-            },
-            home,
-        )
-        assert unrelated == {"decision": "allow"}, unrelated
-
-        # 2. run_command polling block vs benign pipe/quoted allows.
+        # run_command polling block vs benign pipe/quoted allows.
         bad_cmds = (
             'node "/p/scripts/run-codex.mjs" --spec job.json & sleep 5',
             'node /p/scripts/dispatch.mjs --async && while pgrep -f run-codex.mjs; do sleep 1; done',
@@ -132,36 +81,26 @@ def main():
             )
             assert res == {"decision": "allow"}, (ok_cmd, res)
 
-        # 3. run-hook.sh fast-path short-circuit avoids Python completely on unrelated run_command.
+        # The shell skips Python for unrelated commands and MCP calls.
         env_no_py = {"PATH": "", "HOME": str(home)}
-        unrelated_payload = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls -la"}}})
-        sh_fast = subprocess.run(
-            ["/bin/sh", str(RUNNER_SH), "command-gate"],
-            input=unrelated_payload.encode("utf-8"),
-            capture_output=True,
-            env=env_no_py,
-        )
-        assert sh_fast.returncode == 0 and sh_fast.stderr == b""
-        assert json.loads(sh_fast.stdout.decode("utf-8")) == {"decision": "allow"}
+        unrelated = {"toolCall": {"name": "run_command", "args": {"CommandLine": "ls -la"}}}
+        matched = {"toolCall": {"name": "run_command", "args": {"CommandLine": bad_cmds[0]}}}
+        for payload in (unrelated, mcp, matched):
+            result = subprocess.run(
+                ["/bin/sh", str(RUNNER_SH), "command-gate"],
+                input=json.dumps(payload).encode("utf-8"),
+                capture_output=True,
+                env=env_no_py,
+            )
+            assert result.returncode == 0
+            assert json.loads(result.stdout) == {"decision": "allow"}
+            if payload is matched:
+                assert b"python runtime missing" in result.stderr
+            else:
+                assert result.stderr == b""
 
-        matched_payload = json.dumps({
-            "conversationId": "c1",
-            "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "gemini-advisor_codex", "ToolName": "advisor_doctor"}},
-        })
-        sh_nopy = subprocess.run(
-            ["/bin/sh", str(RUNNER_SH), "command-gate"],
-            input=matched_payload.encode("utf-8"),
-            capture_output=True,
-            env=env_no_py,
-        )
-        assert sh_nopy.returncode == 0
-        assert json.loads(sh_nopy.stdout.decode("utf-8")) == {"decision": "allow"}
-        assert b"python runtime missing" in sh_nopy.stderr
-
-        telemetry = [json.loads(ln) for ln in (home / ".gemini-advisor" / "telemetry.jsonl").read_text().splitlines()]
-        actions = [e.get("action") for e in telemetry]
-        assert actions.count("mcp_inject") == 5 and actions.count("poll_block") == len(bad_cmds), actions
-    print("PASS all command-gate assertions (MCP _injected_conv_id, poll block, pipe/quote allow, sh fast-path)")
+        assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
+    print("PASS all command-gate assertions (MCP passthrough, poll block, pipe/quote allow, sh fast-path)")
 
 
 if __name__ == "__main__":

@@ -1,36 +1,17 @@
-# Native `/swarm` Coordination (`lanes-swarm`)
+# Parallel workspaces
 
-Invoke native `swarm` conditionally when work decomposes cleanly into two or more non-overlapping writable modules that benefit from parallel isolated workspaces.
+Create no worktree or new `swarm` worker with `workspace: "share"` for:
+- Single-stream writes, even in a dirty main tree. Check that new contract `Files` have no uncommitted edits before starting. Rework may retain prior contract edits.
+- Read-only review after writers exit or broad research.
+- Batch checks. Run them once in the main tree after all covered units merge.
+- Serial wrap-up after parallel work or quick fixes taking minutes.
 
-## Boundary vs Orchestrator & Subagents
+## Concurrent writes
 
-- Single-stream tasks or sequential edits: stay inline (`who=self`) or in `Orchestrator` turn flow — do not spawn a `swarm`.
-- Read-only broad search across multiple files: use `invoke_subagent(TypeName="research")` — do not use `swarm` for pure reading.
-- Parallel independent writable modules (`2+` disjoint file sets): launch `swarm` workers with isolated workspaces.
+Isolate only 2+ parallel modules with disjoint files. Assign paths in each brief and track `plan.json` on the swarm board. Use `share` or `branch` for writers, `inherit` only for readers. Children lack MCP and plugin hooks. Use `run_command` with `scripts/dispatch.mjs` per `runners.md` and the shell dial in `routing-profile.md`.
 
-## Setup, Workspaces & Overview Board
+Use fixed slots `wt-1` and `wt-2`. Before reuse within this task, verify integration and ensure the idle slot has no unrelated or unsaved work. Save receipts and logs outside it, remove stale pending specs, then run `git reset --hard <baseline>` and `git clean -fd` inside that slot only. Omit `-x` to keep ignored build caches. Remove slots at task end. Merge and verify before `kill`, which destroys the workspace.
 
-1. Initialize the Swarm Overview (`swarm{action: "title"}` and `plan.json` task board layout when using `/swarm` coordinator pane conventions) with concrete disjoint file ownership in each brief.
-2. Always set `workspace: "share"` (or `"branch"`) for writable workers so concurrent edits never contend in the main tree; keep `workspace: "inherit"` only for read-only verifiers.
-3. Prefer `gemini-4-hydrogen[high]` (`model: "gemini-4-hydrogen-high"`) for lightweight shell bridge workers that coordinate builds or invoke `scripts/dispatch.mjs`.
+## Tier 3
 
-## Calling Codex from Swarm Child Workers
-
-`swarm` child workers have MCP tools blocked (`call_mcp_tool` unavailable) and do not trigger workspace plugin hooks. When a `swarm` worker needs GPT analysis or Codex work, it invokes `scripts/dispatch.mjs` via `run_command`:
-
-```bash
-node "<plugin-root>/scripts/dispatch.mjs" \
-  --scene work \
-  --cwd . \
-  --objective "Implement module B per interface spec" \
-  --files "src/mod_b.py" \
-  --verification "python3 -m pytest tests/test_mod_b.py" \
-  --async
-```
-
-Then run `wait-receipt.mjs` from the returned `await_command` with `WaitMsBeforeAsync: 500` and end the turn for reactive wakeup.
-
-## Integration & Tier 3 Closure
-
-1. Never call `swarm{action: "kill"}` until every worker's `share`/`branch` edits are cleanly merged or integrated into the coordinator workspace and verified (`kill` destroys the isolated workspace permanently).
-2. After integrating all parallel modules, `@coordinator` runs one unified `advisor_review` (`scene=review`) on the combined repository diff and closes any blocking findings before reporting completion.
+Run one combined `advisor_review` after integration. In dirty trees supply only the contracts' `Files` diff and new files with `no_diff: true`. Apply `SKILL.md` triage.

@@ -41,7 +41,7 @@ if [ "$hook" = "command-gate" ]; then
     payload="${payload}${line}"
   fi
   case "$payload" in
-    *gemini-advisor_codex*|*run-codex.mjs*|*dispatch.mjs*|*wait-receipt.mjs*)
+    *run-codex.mjs*|*dispatch.mjs*|*wait-receipt.mjs*)
       ;;
     *)
       printf '%s\n' '{"decision":"allow"}'

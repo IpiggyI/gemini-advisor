@@ -45,78 +45,73 @@ def _extract_concrete_unit_examples(text):
     return examples
 
 
+def check_gate_items(card, skill, plan):
+    lines = re.findall(r"^(\d+)\. (.+)$", card.lower(), re.MULTILINE)
+    assert [number for number, _ in lines] == list("12345"), lines
+    for (number, line), item in zip(lines, GATE_ITEMS):
+        assert item.lower() in line and card.lower().count(item.lower()) == 1, item
+        for name, text in (("SKILL.md", skill), ("plan-gate.md", plan)):
+            assert item.lower() not in text.lower(), f"{name} repeats gate {number}"
+        if number in "123":
+            assert "codex" in line and "scene=plan" in line and "user approval" in line, line
+        elif number == "4":
+            assert "user approval" in line and "codex" not in line and "scene=" not in line, line
+        else:
+            assert "codex" in line and "scene=check" in line and "scene=plan" not in line, line
+    print("PASS  five numbered decisions and routes only in delegation-card.md")
+
+
+def check_phases(card, plan):
+    planning, execution = plan.split("**Execution phase (items 4-5)**")
+    planning = planning.split("**Planning phase (items 1-3)**")[1]
+    assert "scene=plan" in planning and "user approval" in planning, planning
+    assert re.search(r"^4\. Ask the user directly", execution, re.MULTILINE), execution
+    item5 = next(line for line in execution.splitlines() if line.startswith("5. "))
+    assert "scene=check" in item5 and "only to implementation or check failures" in item5, item5
+    assert "Exclude review blockers at the same spot for two rounds" in item5, item5
+    assert "SKILL.md" in item5, item5
+    for text in (card, plan):
+        assert re.search(r"Trivial .*constant.*copy edits.*single-line config.*(?:are exempt|skip the decision gate)", text), text
+    print("PASS  phase split, review exclusion and trivial changes")
+
+
+def check_examples(path):
+    examples = _extract_concrete_unit_examples(path.read_text(encoding="utf-8"))
+    if path.name in ("delegation-card.md", "plan-gate.md"):
+        assert examples, f"{path} missing concrete Unit: example"
+    parsed = unit_rules.parse_unit_lines("\n".join(examples))
+    assert not parsed["invalid"] and len(parsed["valid"]) == len(examples), (path, parsed)
+
+
+def check_references(root, gate):
+    card = (root / "delegation-card.md").read_text(encoding="utf-8")
+    skill = (root / "SKILL.md").read_text(encoding="utf-8")
+    plan = (root / "plan-gate.md").read_text(encoding="utf-8")
+    if root == ORCH_EN:
+        check_gate_items(card, skill, plan)
+        check_phases(card, plan)
+    assert "{plugin_root}" in card and "SKILL.md" in card, root
+    assert "delegation-card.md" in skill and "delegation-card.md" in plan, root
+    assert "plan-gate.md" in skill and "scenes/review.md" in skill, root
+    for phrase in OVERRIDE_PHRASES:
+        assert phrase in card and phrase in skill, (root, phrase)
+    assert "Plan: complex" in plan and "Codex: <hash>" in plan, root
+    headings = re.findall(r"^- \*\*(.+?)\*\*$", plan, re.MULTILINE)
+    for label, pattern in gate.COMPLEX_SECTIONS:
+        assert any(pattern.fullmatch(h) for h in headings), (root, label)
+    review = (root / "scenes/review.md").read_text(encoding="utf-8")
+    assert re.findall(r"^\*\*(.+?)\*\*$", review, re.MULTILINE) == [
+        "Blocking", "Suggestion", "Rare", "=== Round 2 ===",
+    ], root
+    for path in root.rglob("*.md"):
+        check_examples(path)
+    print(f"PASS  {root.relative_to(REPO_ROOT)} pointers, overrides, merge and review headings, Unit examples")
+
+
 def main():
-    docs = {
-        "delegation-card.md": (ORCH_EN / "delegation-card.md").read_text(encoding="utf-8"),
-        "SKILL.md": (ORCH_EN / "SKILL.md").read_text(encoding="utf-8"),
-        "plan-gate.md": (ORCH_EN / "plan-gate.md").read_text(encoding="utf-8"),
-    }
-    zh_plan_gate = (ORCH_ZH / "plan-gate.md").read_text(encoding="utf-8")
-
-    # 1. Exact 5 decision-type gate items + item-specific routing bindings across all 3 EN coordination docs.
-    for name in ("delegation-card.md", "SKILL.md"):
-        lines = docs[name].splitlines()
-        for idx, item in enumerate(GATE_ITEMS, 1):
-            needle = item.lower()
-            matches = [ln.lower() for ln in lines if re.match(rf"^\s*{idx}\.\s+", ln) and needle in ln.lower()]
-            assert len(matches) == 1, f"{name} missing or duplicate numbered item {idx}: {item!r}"
-            line = matches[0]
-            if idx <= 3:
-                assert "scene=plan" in line and "user" in line, f"{name} item {idx} must route to scene=plan + user: {line}"
-            elif idx == 4:
-                assert "user" in line, f"{name} item 4 must route to user: {line}"
-                for forbidden in ("codex", "scene=plan", "scene=check"):
-                    assert forbidden not in line, f"{name} item 4 must not route to {forbidden}: {line}"
-            else:
-                assert "codex" in line and "scene=check" in line, f"{name} item 5 must route to codex scene=check: {line}"
-                assert "scene=plan" not in line, f"{name} item 5 must not route to scene=plan: {line}"
-
-    pg_content = docs["plan-gate.md"]
-    pg_lower = pg_content.lower()
-    exec_marker = "**execution phase"
-    assert "**planning phase" in pg_lower and exec_marker in pg_lower, "plan-gate.md missing Planning/Execution phase headers"
-    planning_block, exec_block = pg_lower.split(exec_marker, 1)
-    assert "scene=plan" in planning_block and "user" in planning_block, planning_block
-    for idx, item in enumerate(GATE_ITEMS[:3], 1):
-        assert item.lower() in planning_block, f"plan-gate.md planning block missing item {idx}: {item!r}"
-    exec_lines = exec_block.splitlines()
-    item4_lines = [ln for ln in exec_lines if re.match(r"^\s*4\.\s+", ln) and GATE_ITEMS[3].lower() in ln]
-    item5_lines = [ln for ln in exec_lines if re.match(r"^\s*5\.\s+", ln) and GATE_ITEMS[4].lower() in ln]
-    assert len(item4_lines) == 1 and "user" in item4_lines[0], item4_lines
-    for forbidden in ("codex", "scene=plan", "scene=check"):
-        assert forbidden not in item4_lines[0], item4_lines[0]
-    assert len(item5_lines) == 1 and "codex" in item5_lines[0] and "scene=check" in item5_lines[0], item5_lines
-    assert "scene=plan" not in item5_lines[0], item5_lines[0]
-    print("PASS  decision-type gate 5-item parity across delegation-card, SKILL, and plan-gate")
-
-    # 2. Trivial constant/copy exclusion present in delegation-card and plan-gate.
-    for name in ("delegation-card.md", "plan-gate.md"):
-        assert re.search(r"trivial|constant|copy tweak|single-line", docs[name], re.I), (
-            f"{name} missing trivial-change gate exclusion"
-        )
-
-    # 3. User override phrases preserved verbatim in delegation-card and SKILL.
-    for name in ("delegation-card.md", "SKILL.md"):
-        for phrase in OVERRIDE_PHRASES:
-            assert phrase in docs[name], f"{name} missing override phrase {phrase!r}"
-    print("PASS  explicit override phrases and trivial-change exclusions")
-
-    # 4. Concrete Unit: examples in all 3 docs validate cleanly under hooks/unit_rules.py.
-    for name, content in docs.items():
-        examples = _extract_concrete_unit_examples(content)
-        assert examples, f"{name} must include at least one concrete Unit: example"
-        parsed = unit_rules.parse_unit_lines("\n".join(examples))
-        assert not parsed["invalid"], f"{name} invalid Unit example(s): {parsed['invalid']}"
-        assert len(parsed["valid"]) == len(examples), (name, examples, parsed)
-    print("PASS  concrete Unit: examples validate under unit_rules.py")
-
-    # 5. Complex-plan merge section headers in EN and ZH plan-gate.md match plan-gate.py regexes.
-    plan_gate_mod = _load_plan_gate_module()
-    for label, pattern in plan_gate_mod.COMPLEX_SECTIONS:
-        assert pattern.search(docs["plan-gate.md"]), f"EN plan-gate.md missing merge section for {label}"
-        assert pattern.search(zh_plan_gate), f"ZH plan-gate.md missing merge section for {label}"
-    assert "Plan: complex" in docs["plan-gate.md"] and "Plan: complex" in zh_plan_gate
-    print("PASS  Plan: complex merge section parity with hooks/plan-gate.py")
+    gate = _load_plan_gate_module()
+    for root in (ORCH_EN, ORCH_ZH):
+        check_references(root, gate)
 
 
 if __name__ == "__main__":

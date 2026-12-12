@@ -49,22 +49,25 @@ export function requirePositiveNumber(value, name) {
 }
 
 export function validateTitle(title) {
-  const words = typeof title === "string" ? title.match(/[^\s\p{White_Space}]+/gu) : null;
-  let rule;
-  if (!words) rule = "must be a non-empty string";
-  else if (/[\r\n\u2028\u2029]/u.test(title)) rule = "must fit on one line";
-  else if (/\p{Nd}/u.test(title)) rule = "must contain no decimal digits";
-  else if (/[\p{P}\p{S}]/u.test(title)) rule = "must contain no punctuation or symbols";
-  else if (/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u.test(title)) {
-    if ([...words.join("")].length > 12) rule = "must contain at most 12 non-whitespace characters";
-  } else if (words.length > 6) {
-    rule = "must contain at most 6 words";
+  requireString(title, "title", { nonEmpty: true });
+  if (/[\r\n\u2028\u2029]/u.test(title)) throw new Error("title must fit on one line");
+  if ([...title].length > 80) throw new Error("title must contain at most 80 Unicode code points");
+}
+
+export function deriveTitle(objective) {
+  const lines = objective.split(/\r\n|[\r\n\u2028\u2029]/u);
+  const section = lines.findIndex((line) => /^##\s+Task Objective\s*$/u.test(line));
+  for (const line of lines.slice(section + 1)) {
+    if (section >= 0 && /^##\s+Collected Git Diff\b/u.test(line)) break;
+    const text = line.trim();
+    if (!text || /^===\s*Round\s+\d+\s*===$/iu.test(text)) continue;
+    const title = text.replace(/^(?:#{1,6}\s+|>\s*|(?:[-*+]|\d+[.)])\s+|\[[ xX]\]\s+)+/u, "")
+      .replace(/\s+/gu, " ").trim();
+    if (!title) continue;
+    const chars = [...title];
+    return chars.length > 40 ? chars.slice(0, 39).join("") + "…" : title;
   }
-  if (rule) {
-    throw new Error(
-      `title ${rule}. Use a title like "Token renewal API", or omit title to use the spec slug.`,
-    );
-  }
+  return "";
 }
 
 export function hashSpec(raw) {
@@ -409,16 +412,16 @@ export function parseReviewFindings(report) {
   if (typeof report !== "string" || !report.trim()) {
     return { verdict: null, blocking_count: 0, suggestion_count: 0 };
   }
-  const firstLine = report.split(/\r?\n/u, 1)[0].trim();
-  const verdictMatch = /^(ACCEPT-WITH-REWORK|REJECT|ACCEPT)$/u.exec(firstLine);
-  const verdict = verdictMatch?.[1] ?? null;
+  const lines = report.split(/\r\n|[\r\n\u2028\u2029]/u);
+  const firstLine = lines.find((line) => line.trim()).trim();
+  const verdictMatch = /^(?:\*\*(ACCEPT-WITH-REWORK|REJECT|ACCEPT)\*\*|(ACCEPT-WITH-REWORK|REJECT|ACCEPT))$/u.exec(firstLine);
+  const verdict = verdictMatch?.[1] ?? verdictMatch?.[2] ?? null;
   let blockingCount = 0;
   let suggestionCount = 0;
   let activeSection = null;
   let topListIndent = null;
   let inCodeFence = false;
 
-  const lines = report.split(/\r?\n/u);
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     if (trimmed.startsWith("```")) {
@@ -430,15 +433,17 @@ export function parseReviewFindings(report) {
     const leadingMatch = /^[ \t]*/.exec(rawLine);
     const leadingIndent = leadingMatch ? leadingMatch[0].replace(/\t/g, "    ").length : 0;
 
-    // Match explicit section headings (Markdown # headings or standalone bold headings like **阻断（blocking）**).
-    const headingMatch = /^(?:#{1,6}\s+|\*\*)?([^\n*#]+?)(?:\*\*)?(?::|：)?$/u.exec(trimmed);
+    const bareHeading = /^(blocking|suggestion|rare|阻断|建议|罕见)(?:\s*(?:\([^)]*\)|（[^）]*）))?\s*[:：]?$/iu.exec(trimmed);
     const isListLine = /^(?:[-*+]|\d+[.)])\s+/u.test(trimmed);
     const isHeadingCandidate = !isListLine && (/^#{1,6}\s+/u.test(trimmed) || /^\*\*[^*]+\*\*(?::|：)?$/u.test(trimmed));
+    const headingMatch = bareHeading ?? (isHeadingCandidate && /^(?:#{1,6}\s+|\*\*)?([^\n*#]+?)(?:\*\*)?(?::|：)?$/u.exec(trimmed));
 
-    if (isHeadingCandidate && headingMatch) {
+    if (headingMatch) {
       const headingText = headingMatch[1].toLowerCase();
       topListIndent = null;
-      if (/(?:阻断|\bblocking\b)/iu.test(headingText)) {
+      if (/(?:罕见|\brare\b)/iu.test(headingText)) {
+        activeSection = null;
+      } else if (/(?:阻断|\bblocking\b)/iu.test(headingText)) {
         activeSection = "blocking";
       } else if (/(?:建议|\bsuggestion\b)/iu.test(headingText)) {
         activeSection = "suggestion";
@@ -448,13 +453,14 @@ export function parseReviewFindings(report) {
       continue;
     }
 
-    const inlineMatch = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|`|\[)?(blocking|suggestion|阻断|建议)(?:\*\*|`|\])?(?:[ \t]*[:：]|[ \t]+|$)/iu.exec(trimmed);
+    const inlineMatch = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|`|\[)?(blocking|suggestion|rare|阻断|建议|罕见)(?:\*\*|`|\])?(?:[ \t]*[:：]|[ \t]+|$)/iu.exec(trimmed);
     if (inlineMatch) {
       if (isListLine && activeSection !== null && topListIndent !== null && leadingIndent > topListIndent) {
         continue;
       }
       if (isListLine && topListIndent === null) topListIndent = leadingIndent;
       const kind = inlineMatch[1].toLowerCase();
+      if (kind === "rare" || kind === "罕见") continue;
       if (kind === "blocking" || kind === "阻断") blockingCount += 1;
       else suggestionCount += 1;
       continue;
@@ -541,43 +547,6 @@ export function truncateMarkdown(text, maxChars = MAX_BRIEF_CHARS) {
     }
   }
   return { text: `${head}${suffix}`, truncated: true };
-}
-
-export async function recordReceipt({ runner, diagnostic }, receipt, laneSessionId) {
-  try {
-    const { appendEvent } = await import("./telemetry.mjs");
-    const {
-      spec_hash, cwd, resumed_from, scene, escalated, model_used,
-      effort, mode, error_class, started_at, finished_at, changed_files, verification, report,
-    } = receipt;
-    const fields = {
-      spec_hash,
-      cwd,
-      lane: runner,
-      lane_session_id: laneSessionId,
-      resumed_from,
-      scene: scene ?? null,
-      escalated: Boolean(escalated),
-      model_used,
-      effort,
-      mode,
-      error_class,
-      started_at,
-      finished_at,
-      changed_files,
-      verification_passed: verification.length ? verification.every(({ exit_code }) => exit_code === 0) : null,
-      main_session_id: receipt.main_session_id ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? null,
-    };
-    if (mode === "report" && (scene === "review" || scene === undefined)) {
-      const parsed = parseReviewFindings(report ?? "");
-      fields.verdict = parsed.verdict;
-      fields.blocking_count = parsed.blocking_count;
-      fields.suggestion_count = parsed.suggestion_count;
-    }
-    await appendEvent("runner_receipt", fields);
-  } catch {
-    diagnostic("telemetry append failed");
-  }
 }
 
 export async function latestLaneActivity(cwd, sessionId, sessionIdKey) {
@@ -771,14 +740,4 @@ export async function recordCooldown(lane, errorClass) {
   } finally {
     await ignoreMissing(() => unlink(temporary));
   }
-}
-
-export function shouldUsePromptFile(promptText, isWindowsShellCommand = false) {
-  const byteLength = Buffer.byteLength(promptText, "utf8");
-  const limit = process.platform === "win32" ? 20_000 : 100_000;
-  if (byteLength > limit) return true;
-  if (process.platform === "win32" && isWindowsShellCommand && /[\r\n&|<>^%]/u.test(promptText)) {
-    return true;
-  }
-  return false;
 }

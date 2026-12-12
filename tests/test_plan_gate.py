@@ -92,9 +92,8 @@ def main():
         assert run_hook(make_payload(with_wrong_receipt, cwd), home) == {"decision": "allow"}
         assert run_hook(make_payload(with_wrong_receipt.replace("\n", "\r\n"), cwd), home) == {"decision": "allow"}
 
-        telemetry = [json.loads(ln) for ln in (home / ".gemini-advisor" / "telemetry.jsonl").read_text().splitlines()]
-        assert len(telemetry) >= 8 and telemetry[-1]["event"] == "plan_gate" and telemetry[-1]["is_complex"] is True
-    print("PASS all plan-gate assertions (simple, codex scene, complex merge + plan receipt, subagent, telemetry)")
+        assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
+    print("PASS all plan-gate assertions (simple, codex scene, complex merge + plan receipt, subagent)")
 
 
 if __name__ == "__main__":

@@ -197,11 +197,14 @@ def case_13_utf8_stdin_and_hooks_json_launcher():
         assert "zh.json" in out.get("reason", ""), out
 
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        env = os.environ.copy()
+        env.pop("PLUGIN_ROOT", None)
+        env["HOME"] = env["USERPROFILE"] = os.path.join(tmp, ".test-home")
         res = subprocess.run(
             ["/bin/sh", "-c", stop_cmd],
             input=raw,
             capture_output=True,
-            env={**os.environ, "HOME": os.path.join(tmp, ".test-home"), "USERPROFILE": os.path.join(tmp, ".test-home")},
+            env=env,
             cwd=PLUGIN_ROOT,
         )
         assert res.returncode == 0 and res.stderr == b"", res
@@ -210,13 +213,9 @@ def case_13_utf8_stdin_and_hooks_json_launcher():
         assert "<plugin-root>" not in data["reason"], data["reason"]
         assert str(PLUGIN_ROOT) in data["reason"] and "wait-receipt.mjs" in data["reason"], data["reason"]
         telemetry_file = os.path.join(tmp, ".test-home", ".gemini-advisor", "telemetry.jsonl")
-        assert os.path.isfile(telemetry_file), telemetry_file
-        events = [json.loads(line) for line in open(telemetry_file, encoding="utf-8")]
-        assert events[-1]["event"] == "receipt_gate" and events[-1]["decision"] == "continue", events[-1]
+        assert not os.path.exists(telemetry_file), telemetry_file
 
-        env = os.environ.copy()
         env["PATH"] = ""
-        env["HOME"] = os.path.join(tmp, ".test-home")
         fail_open = subprocess.run(
             ["/bin/sh", "-c", stop_cmd],
             input=raw,

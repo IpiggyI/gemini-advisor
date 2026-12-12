@@ -9,9 +9,28 @@ import time
 from pathlib import Path
 
 from test_runner_contract import (
-    base_spec, copy_runner, fake_git, process_is_running, run_runner,
+    base_spec, copy_runner, fake_git, fake_report_cli, process_is_running, run_runner,
     write_executable,
 )
+
+
+def case_direct_prompt():
+    with tempfile.TemporaryDirectory() as tmp:
+        bin_dir = Path(tmp) / "bin"
+        bin_dir.mkdir()
+        fake_git(bin_dir)
+        fake_report_cli(bin_dir)
+        runner = copy_runner(tmp)
+        cwd = Path(tmp) / "work"
+        prompt = Path(tmp) / "prompt"
+        objective = "Review\n" + "检查😀" * 20000
+        result, receipt = run_runner(runner, cwd, base_spec(scene="check", objective=objective), bin_dir, {
+            "TMPDIR": str(Path(tmp) / "missing"), "CALL_LOG": str(Path(tmp) / "calls"),
+            "PROMPT_LOG": str(prompt),
+        })
+        assert result.returncode == 0, (receipt, result.stderr)
+        assert objective in prompt.read_text(encoding="utf-8")
+    print("ASSERT large UTF-8 prompt delivered without a writable temporary directory")
 
 
 def case_inherited_pipes(mode="inherited"):
@@ -261,6 +280,7 @@ time.sleep(60)
 
 
 def main():
+    case_direct_prompt()
     failed = 0
     for mode in ("redirected", "inherited", "nonzero", "drain", "timeout", "idle",
                  "interrupt", "kill_failed"):

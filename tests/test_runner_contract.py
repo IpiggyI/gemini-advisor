@@ -58,7 +58,7 @@ def copy_runner(tmp, name="run-codex.mjs", *, preamble=True, report_preamble=Tru
     scripts = plugin / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     shutil.copy2(PLUGIN_ROOT / "plugin.json", plugin / "plugin.json")
-    for script_name in {name, "routing-profile.mjs", "runner-common.mjs", "telemetry.mjs"}:
+    for script_name in {name, "routing-profile.mjs", "runner-common.mjs"}:
         shutil.copy2(PLUGIN_ROOT / "scripts" / script_name, scripts / script_name)
     orch = plugin / "skills" / "orchestration"
     orch.mkdir(parents=True, exist_ok=True)
@@ -235,14 +235,16 @@ def case_routing_profile_parser():
             assert {"bare-model", "gpt-6.3-astra[high]", "gpt-6.3-astra[xhigh]"} == set(entry["escalationDials"])
             assert all("*" not in dial for dial in entry["escalationDials"])
 
-        # Check resolveSceneDial export directly.
+        # Check validateSceneSpec export directly.
         resolve_res = subprocess.run(
             [NODE, "--input-type=module", "-e",
-             "import { readFileSync } from 'node:fs'; import { parseRoutingProfile, resolveSceneDial } from %r;"
+             "import { readFileSync } from 'node:fs'; import { parseRoutingProfile, validateSceneSpec } from %r;"
              "const p = parseRoutingProfile(readFileSync(%r, 'utf8'));"
-             "console.log(JSON.stringify({def: resolveSceneDial('work', undefined, undefined, undefined, p),"
-             "escBad: resolveSceneDial('review', 'gpt-6.3-astra', 'high', undefined, p),"
-             "escOk: resolveSceneDial('review', 'gpt-6.3-astra', 'high', 'high-risk diff', p)}));"
+             "console.log(JSON.stringify({def: validateSceneSpec({scene:'work'}, p),"
+             "escBad: validateSceneSpec({scene:'review', effort:'high'}, p),"
+             "invalidReasons: [' ', false].map(escalateReason => "
+             "validateSceneSpec({scene:'review', effort:'high', escalateReason}, p)),"
+             "escOk: validateSceneSpec({scene:'review', effort:'high', escalateReason:'high-risk diff'}, p)}));"
              % (str(module), str(profile))],
             capture_output=True, text=True,
         )
@@ -252,6 +254,12 @@ def case_routing_profile_parser():
         assert resolved["def"]["effectiveEffort"] == "medium"
         assert not resolved["escBad"]["valid"] and resolved["escBad"]["escalated"]
         assert resolved["escOk"]["valid"] and resolved["escOk"]["escalated"]
+        for invalid in resolved["invalidReasons"]:
+            assert invalid == {
+                "valid": False, "escalated": True, "effectiveMode": None,
+                "effectiveModel": None, "effectiveEffort": None,
+                "message": "escalate_reason must be a non-empty string when supplied.",
+            }, invalid
 
         # Real EN and ZH shipped routing profiles must parse identically and contain no low dials.
         real_profiles = [
@@ -282,7 +290,92 @@ def case_routing_profile_parser():
         profile.unlink()
         result = subprocess.run([NODE, str(module), "--dump", str(profile)], capture_output=True, text=True)
         assert result.returncode == 1 and str(profile) in result.stderr
-    print("ASSERT parser: Codex scenes table; resolveSceneDial; sorted dials; EN/ZH real profiles; malformed rejected")
+    print("ASSERT parser: Codex scenes table; validateSceneSpec; sorted dials; EN/ZH real profiles; malformed rejected")
+
+
+def routing_fixture(tmp):
+    root = Path(tmp)
+    cwd, bin_dir = root / "repo", root / "bin"
+    cwd.mkdir()
+    bin_dir.mkdir()
+    fake_report_cli(bin_dir)
+    fake_git(bin_dir)
+    probe = root / "spawn.cjs"
+    probe.write_text(
+        'require("node:diagnostics_channel").subscribe("child_process", () => '
+        'require("node:fs").appendFileSync(process.env.SPAWN_LOG, "spawn\\n"));'
+    )
+    return cwd, bin_dir, {
+        "CALL_LOG": str(root / "calls"), "PROMPT_LOG": str(root / "prompt"),
+        "SPAWN_LOG": str(root / "spawns"), "NODE_OPTIONS": f'--require="{probe}"',
+        "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp,
+        "REPORT_CHUNKS": json.dumps(["ACCEPT\nReport findings."]),
+    }
+
+
+def check_routing(invoke, env):
+    model = "gpt-6.3-astra"
+    other = "provider/v2:new_model-1.0"
+    calls = Path(env["CALL_LOG"])
+    spawns = Path(env["SPAWN_LOG"])
+    for overrides, expected_model, effort, escalated in (
+        ({}, model, "medium", False),
+        ({"model": model}, model, "medium", False),
+        ({"effort": "medium"}, model, "medium", False),
+        ({"model": other}, other, "medium", True),
+        ({"effort": "low"}, model, "low", True),
+        ({"effort": "high"}, model, "high", True),
+        ({"effort": "new_tier-2"}, model, "new_tier-2", True),
+    ):
+        if escalated:
+            overrides["escalate_reason"] = "explicit request"
+        receipt = invoke(overrides)
+        assert isinstance(receipt, dict), (overrides, receipt)
+        assert receipt["error_class"] == "complete", receipt
+        assert receipt["escalated"] is escalated, receipt
+        assert (receipt["model_requested"], receipt["model_used"], receipt["effort"]) == (expected_model, expected_model, effort), receipt
+        args = json.loads(calls.read_text().splitlines()[-1])
+        assert args[args.index("--model") + 1] == expected_model, args
+        assert f"model_reasoning_effort={effort}" in args, args
+        calls.unlink()
+        spawns.unlink()
+
+    check_invalid_routes(invoke, model, other)
+    assert not spawns.exists() and not calls.exists()
+    assert not list(Path(env["TMPDIR"]).glob("gemini-advisor-diff-*.diff"))
+
+
+def check_invalid_routes(invoke, model, other):
+    for overrides, dial in (({"model": other}, f"{other}[medium]"), ({"effort": "low"}, f"{model}[low]"),
+                            ({"effort": "xhigh"}, f"{model}[xhigh]"), ({"effort": "ultra"}, f"{model}[ultra]")):
+        error = invoke(overrides)
+        assert error == (f"Non-default dial {dial} for scene review requires a non-empty escalate_reason. "
+                         f"Omit overrides to use {model}[medium]."), error
+    for key, message, values in (
+        ("model", "model must be a non-empty identifier.", ["", " ", "-bad", "x;y", None, 7]),
+        ("effort", "effort must be a non-empty identifier.", ["", " ", "x/y", "x&y", None, ["low"]]),
+        ("escalate_reason", "escalate_reason must be a non-empty string when supplied.", ["", " ", None, False]),
+    ):
+        for value in values:
+            error = invoke({key: value})
+            assert error == message, (key, value, error)
+    error = invoke({"effort": "low", "escalate_reason": "  "})
+    assert error == "escalate_reason must be a non-empty string when supplied.", error
+
+
+def case_runner_routing():
+    with tempfile.TemporaryDirectory() as tmp:
+        runner = copy_runner(tmp, "run-codex.mjs")
+        cwd, bin_dir, env = routing_fixture(tmp)
+
+        def invoke(overrides):
+            result, receipt = run_runner(runner, cwd, base_spec(scene="review", **overrides), bin_dir, env)
+            if result.returncode:
+                assert receipt["error_class"] == "spec_invalid", receipt
+                return receipt["reason"]
+            return receipt
+
+        check_routing(invoke, env)
 
 
 def case_route_validation():
@@ -308,11 +401,6 @@ def case_route_validation():
             ("unknown scene", dict(spec, scene="unknown"), "scene"),
             ("work with report mode", dict(spec, scene="work", mode="report"), "requires mode implement"),
             ("review with implement mode", dict(spec, scene="review", mode="implement", verification=["true"]), "requires mode report"),
-            ("low effort outside cell", dict(spec, effort="low"), "not allowed"),
-            ("ultra effort invalid", dict(spec, effort="ultra"), "effort must be one of"),
-            ("persistent effort invalid", dict(spec, effort="persistent"), "effort must be one of"),
-            ("escalation missing reason", dict(spec, effort="high"), "escalate_reason"),
-            ("escalation empty reason", dict(spec, effort="xhigh", escalate_reason="   "), "escalate_reason"),
         ]
         profile = runner.parent.parent / "skills" / "orchestration" / "routing-profile.md"
         for label, candidate, message in invalid:
@@ -384,7 +472,9 @@ def case_mode_validation():
             )
             assert result.returncode != 0 and receipt["error_class"] == "spec_invalid", receipt
             assert not call_log.exists(), "invalid mode/spec spawned CLI"
-            assert receipt["mode"] in ("implement", "report")
+            assert receipt["scene"] == spec["scene"]
+            assert receipt["mode"] == (spec["mode"] if isinstance(spec.get("mode"), str) else None), receipt
+            assert all(receipt[key] is None for key in ("model", "model_requested", "model_used", "effort")), receipt
     print("ASSERT mode validation: invalid=spawn-free implement verification=unchanged")
 
 
@@ -465,10 +555,10 @@ def case_report_and_implement_modes():
             assert "Files defines the read scope" not in prompt
             assert "WORKER REPORT" not in prompt
             if mode == "report":
-                assert prompt.startswith("[车道] job\n\nSTUB REPORT PREAMBLE\n\n")
+                assert prompt.startswith("[车道] exercise the runner contract\n\nSTUB REPORT PREAMBLE\n\n")
                 assert "STUB LANE PREAMBLE" not in prompt
             else:
-                assert prompt.startswith("[车道] job\n\nSTUB LANE PREAMBLE\n\n")
+                assert prompt.startswith("[车道] exercise the runner contract\n\nSTUB LANE PREAMBLE\n\n")
                 assert "STUB REPORT PREAMBLE" not in prompt
             for args in attempts:
                 if mode == "report":
@@ -635,7 +725,7 @@ def case_schema_defaults_and_validation():
             "gpt-6.3-astra", "gpt-6.3-astra", "medium",
         )
 
-        # Static whitelist compatibility for prior 6.2/6.1/6 models when explicitly permitted in a custom profile.
+        # Omitted effort follows the scene default even when another model marks high.
         legacy_cell = (
             "gpt-6.2-astra[medium*, high] › gpt-6.2-sol[medium, high*, xhigh] › "
             "gpt-6-astra[medium*, high] › gpt-6.1-sol[medium, high*, xhigh]"
@@ -649,22 +739,22 @@ def case_schema_defaults_and_validation():
         saved_profile = fixture_profile_path.read_text(encoding="utf-8")
         fixture_profile_path.write_text(legacy_profile, encoding="utf-8")
         try:
-            for model_name, expected_effort in (
-                ("gpt-6.2-astra", "medium"),
-                ("gpt-6.2-sol", "high"),
-                ("gpt-6-astra", "medium"),
-                ("gpt-6.1-sol", "high"),
-            ):
+            for model_name in ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol"):
                 cooldown_file.unlink(missing_ok=True)
                 _, legacy_rec = run_runner(codex, cwd, base_spec(model=model_name), bin_dir)
                 assert (legacy_rec["error_class"], legacy_rec["model_requested"], legacy_rec["model_used"], legacy_rec["effort"]) == (
-                    "codex_unavailable", model_name, model_name, expected_effort,
+                    "codex_unavailable", model_name, model_name, "medium",
                 ), legacy_rec
-                assert legacy_rec["fallback_reason"] is None
+                assert legacy_rec["fallback_reason"] is None and not legacy_rec["escalated"]
+            cooldown_file.unlink(missing_ok=True)
+            _, effort_only = run_runner(codex, cwd, base_spec(effort="xhigh", escalate_reason="requested"), bin_dir)
+            assert (effort_only["model_used"], effort_only["effort"], effort_only["escalated"]) == (
+                "gpt-6.2-astra", "xhigh", True,
+            ), effort_only
         finally:
             fixture_profile_path.write_text(saved_profile, encoding="utf-8")
 
-        # Against the shipped 6.3 routing profile, gpt-6.3-astra passes while legacy models and low effort fail as spec_invalid.
+        # The shipped profile requires a reason for other models and low effort.
         real_runner = PLUGIN_ROOT / "scripts" / "run-codex.mjs"
         cooldown_file.unlink(missing_ok=True)
         _, real_def = run_runner(real_runner, cwd, base_spec(), bin_dir)
@@ -704,6 +794,15 @@ def case_schema_defaults_and_validation():
         _, unknown = run_runner(codex, cwd, base_spec(surprise=True), bin_dir)
         assert unknown["error_class"] == "spec_invalid"
 
+        for spec, args, reason in (
+            (base_spec(), ["--main-session-id", "old"], "unknown argument: --main-session-id"),
+            (base_spec(main_session_id="old"), [], "unknown top-level key(s): main_session_id"),
+        ):
+            result, receipt = run_runner(codex, cwd, spec, bin_dir, cli_env, extra_args=args)
+            assert result.returncode == 1 and receipt["error_class"] == "spec_invalid", receipt
+            assert reason in receipt["reason"], receipt
+            assert not call_log.exists()
+
         for bad_resume in ("", 7, []):
             _, res = run_runner(codex, cwd, base_spec(resume_session_id=bad_resume), bin_dir)
             assert res["error_class"] == "spec_invalid"
@@ -715,7 +814,7 @@ def case_schema_defaults_and_validation():
         ):
             _, res = run_runner(codex, cwd, bad_spec, bin_dir)
             assert res["error_class"] == "spec_invalid"
-        print("ASSERT schema: gpt-6.3-astra defaults and legacy 6.2/6.1/6 whitelist accepted; low/ultra/persistent/invalid=spec_invalid spawn-free")
+        print("ASSERT schema: independent scene defaults; non-default overrides without a reason rejected before spawn")
 
 
 def case_preamble_missing_is_spawn_free():
@@ -765,7 +864,7 @@ def case_preamble_missing_is_spawn_free():
         assert result.returncode == 0, result.stderr
         assert receipt["error_class"] == "complete"
         assert (Path(tmp) / "prompt").read_text().startswith(
-            "[车道] job\n\nSTUB LANE PREAMBLE\n\n"
+            "[车道] exercise the runner contract\n\nSTUB LANE PREAMBLE\n\n"
         )
 
 
@@ -843,7 +942,7 @@ def case_resume_invocations_and_preamble():
         assert execution[:2] == ["exec", "resume"]
         assert "resume-123" in execution
         assert "--sandbox" not in execution and "--cd" not in execution
-        assert prompt_log.read_text().startswith("[车道] job\n\nSTUB LANE PREAMBLE\n\n")
+        assert prompt_log.read_text().startswith("[车道] exercise the runner contract\n\nSTUB LANE PREAMBLE\n\n")
         print("ASSERT resume: argv_id=resume-123 receipt_id=resume-123")
 
 
@@ -948,6 +1047,13 @@ def run_codex_mode(tmp, spec, mode):
 
 
 def case_codex_no_model_switch_boundaries():
+    with tempfile.TemporaryDirectory() as tmp:
+        receipt, attempts = run_codex_mode(
+            tmp, base_spec(model="future-model", effort="ultra", escalate_reason="requested"), "fail_before_session",
+        )
+        assert len(attempts) == 1 and "future-model" in attempts[0] and "model_reasoning_effort=ultra" in attempts[0]
+        assert receipt["error_class"] == "codex_failed" and receipt["fallback_reason"] is None, receipt
+
     with tempfile.TemporaryDirectory() as tmp:
         receipt, attempts = run_codex_mode(tmp, base_spec(model="gpt-6.3-astra"), "fail_before_session")
         assert len(attempts) == 1
@@ -1394,7 +1500,7 @@ def case_dirty_baseline():
 
 
 def case_title():
-    invalid_titles = ("", None, 7, True, [], {}, "# not a heading", "Release 2", "one two three four five six seven")
+    invalid_titles = ("", " \t", None, 7, True, [], {}, "a\rb", "a\nb", "a\u2028b", "a\u2029b", "😀" * 81)
     with tempfile.TemporaryDirectory() as tmp:
         bin_dir = Path(tmp) / "bin"
         bin_dir.mkdir()
@@ -1417,17 +1523,24 @@ def case_title():
         prompt_log.unlink()
         call_log.unlink()
 
-        result, receipt = run_runner(runner, cwd, base_spec(title="检查脏工作树"), bin_dir, env)
-        assert result.returncode == 0, result.stderr
-        prompt = prompt_log.read_text()
-        assert prompt.startswith("[车道] 检查脏工作树\n\nSTUB LANE PREAMBLE\n\n")
-        prompt_log.unlink()
-        call_log.unlink()
+        for title in ("检查 v1.2 — Review #3!", "😀" * 80):
+            result, receipt = run_runner(runner, cwd, base_spec(title=title), bin_dir, env)
+            assert result.returncode == 0, result.stderr
+            assert prompt_log.read_text().splitlines()[0] == "[车道] " + title
+
+        wrapped = "# Scene\r\n## Task Objective\r\n\r\n=== ROUND 2 ===\r\n> ### 1) [x] 修复\t  API #3\r\n## Diff"
+        for objective, expected in ((wrapped, "修复 API #3"), ("😀" * 41, "😀" * 39 + "…"),
+                                    ("😀" * 40, "😀" * 40),
+                                    ("## Task Objective\n\n## 修复登录 1.1", "修复登录 1.1"),
+                                    ("## Task Objective\n\n## Collected Git Diff\npatch", "job")):
+            result, receipt = run_runner(runner, cwd, base_spec(objective=objective), bin_dir, env)
+            assert result.returncode == 0, result.stderr
+            assert prompt_log.read_text().splitlines()[0] == "[车道] " + expected
 
         result, receipt = run_runner(runner, cwd, base_spec(), bin_dir, env)
         assert result.returncode == 0, result.stderr
         prompt = prompt_log.read_text()
-        assert prompt.startswith("[车道] job\n\nSTUB LANE PREAMBLE\n\n")
+        assert prompt.startswith("[车道] exercise the runner contract\n\nSTUB LANE PREAMBLE\n\n")
         assert "# Objective" in prompt
         assert prompt.index("STUB LANE PREAMBLE") < prompt.index("# Objective")
         prompt_log.unlink()
@@ -1439,7 +1552,7 @@ def case_title():
             assert result.returncode != 0, title
             assert receipt["error_class"] == "spec_invalid", (title, receipt)
             assert not call_log.exists(), "invalid title spawned CLI: %r" % (title,)
-    print("ASSERT title: first line \"[车道] \" + title verbatim; omitted=slug; empty/digits/punctuation/too-long=spec_invalid")
+    print("ASSERT title: explicit and derived Unicode titles, single-line and length limits")
 
 
 def case_real_preamble_files():
@@ -1691,15 +1804,34 @@ def case_images_and_zh_findings():
         )
         assert (rec["verdict"], rec["blocking_count"], rec["suggestion_count"]) == ("ACCEPT-WITH-REWORK", 1, 1), rec
 
-        # Non-exact, blank-prefixed, formatted, or trailing-punctuation line-1 verdicts must be rejected as empty_report.
+        for body, counts in (
+            ("Blocking\n- None\nSuggestion:\n- None", (0, 0)),
+            ("Blocking:\n- first\n- second\nSuggestion (optional)\n- one\n- two\nRare\n- edge", (2, 2)),
+            ("阻断（必修）：\n- 甲\n- 乙\n建议\n- 丙\n- 丁\n罕见（不阻断）：\n- 戊", (2, 2)),
+            ("Blocking: reason\n- details\nSuggestion: tweak\n- details", (1, 1)),
+        ):
+            result, rec = run_runner(runner, cwd, base_spec(scene="review"), bin_dir,
+                                     {**env, "REPORT_CHUNKS": json.dumps(["REJECT\n" + body])})
+            assert result.returncode == 0 and rec["verdict"] == "REJECT", rec
+            assert (rec["blocking_count"], rec["suggestion_count"]) == counts, rec
+
+        for opening in ("ACCEPT", "**ACCEPT**", "**REJECT**", "**ACCEPT-WITH-REWORK**"):
+            report = (f" \n\n{opening}\n## Blocking\n- defect\n- [Rare] edge\n"
+                      "## Rare (non-blocking)\n- edge\n## Suggestion\n- tweak\n- 罕见：边界\n"
+                      "**罕见（不阻断）**\n- 边界")
+            result, rec = run_runner(runner, cwd, base_spec(scene="review"), bin_dir,
+                                     {**env, "REPORT_CHUNKS": json.dumps([report])})
+            assert result.returncode == 0 and rec["verdict"] == opening.strip("*"), rec
+            assert (rec["blocking_count"], rec["suggestion_count"]) == (1, 1) and "rare_count" not in rec, rec
+
         for bad_opening in (
             "Unable to review. Do not ACCEPT.",
             "ACCEPT is not justified.\n\n**Blocking**\n- Missing check",
             "**ACCEPT** extra words",
-            "\nACCEPT",
+            "**ACCEPT",
             "## ACCEPT",
             "ACCEPT:",
-            "**ACCEPT**",
+            "REJECT**",
         ):
             neg_res, neg_rec = run_runner(
                 runner, cwd,
@@ -1707,7 +1839,8 @@ def case_images_and_zh_findings():
                 bin_dir, {**env, "REPORT_CHUNKS": json.dumps([bad_opening])},
             )
             assert neg_res.returncode != 0 and neg_rec["error_class"] == "empty_report" and neg_rec["verdict"] is None, (bad_opening, neg_rec)
-    print("ASSERT images & review findings: --image=<abs> passed; missing/dir=spec_invalid; EN+ZH counts accurate; strict line-1 verdict")
+            assert "first non-empty line" in neg_rec["reason"], neg_rec
+    print("ASSERT images & review findings: image validation, bilingual counts and first non-empty verdict")
 
 
 def case_session_reuse_window():
@@ -1747,7 +1880,7 @@ def case_session_reuse_window():
     print("ASSERT session reuse window: missing/stale blocked spawn-free; fresh and allow_stale_reuse_reason allowed")
 
 
-def case_cooldown_force_telemetry_and_diagnostics():
+def case_cooldown_force_and_diagnostics():
     with tempfile.TemporaryDirectory() as tmp:
         bin_dir = Path(tmp) / "bin"
         bin_dir.mkdir()
@@ -1760,7 +1893,6 @@ def case_cooldown_force_telemetry_and_diagnostics():
         env = {
             "CALL_LOG": str(call_log),
             "PROMPT_LOG": str(Path(tmp) / "prompt"),
-            "ANTIGRAVITY_CONVERSATION_ID": "conv-from-env",
         }
 
         res1, rec1 = run_runner(runner, cwd, base_spec(), bin_dir, env)
@@ -1778,24 +1910,12 @@ def case_cooldown_force_telemetry_and_diagnostics():
 
         res3, rec3 = run_runner(
             runner, cwd, base_spec(), bin_dir, env,
-            extra_args=["--force", "--main-session-id", "conv-from-cli"],
+            extra_args=["--force"],
         )
         assert res3.returncode == 0 and rec3["error_class"] == "complete", (res3.stderr, rec3)
         assert rec3["reason"] is None and rec3["next_action"] is None, rec3
 
-        telemetry_path = home_dir / ".gemini-advisor" / "telemetry.jsonl"
-        assert telemetry_path.is_file(), telemetry_path
-        lines = telemetry_path.read_text(encoding="utf-8").splitlines()
-        assert len(lines) >= 3, lines
-        for line in lines:
-            assert len(line.encode("utf-8")) <= 4096
-        records = [json.loads(line) for line in lines]
-        assert records[1]["main_session_id"] == "conv-from-env", records[1]
-        last = records[-1]
-        assert last["v"] == 1 and last["event"] == "runner_receipt", last
-        assert last["scene"] == "work" and last["escalated"] is False, last
-        assert last["error_class"] == "complete" and last["verification_passed"] is True, last
-        assert last["main_session_id"] == "conv-from-cli", last
+        assert not (home_dir / ".gemini-advisor" / "telemetry.jsonl").exists()
 
         # Verify idle_timeout records max_idle_ms inside reason and receipt.
         fake_deadline(bin_dir)
@@ -1808,11 +1928,11 @@ def case_cooldown_force_telemetry_and_diagnostics():
         assert type(idle_rec["max_idle_ms"]) is int and idle_rec["max_idle_ms"] >= 200, idle_rec
         assert ("max_idle_ms=%d" % idle_rec["max_idle_ms"]) in (idle_rec.get("reason") or ""), idle_rec
 
-        # Verify truncateMarkdown (fence closure + UTF-16 surrogate pair safety + tiny limits) and shouldUsePromptFile.
+        # Verify truncateMarkdown (fence closure + UTF-16 surrogate pair safety + tiny limits).
         common_mod = PLUGIN_ROOT / "scripts" / "runner-common.mjs"
         util_res = subprocess.run(
             [NODE, "--input-type=module", "-e",
-             "import { truncateMarkdown, shouldUsePromptFile } from %r;"
+             "import { truncateMarkdown } from %r;"
              "const fenced = 'intro\\n\\n```js\\n' + 'a'.repeat(80) + '\\n```';"
              "const out = truncateMarkdown(fenced, 45);"
              "const emoji = '😀'.repeat(30);"
@@ -1820,7 +1940,6 @@ def case_cooldown_force_telemetry_and_diagnostics():
              "const tiny8 = truncateMarkdown('0123456789abcdef', 8);"
              "const tiny0 = truncateMarkdown('hello', 0);"
              "const tiny18 = truncateMarkdown('0123456789abcdef0123456789', 18);"
-             "const big = 'x'.repeat(100001);"
              "console.log(JSON.stringify({"
              "  out,"
              "  surText: sur.text,"
@@ -1828,8 +1947,6 @@ def case_cooldown_force_telemetry_and_diagnostics():
              "  tiny8,"
              "  tiny0,"
              "  tiny18,"
-             "  big: shouldUsePromptFile(big, false),"
-             "  small: shouldUsePromptFile('hello', false)"
              "}));" % str(common_mod)],
             capture_output=True, text=True,
         )
@@ -1841,7 +1958,6 @@ def case_cooldown_force_telemetry_and_diagnostics():
         assert util["tiny8"]["truncated"] is True and len(util["tiny8"]["text"]) <= 8, util["tiny8"]
         assert util["tiny0"] == {"text": "", "truncated": True}, util["tiny0"]
         assert util["tiny18"]["truncated"] is True and len(util["tiny18"]["text"]) <= 18, util["tiny18"]
-        assert util["big"] is True and util["small"] is False, util
 
         # Verify run-codex --cleanup-file refuses arbitrary files when spec is missing or does not own them.
         victim = Path(tmp) / "unrelated-victim.txt"
@@ -1868,7 +1984,7 @@ def case_cooldown_force_telemetry_and_diagnostics():
             bad_title_spec_path = Path(tmp) / "bad-title-spec.json"
             bad_title_spec_path.write_text(json.dumps(base_spec(
                 scene="review",
-                title="Review 3",
+                title="Review\n3",
                 objective=f"Inspect diff at: {owned_diff}",
             )), encoding="utf-8")
             owned_res = subprocess.run(
@@ -1926,11 +2042,12 @@ def case_cooldown_force_telemetry_and_diagnostics():
                 assert err_diff.returncode != 0 and "cannot inspect untracked file locked/file.txt" in err_diff.stderr, (err_diff.returncode, err_diff.stderr)
             finally:
                 locked_dir.chmod(0o755)
-    print("ASSERT cooldown/force/telemetry/diagnostics: cooldown short-circuit + --force + JSONL + max_idle_ms + truncateMarkdown")
+    print("ASSERT cooldown/force/diagnostics: cooldown short-circuit + --force + max_idle_ms + truncateMarkdown")
 
 
 CASES = [
     ("routing profile parser", case_routing_profile_parser),
+    ("runner routing", case_runner_routing),
     ("route validation", case_route_validation),
     ("mode validation", case_mode_validation),
     ("report and implement modes", case_report_and_implement_modes),
@@ -1956,7 +2073,7 @@ CASES = [
     ("running marker session_id", case_running_marker_session_id),
     ("images and zh findings", case_images_and_zh_findings),
     ("session reuse window", case_session_reuse_window),
-    ("cooldown force telemetry and diagnostics", case_cooldown_force_telemetry_and_diagnostics),
+    ("cooldown force and diagnostics", case_cooldown_force_and_diagnostics),
 ]
 
 

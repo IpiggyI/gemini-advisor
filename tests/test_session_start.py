@@ -19,7 +19,7 @@ def setup_plugin(tmp, *, include_card=True):
     (plugin / "hooks").mkdir(parents=True)
     (plugin / "skills" / "orchestration").mkdir(parents=True)
     shutil.copy2(PLUGIN_ROOT / "plugin.json", plugin / "plugin.json")
-    for fname in ("session-start.py", "telemetry.py", "unit_rules.py"):
+    for fname in ("session-start.py", "unit_rules.py"):
         shutil.copy2(PLUGIN_ROOT / "hooks" / fname, plugin / "hooks" / fname)
     if include_card:
         (plugin / "skills" / "orchestration" / "delegation-card.md").write_text(
@@ -94,9 +94,7 @@ def case_injection_and_skip():
         )
         assert skip_out == {}, skip_out
 
-        lines = [json.loads(ln) for ln in (home / ".gemini-advisor" / "telemetry.jsonl").read_text().splitlines()]
-        cards = [(ln["card"], ln.get("skip_reason")) for ln in lines]
-        assert cards == [("injected", None), ("skipped", "subagent"), ("skipped", "env")], cards
+        assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
     print("PASS session-start injection, subagent skip, and env skip")
 
 

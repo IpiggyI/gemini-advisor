@@ -11,6 +11,8 @@ import threading
 import time
 from pathlib import Path
 
+from test_runner_contract import check_routing, routing_fixture
+
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = REPO_ROOT / "plugins" / "gemini-advisor"
@@ -40,7 +42,6 @@ def setup_plugin_fixture(tmp, *, include_scenes=True):
         "run-codex.mjs",
         "runner-common.mjs",
         "routing-profile.mjs",
-        "telemetry.mjs",
     ):
         shutil.copy2(PLUGIN_ROOT / "scripts" / name, scripts / name)
 
@@ -132,6 +133,13 @@ def case_validation_and_missing_scene():
         assert res.returncode == 1, res
         payload = json.loads(res.stdout)
         assert payload["ok"] is False and "plan.md" in payload["error"], payload
+        assert not call_log.exists()
+
+        res = subprocess.run(
+            [NODE, str(dispatch), "--scene", "check", "--cwd", str(cwd), "--objective", "Check", "--main-session-id", "old"],
+            capture_output=True, text=True, env=env,
+        )
+        assert res.returncode == 1 and "unknown argument: --main-session-id" in json.loads(res.stdout)["error"], res
         assert not call_log.exists()
 
         # Missing objective fails loud.
@@ -287,12 +295,12 @@ def case_sync_report_truncation_images_and_diff():
             assert broken_launch.returncode == 1, broken_launch
             assert list(isolated_tmpdir.glob("gemini-advisor-diff-*.diff")) == [], list(isolated_tmpdir.iterdir())
 
-            # Invalid title with digits fails pre-flight before creating >60KB temp diff file.
+            # Multiline titles fail before creating a >60KB temp diff file.
             bad_title_res = subprocess.run(
-                [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Invalid title diff leak check", "--title", "Review 3", "--diff", "--async"],
+                [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Invalid title diff leak check", "--title", "Review\n3", "--diff", "--async"],
                 capture_output=True, text=True, env=broken_env, timeout=6,
             )
-            assert bad_title_res.returncode == 1 and "decimal digits" in bad_title_res.stdout, bad_title_res
+            assert bad_title_res.returncode == 1 and "one line" in bad_title_res.stdout, bad_title_res
             assert list(isolated_tmpdir.glob("gemini-advisor-diff-*.diff")) == [], list(isolated_tmpdir.iterdir())
 
         # Verification failure prints [Next] hint to stderr and exits 1.
@@ -313,6 +321,43 @@ def case_sync_report_truncation_images_and_diff():
         assert fail_json["verification_summary"]["failed"] == 1
         assert "[Next] " in fail_res.stderr, fail_res.stderr
     print("ASSERT dispatch sync: review diff + >60KB cleanup + --images + 8000-char safe truncate + [Next] verified")
+
+
+def case_review_rounds():
+    with tempfile.TemporaryDirectory() as tmp:
+        plugin = setup_plugin_fixture(tmp)
+        bin_dir = Path(tmp) / "bin"
+        bin_dir.mkdir()
+        fake_codex(bin_dir)
+        cwd = Path(tmp) / "repo"
+        cwd.mkdir()
+        calls, prompt = Path(tmp) / "calls", Path(tmp) / "prompt"
+        env = make_env(tmp, bin_dir, {"CALL_LOG": str(calls), "PROMPT_LOG": str(prompt)})
+        cmd = [NODE, str(plugin / "scripts/dispatch.mjs"), "--scene", "review", "--cwd", str(cwd)]
+        first = subprocess.run(cmd + ["--objective", "Inspect", "--title", "Review 3", "--no-diff"],
+                               capture_output=True, text=True, env=env)
+        assert first.returncode == 0 and prompt.read_text().startswith("[车道] Review 3\n"), first
+        receipts = cwd / ".gemini-advisor/receipts"
+        (receipts / "corrupt.json").write_text("{")
+        for status in ("spec_invalid", "codex_failed"):
+            (receipts / f"{status}.json").write_text(json.dumps({
+                "scene": "review", "error_class": status, "codex_session_id": "dispatch-sess-1",
+            }))
+        resume = cmd + ["--resume", "dispatch-sess-1", "--objective", "- [x] 复查  API #3"]
+        second = subprocess.run(resume + ["--no-diff"], capture_output=True, text=True, env=env)
+        assert second.returncode == 0, second
+        assert prompt.read_text().startswith("[车道] 复查 API #3\n")
+        assert "## Task Objective\n=== Round 2 ===\n- [x] 复查" in prompt.read_text()
+        latest = receipts / (json.loads(second.stdout)["spec_hash"] + ".json")
+        latest.write_text(json.dumps({**json.loads(latest.read_text()), "codex_session_id": "new-session"}))
+        before = {p: p.read_bytes() for p in receipts.iterdir()}
+        log = calls.read_bytes()
+        for flags in (["--no-diff"], ["--diff", "invalid-ref"]):
+            third = subprocess.run(resume + flags, capture_output=True, text=True, env=env)
+            assert third.returncode == 1 and "2-round" in third.stdout and "user" in third.stdout, third
+            assert before == {p: p.read_bytes() for p in receipts.iterdir()}
+            assert not list((receipts.parent / "pending").glob("*.json")) and calls.read_bytes() == log
+    print("ASSERT review rounds: only completed reviews count, cap precedes diff and dispatch")
 
 
 def case_async_and_wait_receipt_lifecycle():
@@ -344,7 +389,6 @@ def case_async_and_wait_receipt_lifecycle():
                 "--cwd", str(cwd),
                 "--objective", "Run async inspection",
                 "--async",
-                "--main-session-id", "conv-async-9",
             ],
             capture_output=True, text=True, env=env, timeout=6,
         )
@@ -354,8 +398,6 @@ def case_async_and_wait_receipt_lifecycle():
         launched = json.loads(res.stdout)
         assert launched["ok"] is True and launched["mode"] == "async", launched
         spec_hash = launched["spec_hash"]
-        pending_data = json.loads(Path(launched["pending_path"]).read_text(encoding="utf-8"))
-        assert pending_data["main_session_id"] == "conv-async-9", pending_data
         assert str(wait_receipt) in launched["await_command"]
         assert spec_hash in launched["await_command"]
 
@@ -385,7 +427,6 @@ def case_async_and_wait_receipt_lifecycle():
                 "--cwd", str(cwd),
                 "--objective", "Run async inspection",
                 "--async",
-                "--main-session-id", "conv-async-9",
             ],
             capture_output=True, text=True, env={**env, "CODEX_REPORT": "ACCEPT\nFresh second report."}, timeout=6,
         )
@@ -411,7 +452,6 @@ def case_async_and_wait_receipt_lifecycle():
                         "--cwd", str(cwd),
                         "--objective", "Run async inspection",
                         "--async",
-                        "--main-session-id", "conv-async-9",
                     ],
                     capture_output=True, text=True, env=env, timeout=6,
                 )
@@ -428,7 +468,8 @@ def case_async_and_wait_receipt_lifecycle():
         )
         assert res2.returncode == 0
         assert not Path(launched["running_marker"]).exists()
-    print("ASSERT async + wait-receipt: detached start <2.5s; main_session_id propagated; compact summary + lock cleanup")
+        assert not (Path(env["HOME"]) / ".gemini-advisor" / "telemetry.jsonl").exists()
+    print("ASSERT async + wait-receipt: detached start <2.5s; compact summary + lock cleanup")
 
 
 def case_wait_receipt_error_exit_codes():
@@ -503,7 +544,36 @@ def case_wait_receipt_error_exit_codes():
     print("ASSERT wait-receipt exit codes: missing=1; stale=2; vanished=2; timeout=124")
 
 
+def case_routing():
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd, bin_dir, extra = routing_fixture(tmp)
+        dispatch = setup_plugin_fixture(tmp) / "scripts" / "dispatch.mjs"
+        env = make_env(tmp, bin_dir, extra)
+
+        def invoke(overrides):
+            if all(isinstance(value, str) for value in overrides.values()):
+                cmd = [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Review"]
+                for key, value in overrides.items():
+                    cmd.extend(["--" + key.replace("_", "-"), value])
+            else:
+                # argv carries strings only. Exercise typed inputs at the dispatch API.
+                cmd = [NODE, "--input-type=module", "-e",
+                       f"import {{prepareDispatch}} from {json.dumps(dispatch.as_uri())};"
+                       "try { await prepareDispatch(JSON.parse(process.argv[1])); }"
+                       "catch (e) { console.log(JSON.stringify({error:e.message})); process.exitCode=1; }",
+                       json.dumps(dict(scene="review", cwd=str(cwd), objective="Review", **overrides))]
+            result = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=8)
+            payload = json.loads(result.stdout)
+            if result.returncode:
+                return payload["error"]
+            return json.loads(Path(payload["receipt_path"]).read_text())
+
+        check_routing(invoke, env)
+
+
 CASES = [
+    ("review rounds", case_review_rounds),
+    ("routing contract", case_routing),
     ("dispatch validation and missing scene", case_validation_and_missing_scene),
     ("dispatch sync report truncation images and diff", case_sync_report_truncation_images_and_diff),
     ("dispatch async and wait-receipt lifecycle", case_async_and_wait_receipt_lifecycle),

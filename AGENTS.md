@@ -28,10 +28,14 @@ Edit that file (a deliverable under `plugins/gemini-advisor/**`), sync its Chine
 
 ### Delegation boundary by artifact class
 
-- **Deliverables**: `plugins/gemini-advisor/**`, `tests/**`, `scripts/audit-telemetry.py`, `README.md`, `docs/zh/**`, `docs/manuals/**`.
+- **Deliverables**: `plugins/gemini-advisor/**`, `tests/**`, `README.md`, `docs/zh/**`, `docs/manuals/**`.
 - **Coordination artifacts**: `.scratch/**`, `docs/adr/**`, `CONTEXT.md`, `AGENTS.md`, `docs/agents/**`, `.agent-discuss/**`, `.gemini-advisor/**`, and the `version` field in `plugins/gemini-advisor/plugin.json`.
 
 Per `SKILL.md`, bounded edits with a coding `Unit:` declaration (or approved `exit_plan_mode` plan) run inline when `who=self`, independent backend/multi-file work routes to `codex` (`scene=work`), parallel disjoint modules may invoke native `swarm` (`workspace: "share"`), and correctness-critical changes route to `advisor_review` (`scene=review`).
+
+Use `wt-1` and `wt-2` only for concurrent disjoint writes. Do not create worktrees or shared swarm workers for a single writer, post-write review, batch checks, serial wrap-up or quick fixes. In dirty trees require clean new targets except for rework and verify against the starting state of `Files`.
+
+Apply the [review rubric](plugins/gemini-advisor/skills/orchestration/scenes/review.md). The main agent reclassifies blocking, suggestion and rare findings. Only blockers trigger rework. Stop patching the same mechanism after two blocking rounds and take remaining blockers to the user. Follow [periodic review](docs/agents/periodic-review.md) every one to two weeks.
 
 ### Chinese mirror of runtime docs
 

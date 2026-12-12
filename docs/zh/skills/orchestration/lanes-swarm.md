@@ -1,36 +1,17 @@
-# 原生 `/swarm` 协同规范（`lanes-swarm`）
+# 并行工作区
 
-仅当任务可拆为两个及以上文件互不重叠、可并行写入的独立模块时，按条件授权启用原生 `/swarm`。
+以下情况禁止新建工作树或新开 `workspace: "share"` 的 `swarm` 工作者。
+- 单一写入，即使主工作区已脏也一样。开工前核对新契约 `Files` 无未提交改动。返工可保留原契约改动。
+- 写入者退出后的只读审查或宽范围探查。
+- 批次宽检查。覆盖单元全部合入后，在主工作区统一跑一次。
+- 并行结束后的串行收尾或几分钟的小修。
 
-## 与单流及只读子代理边界
+## 并发写入
 
-- 单流或强耦合顺序改动：保留主会话自改（`who=self`）或走 `Orchestrator` 单流，不拉起 `swarm`。
-- 纯只读多路搜证：使用 `invoke_subagent(TypeName="research")`，不用 `swarm` 做只读探查。
-- `2+` 独立可写模块并发：启用原生 `swarm`，并为每个写入成员隔离工作区。
+仅隔离至少两个文件互不重叠的并行模块。在各份任务说明中划定路径，用蜂群看板的 `plan.json` 跟踪。写入用 `share` 或 `branch`，仅只读可用 `inherit`。子代理无 MCP 和插件钩子，按 `runners.md` 用 `run_command` 调用 `scripts/dispatch.mjs`，命令行拨盘见 `routing-profile.md`。
 
-## 看板、工作区与选型
+固定使用 `wt-1`、`wt-2` 槽位。同任务复用前确认已合入并验收，槽位空闲且不含无关或未保存的工作。将回执和日志保存到槽位外，删除遗留待处理规格，再仅在该槽位内依次执行 `git reset --hard <baseline>` 和 `git clean -fd`。不加 `-x`，保留被忽略的构建缓存。任务结束再删除槽位。`kill` 会销毁工作区，须先合入并验收。
 
-1. 在 `/swarm` 下按需写入 `swarm{action: "title"}` 与 `plan.json` 点亮 Swarm Overview，并在每名成员的 `brief` 钉死互不交叉的目录/文件所有权。
-2. 所有写入型 worker 必须传 `workspace: "share"`（或 `"branch"`）；仅只读验收成员保持默认 `inherit`。
-3. 负责跑构建命令或经 CLI 桥接 `scripts/dispatch.mjs` 的轻量壳 worker，优先指定 `gemini-4-hydrogen[high]`（传 `model: "gemini-4-hydrogen-high"`）。
+## 第 3 层
 
-## 子 `swarm` worker 调用 Codex 方式
-
-`swarm` 子 worker 会被宿主屏蔽 MCP 工具且不触发工作区钩子，如需调用 GPT 须改走 `run_command` 调 `dispatch.mjs`：
-
-```bash
-node "<plugin-root>/scripts/dispatch.mjs" \
-  --scene work \
-  --cwd . \
-  --objective "按接口契约实现模块 B" \
-  --files "src/mod_b.py" \
-  --verification "python3 -m pytest tests/test_mod_b.py" \
-  --async
-```
-
-随后按返回的 `await_command`（`WaitMsBeforeAsync: 500`）运行 `wait-receipt.mjs` 并结束当前回合等待唤醒。
-
-## 合并收口与跨厂总审
-
-1. 必须在将各 worker 的 `share`/`branch` 改动合入主工作区并跑通局部校验后，才可执行 `swarm{action: "kill"}`（`kill` 会永久销毁隔离工作区）。
-2. 全部模块合入主工作区后，由 `@coordinator` 发起一次面向总 diff 的 `advisor_review`（`scene=review`），清零全部 `blocking` 项后再汇总交付。
+合入后统一派一次 `advisor_review`。脏工作区仅提供各契约 `Files` 范围的差异与新增文件，传 `no_diff: true`。按 `SKILL.md` 重判。

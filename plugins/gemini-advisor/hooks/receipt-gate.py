@@ -10,7 +10,6 @@ HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
 if HOOK_DIR not in sys.path:
     sys.path.insert(0, HOOK_DIR)
 
-from telemetry import append_event  # noqa: E402
 from unit_rules import resolve_cwd  # noqa: E402
 
 # Keep in step with MARKER_STALE_MS in scripts/runner-common.mjs.
@@ -83,19 +82,6 @@ def main():
         if not isinstance(receipt, dict) or receipt.get("error_class") != "complete":
             status = receipt.get("error_class") if isinstance(receipt, dict) else "invalid"
             unmatched.append("%s (receipt: %s)" % (name, status))
-
-    conv_id = data.get("conversationId")
-    conv_key = conv_id if isinstance(conv_id, str) and conv_id else None
-    append_event(
-        "receipt_gate",
-        {
-            "session_id": conv_key,
-            "main_session_id": data.get("rootConversationId") or conv_key,
-            "cwd": cwd,
-            "decision": "continue" if unmatched else "allow",
-            "blocked_specs": unmatched,
-        },
-    )
 
     if unmatched:
         plugin_root = os.environ.get("PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

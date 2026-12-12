@@ -1,26 +1,28 @@
-# Orchestration Delegation Card
+# Delegation card
 
-Judge every unit of work before editing deliverables. Declare assignments with:
+Before editing deliverables declare each assignment visibly:
 
 `Unit: <name> who=<self|research|swarm|codex> [scene=<plan|check|work|review>] basis=<reason>`
 
-(`scene=` is required iff `who=codex`; concrete examples: `Unit: bug-fix who=self basis=bounded single-file fix` and `Unit: backend-api who=codex scene=work basis=isolated backend module`). Read-only `basis` words (`readonly`, `investigate`, `diagnose`) do not authorize deliverable edits.
+Include `scene=` if and only if `who=codex`. Read-only reasons like `investigate` cannot authorize edits.
+- `Unit: typo who=self basis=fix label`
+- `Unit: api who=codex scene=work basis=isolated backend`
 
-## Delegation defaults
+## Routing
 
-1. **Isolated backend or fixed-contract multi-file work** -> dispatch `codex` (`scene=work` via `advisor_dispatch` or `node "{plugin_root}/scripts/dispatch.mjs" --scene work ...`). Default dial is `gpt-6.3-astra[medium]`; escalate to `gpt-6.3-astra[high]` or `gpt-6.3-astra[xhigh]` only with a concrete `escalate_reason`.
-2. **Wide or parallel read-only investigation** -> delegate to native `invoke_subagent` with `TypeName="research"`.
-3. **Two or more non-overlapping writable modules** -> you are explicitly authorized to invoke native `swarm` (`workspace: "share"`), or parallel worktrees. Prefer `gemini-4-hydrogen[high]` (`gemini-4-hydrogen-high`) for lightweight shell bridge workers calling `scripts/dispatch.mjs`.
+- Send isolated backend or fixed-contract multi-file work to `advisor_dispatch` (`scene=work`) or `node "{plugin_root}/scripts/dispatch.mjs" --scene work ...`. See `routing-profile.md`. Escalation and any non-default choice require a concrete `escalate_reason`.
+- For broad reads and checks use `invoke_subagent(TypeName="research")` with explicit `Model="flash"`. Reserve `pro` or `inherit` for deep cross-module analysis. Avoid `flash_lite`. Name the specific task in `Role`.
+- Allow worktrees or `swarm` (`workspace: "share"`) only for parallel disjoint writes. Check exclusions in `lanes-swarm.md`.
+- Use `advisor_review` for correctness-critical self-edits.
 
-## Approval & decision-type gate
+## Decision gate
 
-Present a plan with `Unit:` lines for user approval before coding when introducing a new feature, spanning two or more modules, or dispatching `codex` `scene=work`. Before proceeding, apply each checkpoint route explicitly:
-1. committing to an architecture, data migration, API shape, or refactor strategy -> consult `codex` (`scene=plan`) and get user approval
-2. overturning an established plan -> consult `codex` (`scene=plan`) and get user approval
-3. changing a public interface or cross-module dependency -> consult `codex` (`scene=plan`) and get user approval
-4. relaxing acceptance criteria -> ask the user directly
-5. continuing after the same problem failing twice -> dispatch `codex` (`scene=check`) before retrying
+Get user approval for a `Unit:` plan before new features, changes across 2+ modules or `scene=work`. Trivial constant tweaks, copy edits and single-line config values skip the decision gate.
 
-Trivial constant tweaks, copy edits, or single-line config values skip this gate. Route correctness-critical self-edits through `advisor_review` (`scene=review`) for receipt-backed Tier 3 acceptance.
+1. Committing to an architecture, data migration, API shape, or refactor strategy requires `codex` `scene=plan` and user approval.
+2. Overturning an established plan requires `codex` `scene=plan` and user approval.
+3. Changing a public interface or cross-module dependency requires `codex` `scene=plan` and user approval.
+4. Relaxing acceptance criteria requires direct user approval.
+5. The same problem failing twice in implementation or checks requires `codex` `scene=check` before retrying.
 
-**User override phrases:** `orchestrate throughout` (delegate all deliverable edits) and `do it yourself this time` (keep implementation inline, still consulting decision gates). Detailed workflow: `{plugin_root}/skills/orchestration/SKILL.md`.
+`orchestrate throughout` delegates all deliverable edits. `do it yourself this time` keeps edits inline. Both preserve gates. See `{plugin_root}/skills/orchestration/SKILL.md`.

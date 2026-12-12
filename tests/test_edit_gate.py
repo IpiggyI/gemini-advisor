@@ -91,6 +91,7 @@ def main():
         assert d1["decision"] == "deny" and "Unit:" in d1["reason"], d1
         d2 = run_hook(payload_for(app_py, repo, t_full, conv="conv-deny"), home)
         assert d2 == {"decision": "allow"}, d2
+        assert run_hook(payload_for(app_py, repo, t_full, conv="conv-other"), home)["decision"] == "deny"
 
         # New USER_INPUT resets deny-once.
         write_transcript(t_full, [
@@ -139,14 +140,7 @@ def main():
         d6 = run_hook(payload_for(repo_temp, repo, t_full, conv="conv-repotemp"), home)
         assert d6["decision"] == "deny", d6
 
-        events = [json.loads(ln) for ln in (home / ".gemini-advisor" / "telemetry.jsonl").read_text().splitlines()]
-        summary = [(e["decision"], e.get("reason_code")) for e in events]
-        assert ("allow", "unit_present") in summary
-        assert ("deny", "missing_unit") in summary
-        assert ("allow_after_deny", "missing_unit") in summary
-        assert ("deny", "readonly_unit") in summary
-        assert ("deny", "non_self_unit") in summary
-        assert ("allow", "approved_plan") in summary
+        assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
     print("PASS all edit-gate assertions (exemptions, same-msg Unit, thinking ignored, readonly/non_self, deny-once, plan approval, repo temp not skipped)")
 
 

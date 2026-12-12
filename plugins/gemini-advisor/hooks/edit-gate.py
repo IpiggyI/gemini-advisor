@@ -10,7 +10,6 @@ HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
 if HOOK_DIR not in sys.path:
     sys.path.insert(0, HOOK_DIR)
 
-from telemetry import append_event  # noqa: E402
 from unit_rules import (  # noqa: E402
     collect_workspace_roots,
     find_workspace_relpath,
@@ -155,7 +154,6 @@ def main():
         return
 
     tool_call = data.get("toolCall") if isinstance(data.get("toolCall"), dict) else {}
-    tool_name = tool_call.get("name") or ""
     args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
     target = args.get("Path") or args.get("path") or ""
     if not isinstance(target, str) or not target.strip():
@@ -200,33 +198,11 @@ def main():
     conv_key = conv_id if isinstance(conv_id, str) and conv_id else "unknown"
 
     if _has_approved_plan(tail):
-        append_event(
-            "edit_gate",
-            {
-                "session_id": conv_key,
-                "main_session_id": conv_key,
-                "cwd": matched_root,
-                "decision": "allow",
-                "reason_code": "approved_plan",
-                "tool_name": tool_name,
-            },
-        )
         _allow()
         return
 
     unit_status = _scan_visible_units(tail)
     if unit_status == "unit_present":
-        append_event(
-            "edit_gate",
-            {
-                "session_id": conv_key,
-                "main_session_id": conv_key,
-                "cwd": matched_root,
-                "decision": "allow",
-                "reason_code": "unit_present",
-                "tool_name": tool_name,
-            },
-        )
         _allow()
         return
 
@@ -250,30 +226,8 @@ def main():
         return
 
     if lock_outcome == "locked":
-        append_event(
-            "edit_gate",
-            {
-                "session_id": conv_key,
-                "main_session_id": conv_key,
-                "cwd": matched_root,
-                "decision": "deny",
-                "reason_code": unit_status,
-                "tool_name": tool_name,
-            },
-        )
         _deny(_deny_reason(unit_status))
     else:
-        append_event(
-            "edit_gate",
-            {
-                "session_id": conv_key,
-                "main_session_id": conv_key,
-                "cwd": matched_root,
-                "decision": "allow_after_deny",
-                "reason_code": unit_status,
-                "tool_name": tool_name,
-            },
-        )
         _allow()
 
 

@@ -159,9 +159,9 @@ export function parseRoutingProfile(markdown) {
 }
 
 export function validateSceneSpec({ scene, mode, model, effort, escalateReason }, profile) {
-  const fail = (message) => ({
+  const fail = (message, escalated = false) => ({
     valid: false,
-    escalated: false,
+    escalated,
     effectiveMode: null,
     effectiveModel: null,
     effectiveEffort: null,
@@ -179,80 +179,31 @@ export function validateSceneSpec({ scene, mode, model, effort, escalateReason }
     return fail(`scene ${scene} requires mode ${entry.mode} (got ${mode})`);
   }
 
-  let effectiveModel = model;
-  let effectiveEffort = effort;
-  if (effectiveModel === undefined && effectiveEffort === undefined) {
-    effectiveModel = entry.defaultPick.model;
-    effectiveEffort = entry.defaultPick.effort;
-  } else if (effectiveModel === undefined && effectiveEffort !== undefined) {
-    const matchInDefault = entry.defaultDials.find((d) => d.endsWith(`[${effectiveEffort}]`));
-    if (matchInDefault) {
-      effectiveModel = matchInDefault.slice(0, matchInDefault.indexOf("["));
-    } else {
-      const matchInEsc = entry.escalationDials.find((d) => d.endsWith(`[${effectiveEffort}]`));
-      effectiveModel = matchInEsc
-        ? matchInEsc.slice(0, matchInEsc.indexOf("["))
-        : entry.defaultPick.model;
-    }
-  } else if (effectiveModel !== undefined && effectiveEffort === undefined) {
-    if (entry.defaultModelEfforts && effectiveModel in entry.defaultModelEfforts) {
-      effectiveEffort = entry.defaultModelEfforts[effectiveModel];
-    } else if (entry.escalationModelEfforts && effectiveModel in entry.escalationModelEfforts) {
-      effectiveEffort = entry.escalationModelEfforts[effectiveModel];
-    } else {
-      const firstDef = entry.defaultDials.find((d) => d.startsWith(`${effectiveModel}[`));
-      if (firstDef) {
-        effectiveEffort = firstDef.slice(firstDef.indexOf("[") + 1, -1);
-      } else {
-        const firstEsc = entry.escalationDials.find((d) => d.startsWith(`${effectiveModel}[`));
-        if (firstEsc) {
-          effectiveEffort = firstEsc.slice(firstEsc.indexOf("[") + 1, -1);
-        }
-      }
-    }
+  if (model !== undefined && (typeof model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(model))) {
+    return fail("model must be a non-empty identifier.");
   }
-
+  if (effort !== undefined && (typeof effort !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(effort))) {
+    return fail("effort must be a non-empty identifier.");
+  }
+  const effectiveModel = model ?? entry.defaultPick.model;
+  const effectiveEffort = effort ?? entry.defaultPick.effort;
   const dial = effectiveEffort ? `${effectiveModel}[${effectiveEffort}]` : effectiveModel;
-  const legalList = `default: ${entry.defaultDials.join(", ")}${
-    entry.escalationDials.length ? `; escalation (with escalate_reason): ${entry.escalationDials.join(", ")}` : ""
-  }`;
-
-  if (entry.defaultDials.includes(dial)) {
-    return {
-      valid: true,
-      escalated: false,
-      effectiveMode: entry.mode,
-      effectiveModel,
-      effectiveEffort,
-      message: null,
-    };
+  const escalated = !entry.defaultDials.includes(dial);
+  if (escalateReason !== undefined && (typeof escalateReason !== "string" || !escalateReason.trim())) {
+    return fail("escalate_reason must be a non-empty string when supplied.", escalated);
   }
-  if (entry.escalationDials.includes(dial)) {
-    if (typeof escalateReason !== "string" || escalateReason.trim() === "") {
-      return {
-        valid: false,
-        escalated: true,
-        effectiveMode: entry.mode,
-        effectiveModel,
-        effectiveEffort,
-        message: `dial ${dial} on scene ${scene} is an escalation and requires a non-empty escalate_reason; use ${entry.defaultPick.dial} by default or provide escalate_reason`,
-      };
-    }
-    return {
-      valid: true,
-      escalated: true,
-      effectiveMode: entry.mode,
-      effectiveModel,
-      effectiveEffort,
-      message: null,
-    };
-  }
-
-  return fail(`dial ${dial} is not allowed on scene ${scene}; ${legalList}`);
+  const message = escalated && escalateReason === undefined
+    ? `Non-default dial ${dial} for scene ${scene} requires a non-empty escalate_reason. Omit overrides to use ${entry.defaultPick.dial}.`
+    : null;
+  return { valid: message === null, escalated, effectiveMode: entry.mode, effectiveModel, effectiveEffort, message };
 }
 
-export function resolveSceneDial(scene, model, effort, escalateReason, profile) {
-  return validateSceneSpec({ scene, model, effort, escalateReason }, profile);
+export async function loadRoutingProfile(profilePath) {
+  try {
+    return parseRoutingProfile(await readFile(profilePath, "utf8"));
+  } catch (error) {
+    throw new Error(`routing profile ${profilePath}: ${error.message}`, { cause: error });
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -32,9 +32,6 @@ python3 tests/test_plan_gate.py
 python3 tests/test_edit_gate.py
 python3 tests/test_command_gate.py
 python3 tests/test_receipt_gate.py
-python3 tests/test_telemetry.py
-python3 tests/test_flag.py
-python3 tests/test_audit_telemetry.py
 node tests/test_runner_lifecycle_windows.cjs
 node tests/test_hooks_windows.cjs
 ```

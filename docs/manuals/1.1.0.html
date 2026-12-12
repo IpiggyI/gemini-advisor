@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gemini-advisor 1.1.0 版本说明书</title>
+<style>
+:root {
+  --bg: #f4f6f8; --paper: #ffffff; --ink: #1c2430; --ink2: #475264; --muted: #6a7584;
+  --line: #dde2e8; --line2: #c6ced8; --code: #eef1f5; --stripe: #f8f9fb;
+  --accent: #1d6455; --accent-bg: #e4f2ee;
+  --agy: #2b67d1; --agy-bg: #e7effc; --gpt: #11705f; --gpt-bg: #e0f2ec;
+  --ex: #2b67d1; --ex-bg: #e7effc; --wk: #2a7a4b; --wk-bg: #e3f3e9; --ad: #7046b8; --ad-bg: #efe8fa;
+  --hook: #8a6510; --hook-bg: #fbf3df; --blk: #b83226; --blk-bg: #fbe8e5; --sug: #586a80; --sug-bg: #eaeff5;
+  --ok: #2a7a4b; --ok-bg: #e3f3e9; --wire: #8d99a8;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light dark;
+  scroll-behavior: smooth; scroll-padding-top: 20px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11151b; --paper: #191f27; --ink: #e3e7ed; --ink2: #b6bfcb; --muted: #8893a2;
+    --line: #2b3440; --line2: #3b4654; --code: #232b36; --stripe: #1c232c;
+    --accent: #5fcab0; --accent-bg: #15312a;
+    --agy: #7fa8f2; --agy-bg: #1d2a40; --gpt: #5fcab0; --gpt-bg: #15312a;
+    --ex: #7fa8f2; --ex-bg: #1d2a40; --wk: #6cc792; --wk-bg: #17301f; --ad: #b79af0; --ad-bg: #2a2240;
+    --hook: #e2bd62; --hook-bg: #322a14; --blk: #f08a7d; --blk-bg: #3a1f1c; --sug: #9fb0c4; --sug-bg: #232b36;
+    --ok: #6cc792; --ok-bg: #17301f; --wire: #66727f;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+a { color: var(--accent); text-underline-offset: 3px; }
+code, .mono { font-family: var(--mono); font-size: .86em; }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+pre.line { font-family: var(--mono); font-size: 12.5px; background: var(--code); border-radius: 6px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* 侧栏与主区 */
+.side { position: fixed; inset: 0 auto 0 0; width: 236px; padding: 22px 14px 18px 18px; border-right: 1px solid var(--line); background: var(--paper); overflow-y: auto; scrollbar-width: thin; z-index: 5; }
+.side .brand { font-weight: 700; font-size: 16px; color: var(--ink); text-decoration: none; display: block; }
+.side .ver { display: inline-block; margin: 6px 0 14px; font: 600 12px var(--mono); color: var(--accent); background: var(--accent-bg); padding: 1px 8px; border-radius: 999px; }
+.side nav a { display: flex; gap: 8px; padding: 3px 8px; border-radius: 6px; color: var(--ink2); text-decoration: none; font-size: 12.8px; line-height: 1.48; }
+.side nav a span { color: var(--muted); font: 11px/1.9 var(--mono); min-width: 18px; }
+.side nav a:hover { background: var(--stripe); color: var(--ink); }
+.side nav a[aria-current="location"] { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.side .grp { margin: 14px 0 4px 8px; font-size: 11px; letter-spacing: .12em; color: var(--muted); }
+main { margin-left: 236px; padding: 28px 36px 80px; max-width: 1320px; }
+@media (max-width: 1000px) {
+  .side { position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side nav { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); }
+  main { margin-left: 0; padding: 20px 16px 60px; }
+}
+
+/* 版头 */
+.hero { display: grid; grid-template-columns: 1.08fr 1fr; gap: 24px; align-items: start; padding: 8px 0; }
+.hero h1 { margin: 0; font-size: 30px; letter-spacing: -.5px; line-height: 1.25; }
+.hero h1 small { display: block; font-size: 17px; font-weight: 500; color: var(--ink2); letter-spacing: 0; margin-top: 6px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.tldr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tldr a { display: block; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--ink); text-decoration: none; }
+.tldr a:hover { border-color: var(--accent); }
+.tldr b { display: block; font-size: 13.5px; }
+.tldr small { color: var(--muted); font-size: 12px; line-height: 1.45; display: block; margin-top: 2px; }
+@media (max-width: 1000px) { .hero { grid-template-columns: 1fr; } }
+
+/* 分部与章节 */
+.part { display: flex; align-items: baseline; gap: 12px; margin: 46px 0 6px; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+.part b { font: 700 13px var(--mono); color: var(--paper); background: var(--ink); padding: 2px 8px; border-radius: 4px; }
+.part h2 { margin: 0; font-size: 22px; }
+.part p { margin: 0 0 0 auto; color: var(--muted); font-size: 13px; }
+.sec { margin: 38px 0 0; }
+.sec > h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 4px; font-size: 19px; }
+.sec > h2 .no { font: 600 12px var(--mono); color: var(--accent); border: 1px solid var(--line2); border-radius: 5px; padding: 0 6px; }
+.lede { margin: 0 0 12px; color: var(--ink2); }
+h3 { font-size: 14.5px; margin: 0 0 8px; }
+
+/* 通用组件 */
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.panel + .panel, .grid + .panel, .panel + .grid, .grid + .grid { margin-top: 12px; }
+.grid { display: grid; gap: 12px; }
+.grid > .panel, .lim > .panel, .files > .panel { margin-top: 0; }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.span2 { grid-column: span 2; }
+@media (max-width: 1100px) { .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .g2, .g3, .g4 { grid-template-columns: 1fr; } .span2 { grid-column: auto; } }
+.cap { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+.small { font-size: 12.5px; color: var(--ink2); }
+ul.tight { margin: 4px 0 0; padding-left: 18px; }
+ul.tight li { margin: 3px 0; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px; font-size: 12px; line-height: 20px; border: 1px solid var(--line2); background: var(--paper); color: var(--ink2); white-space: nowrap; }
+.chip.mono { font-family: var(--mono); font-size: 11.5px; }
+.c-agy { color: var(--agy); background: var(--agy-bg); border-color: transparent; }
+.c-gpt { color: var(--gpt); background: var(--gpt-bg); border-color: transparent; }
+.c-wk { color: var(--wk); background: var(--wk-bg); border-color: transparent; }
+.c-ad { color: var(--ad); background: var(--ad-bg); border-color: transparent; }
+.c-hook { color: var(--hook); background: var(--hook-bg); border-color: transparent; }
+.c-blk { color: var(--blk); background: var(--blk-bg); border-color: transparent; }
+.c-sug { color: var(--sug); background: var(--sug-bg); border-color: transparent; }
+.c-ok { color: var(--ok); background: var(--ok-bg); border-color: transparent; }
+.c-acc { color: var(--accent); background: var(--accent-bg); border-color: transparent; }
+.dial { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border-radius: 5px; white-space: nowrap; display: inline-block; line-height: 18px; }
+.dial.gpt { color: var(--gpt); background: var(--gpt-bg); }
+.dial.agy { color: var(--agy); background: var(--agy-bg); }
+.dial em { font-style: normal; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+
+table.mx { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.mx th, table.mx td { border: 1px solid var(--line); padding: 6px 8px; vertical-align: top; text-align: left; }
+table.mx thead th { background: var(--stripe); font-weight: 600; color: var(--ink2); font-size: 12.5px; }
+table.mx tbody th { background: var(--stripe); font-weight: 600; min-width: 72px; }
+table.mx td.c { text-align: center; }
+.tw { overflow-x: auto; }
+
+.rule { display: grid; grid-template-columns: 26px 1fr; gap: 2px 8px; padding: 7px 0; border-top: 1px dashed var(--line); }
+.rule:first-child { border-top: 0; }
+.rule > i { font: 600 11px/20px var(--mono); font-style: normal; color: var(--accent); background: var(--accent-bg); border-radius: 5px; text-align: center; height: 20px; }
+.rule b { font-size: 13px; }
+.rule p { margin: 0; grid-column: 2; font-size: 12.5px; color: var(--ink2); }
+
+.quote { border-left: 3px solid var(--accent); padding: 6px 12px; background: var(--accent-bg); border-radius: 0 6px 6px 0; font-size: 13px; }
+.anat { display: flex; flex-wrap: wrap; gap: 0; font-family: var(--mono); font-size: 13px; }
+.anat > span { display: inline-flex; flex-direction: column; padding: 6px 8px 4px; border-bottom: 3px solid var(--line2); }
+.anat > span small { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 11.5px; color: var(--muted); margin-top: 4px; white-space: normal; max-width: 220px; line-height: 1.4; }
+.anat .a1 { border-color: var(--ink2); } .anat .a2 { border-color: var(--ex); } .anat .a3 { border-color: var(--wk); } .anat .a4 { border-color: var(--gpt); } .anat .a5 { border-color: var(--ad); }
+
+.steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; }
+.steps > div { position: relative; padding: 9px 12px 9px 14px; background: var(--paper); border: 1px solid var(--line); margin-right: 14px; border-radius: 8px; font-size: 12.5px; color: var(--ink2); }
+.steps > div::after { content: "→"; position: absolute; right: -14px; top: 50%; transform: translateY(-50%); width: 14px; text-align: center; color: var(--muted); }
+.steps > div:last-child { margin-right: 0; }
+.steps > div:last-child::after { content: none; }
+.steps b { display: block; color: var(--ink); font-size: 13px; }
+@media (max-width: 900px) { .steps { grid-auto-flow: row; } .steps > div { margin: 0 0 10px; } .steps > div::after { content: "↓"; right: auto; left: 50%; top: auto; bottom: -15px; transform: none; } }
+
+.bar { display: grid; grid-template-columns: 205px 1fr 125px; align-items: center; gap: 10px; font-size: 12.5px; margin: 6px 0; }
+.bar .track { height: 14px; background: var(--stripe); border: 1px solid var(--line); border-radius: 4px; position: relative; overflow: hidden; }
+.bar .fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: .78; }
+@media (max-width: 700px) { .bar { grid-template-columns: 1fr; gap: 4px; } }
+
+.badge { font: 600 10.5px/16px var(--mono); padding: 0 5px; border-radius: 4px; display: inline-block; min-width: 16px; text-align: center; }
+.b-A { color: var(--ok); background: var(--ok-bg); } .b-M { color: var(--agy); background: var(--agy-bg); } .b-D { color: var(--blk); background: var(--blk-bg); }
+.files { display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 10px; }
+.files .panel { padding: 10px 12px; }
+.files ul { margin: 6px 0 0; padding: 0; }
+.files li { font: 12px/1.7 var(--mono); list-style: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ba { display: grid; grid-template-columns: 160px 1fr 24px 1fr; gap: 0; font-size: 13px; }
+.ba > div { padding: 7px 10px; border-top: 1px solid var(--line); }
+.ba .h { font-weight: 600; color: var(--ink2); background: var(--stripe); }
+.ba .k { font-weight: 600; }
+.ba .o { color: var(--muted); }
+.ba .x { color: var(--muted); text-align: center; padding-left: 0; padding-right: 0; }
+.ba .n { color: var(--ink); }
+@media (max-width: 760px) { .ba { grid-template-columns: 1fr; } .ba .x { display: none; } .ba .h:not(:first-child) { display: none; } }
+
+.lim { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.lim .panel { padding: 10px 12px; }
+.lim b { font-size: 13px; display: block; }
+.lim p { margin: 4px 0 0; font-size: 12.5px; color: var(--ink2); }
+.lim p.fix { color: var(--ok); }
+.lim p.fix::before { content: "处理："; font-weight: 600; }
+
+/* 交互式泳道流程图：节点网格摆放，连线由脚本计算 */
+.fw { overflow-x: auto; padding-bottom: 4px; }
+.flow { position: relative; display: grid; gap: 22px 28px; padding: 6px 2px 10px; min-width: var(--minw, 0); align-items: center; }
+.flow > svg.wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 1; }
+.flow .lane-h { align-self: end; font-size: 12px; font-weight: 700; color: var(--ink2); text-align: center; padding-bottom: 6px; border-bottom: 2px solid var(--line2); z-index: 2; }
+.flow .lane-bg { align-self: stretch; margin: -6px -14px; border-left: 1px dashed var(--line2); z-index: 0; }
+.flow .lane-bg.first { border-left: 0; }
+.node { position: relative; z-index: 2; background: var(--paper); border: 1px solid var(--line2); border-radius: 8px; padding: 7px 10px; text-align: center; font-size: 12.5px; line-height: 1.45; color: var(--ink2); }
+.node b { display: block; color: var(--ink); font-size: 13px; }
+.node .mono, .node code { font-size: 11px; }
+.node.user { background: var(--accent-bg); border: 2px solid var(--accent); }
+.node.hook { background: var(--hook-bg); border-color: var(--hook); }
+.node.agy { background: var(--agy-bg); border-color: var(--agy); }
+.node.gpt { background: var(--gpt-bg); border-color: var(--gpt); }
+.node.ad { background: var(--ad-bg); border-color: var(--ad); }
+.node.blk { background: var(--blk-bg); border-color: var(--blk); }
+.node.ok { background: var(--ok-bg); border-color: var(--ok); }
+.node.dash { border-style: dashed; }
+.node.left { text-align: left; }
+.wl { position: absolute; z-index: 3; font-size: 11.5px; line-height: 1.35; color: var(--ink2); background: var(--paper); padding: 0 4px; border-radius: 3px; white-space: nowrap; pointer-events: none; }
+.wl.warn { color: var(--blk); } .wl.ok { color: var(--ok); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--wire); vertical-align: middle; margin-right: 4px; }
+.legend i.d { border-top-style: dashed; }
+.legend i.w { border-top-color: var(--blk); border-top-style: dashed; }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid; vertical-align: -1px; margin-right: 4px; }
+
+footer { margin-top: 60px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+@media print { .side { display: none; } main { margin: 0; max-width: none; } .fw { overflow: visible; } }
+.mx { min-width: 540px; } .tw + .panel, .line + .panel, .panel + .tw, .tw + .line { margin-top: 12px; }
+.hero > div { min-width: 0; }
+</style>
+</head>
+<body>
+<aside class="side" aria-label="章节目录">
+  <a class="brand" href="#top">gemini-advisor</a>
+  <span class="ver">v1.1.0</span>
+  <nav>
+<div class="grp">第一部分 · 本版完整参考</div>
+<a href="#s-flow"><span>01</span>三种入口与四阶段协作</a>
+<a href="#s-who"><span>02</span>工作单元与决策门</a>
+<a href="#s-native"><span>03</span>调研、隔离与槽位复用</a>
+<a href="#s-scenes"><span>04</span>四场景与模型透传</a>
+<a href="#s-dual"><span>05</span>MCP 工具与命令行</a>
+<a href="#s-title"><span>06</span>标题、提示词与差异</a>
+<a href="#s-runner"><span>07</span>运行、等待与故障恢复</a>
+<a href="#s-contract"><span>08</span>三层验收与改动归属</a>
+<a href="#s-review"><span>09</span>三级定性与五条红线</a>
+<a href="#s-round"><span>10</span>续审上限与报告解析</a>
+<a href="#s-hooks"><span>11</span>五项生命周期钩子</a>
+<a href="#s-budget"><span>12</span>逐文件上下文预算</a>
+<a href="#s-period"><span>13</span>定期只读复盘</a>
+<div class="grp">第二部分 · 从 1.0.0 迁移</div>
+<a href="#c-map"><span>14</span>调用接口迁移表</a>
+<a href="#c-review"><span>15</span>审查与协作变化</a>
+<a href="#c-files"><span>16</span>台账退场与历史数据</a>
+<a href="#c-diet"><span>17</span>文档与测试变化</a>
+<a href="#c-upgrade"><span>18</span>升级与核验顺序</a>
+</nav></aside>
+<main id="top">
+<header class="hero">
+<div><h1>gemini-advisor 1.1.0<small>Antigravity 原生调度与 Codex 四场景协作手册</small></h1>
+<div class="meta"><span class="chip c-acc">版本 1.1.0</span><span class="chip">基线 1.0.0</span><span class="chip c-agy">2026-12-12</span></div>
+<p>本文按 <code>1.1.0</code> 正式随包源码编写，覆盖原生调度、四场景模型透传、三级审查收敛、五项无台账钩子与 13 份文档预算。</p>
+<p class="cap">第一部分可独立查阅。已有调用脚本的读者可从第二部分开始。页面随系统切换明暗配色，可离线阅读。</p></div>
+<div class="tldr">
+<a href="#s-who"><b>谁来处理任务？</b><small>按工作单元分工，区分规划、调研和写入。</small></a>
+<a href="#s-scenes"><b>怎样换模型？</b><small>分别补齐缺省值，偏离默认组合时说明依据。</small></a>
+<a href="#s-runner"><b>怎样判断是否完成？</b><small>核对运行状态、回执和验证日志。</small></a>
+<a href="#s-review"><b>什么问题必须修？</b><small>先查五条红线，再看真实后果和触发频率。</small></a>
+<a href="#s-budget"><b>上下文用了多少？</b><small>13 份随包文档共 15,665 字符。</small></a>
+<a href="#c-map"><b>升级前要改什么？</b><small>核对旧参数、报告解析器和台账依赖。</small></a>
+</div></header>
+<div class="part"><b>01</b><h2>本版完整参考</h2><p>插件内路径以 <code>plugins/gemini-advisor/</code> 为根。</p></div>
+<section class="sec" id="s-flow">
+<h2><span class="no">01</span>三种入口与四阶段协作</h2>
+<p class="lede">主代理负责需求、分工、审批和最终验收。直接会话处理范围明确的工作，<code>Orchestrator</code> 管理先规划后执行的任务，<code>/swarm</code> 只用于互不重叠的并发写入。</p>
+<p class="small">核对位置　<code>rules/AGENTS.md</code> · <code>skills/orchestration/SKILL.md</code> · <code>hooks.json</code> · <code>mcp_config.json</code></p>
+  <div class="panel">
+    <div class="steps">
+      <div><b>阶段 1 · 定框与判断</b>窄读直读；宽读交 <code>research</code>；高风险选择先过五项决策门。</div>
+      <div><b>阶段 2 · 规划与拍板</b>新功能、涉及至少两个模块或派 <code>codex work</code> 时列 <code>Unit:</code> 分工待拍板。</div>
+      <div><b>阶段 3 · 按单元执行</b>局部直改；并发写入独立模块时启 <code>swarm</code>；后端结构化开发派 <code>codex work</code>。</div>
+      <div><b>阶段 4 · 三层验收</b>第 1 层核验契约与自测；先合后 <code>kill</code>；关键代码走 <code>advisor_review</code>。</div>
+    </div>
+  </div>
+
+  <div class="panel fw">
+    <div class="flow" style="--minw:1120px; grid-template-columns: 92px 1.1fr 1fr 1.05fr 1fr 1.05fr; grid-template-rows: auto repeat(8, auto);"
+      data-edges="
+        u1>h1:h|开会话（非子代理）;
+        u1>m1:vh@.5,.3|>需求;
+        h1>m1:vh|判断卡;
+        m1>p1:h|exit_plan_mode|dash;
+        m1>m2:v;
+        m2>e1:hv|直接编辑|dash;
+        m2>n1:hv|宽读或并行写入|dash;
+        m2>d1:hv|MCP / CLI 派发|dash;
+        n1>m3:vh@.5,.3|>证据或分支合并;
+        d1>c1:h;
+        c1>m3:vh@.5,.9|回执与报告;
+        e1>m3:vh@.5,.7||dash;
+        m3>r1:hv|停止检查|dash;
+        m3>u2:hv|交付与缺口|ok">
+      <div class="lane-h" style="grid-area:1/1">用户</div>
+      <div class="lane-h" style="grid-area:1/2">主代理</div>
+      <div class="lane-h" style="grid-area:1/3">生命周期钩子</div>
+      <div class="lane-h" style="grid-area:1/4">原生调度</div>
+      <div class="lane-h" style="grid-area:1/5">薄 MCP / CLI</div>
+      <div class="lane-h" style="grid-area:1/6">Codex 四场景</div>
+      <div class="lane-bg first" style="grid-area:1/1/10/2"></div>
+      <div class="lane-bg" style="grid-area:1/2/10/3"></div>
+      <div class="lane-bg" style="grid-area:1/3/10/4"></div>
+      <div class="lane-bg" style="grid-area:1/4/10/5"></div>
+      <div class="lane-bg" style="grid-area:1/5/10/6"></div>
+      <div class="lane-bg" style="grid-area:1/6/10/7"></div>
+
+      <div class="node user" data-k="u1" style="grid-area:2/1"><b>开会话</b>直接 / Orchestrator / <code>/swarm</code></div>
+      <div class="node hook" data-k="h1" style="grid-area:2/3"><b>session-start.py</b>7 天清理；注入判断卡</div>
+      <div class="node" data-k="m1" style="grid-area:3/2"><b>写 <code>Unit:</code> 与规划</b>声明单元归属；过五项决策门</div>
+      <div class="node hook" data-k="p1" style="grid-area:3/3"><b>plan-gate.py</b>校验 <code>Unit:</code> 与复杂合并回执</div>
+      <div class="node" data-k="m2" style="grid-area:4/2"><b>按单元分流执行</b>依据 <code>who=</code> 进入对应泳道</div>
+      <div class="node hook" data-k="e1" style="grid-area:5/3"><b>edit-gate.py</b>查编码 <code>Unit:</code> 或已批计划</div>
+      <div class="node agy" data-k="n1" style="grid-area:5/4"><b>research / swarm</b>原生只读调查；<code>workspace: "share"</code></div>
+      <div class="node ad" data-k="d1" style="grid-area:5/5"><b>dispatch.mjs</b>路由校验与规格生成</div>
+      <div class="node gpt" data-k="c1" style="grid-area:5/6"><b>run-codex.mjs</b><code>plan</code> · <code>check</code> · <code>work</code> · <code>review</code></div>
+      <div class="node hook" data-k="r1" style="grid-area:8/3"><b>receipt-gate.py</b>停止时检查未完成规格</div>
+      <div class="node" data-k="m3" style="grid-area:7/2"><b>验收与合并</b>跑收尾验证；关键改动送 <code>advisor_review</code></div>
+      <div class="node ok" data-k="u2" style="grid-area:8/1"><b>交付用户</b>附已实跑范围与残余风险</div>
+    </div>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--accent-bg);border-color:var(--accent)"></i>用户边界</span>
+      <span><i class="sw" style="background:var(--hook-bg);border-color:var(--hook)"></i>五项生命周期钩子</span>
+      <span><i class="sw" style="background:var(--agy-bg);border-color:var(--agy)"></i>Antigravity 原生调度</span>
+      <span><i class="sw" style="background:var(--ad-bg);border-color:var(--ad)"></i>薄 MCP / <code>dispatch.mjs</code></span>
+      <span><i class="sw" style="background:var(--gpt-bg);border-color:var(--gpt)"></i>Codex 四场景</span>
+      <span><i></i>主要路径</span>
+      <span><i class="d"></i>按单元或按需分支</span>
+    </div>
+  </div>
+
+
+<div class="panel"><h3>如何读图</h3><div>图中按职责分列。命令门只检查 <code>run_command</code>，回执门在宿主停止时检查待处理规格。主代理读取回执后自行判定交付质量。下文的技能文件名均相对 <code>skills/orchestration/</code>。</div></div>
+</section>
+<section class="sec" id="s-who">
+<h2><span class="no">02</span>工作单元与决策门</h2>
+<p class="lede">直接修改交付物前，在可见回复中独占一行声明编码单元，或使用已获批准的计划。解析器跳过三反引号围栏内的示例。</p>
+<p class="small">核对位置　<code>delegation-card.md</code> · <code>plan-gate.md</code> · <code>hooks/unit_rules.py</code> · <code>hooks/plan-gate.py</code></p>
+<pre class="line">Unit: label who=self basis=修正按钮文字
+Unit: parser who=codex scene=work basis=独立解析模块</pre>
+<div class="panel"><h3>分工写法</h3><div><code>who</code> 可取 <code>self</code>、<code>research</code>、<code>swarm</code> 或 <code>codex</code>。只有 <code>codex</code> 必须且可以写 <code>scene</code>。<code>basis</code> 填具体原因，排查、诊断等只读理由不能授权编辑。<code>orchestrate throughout</code> 将交付物编辑全部委派，<code>do it yourself this time</code> 由主代理直接编辑，两者均保留决策门。</div></div>
+<div class="tw"><table class="mx">
+<thead>
+<tr><th>决策门</th><th>触发条件</th><th>下一步</th></tr>
+</thead><tbody>
+<tr><th>1</th><td>确定架构、数据迁移、API 形态或重构策略。</td><td>独立派 <code>plan</code>，请用户批准。</td></tr>
+<tr><th>2</th><td>推翻既定计划。</td><td>独立派 <code>plan</code>，请用户批准。</td></tr>
+<tr><th>3</th><td>变更公开接口或跨模块依赖。</td><td>独立派 <code>plan</code>，请用户批准。</td></tr>
+<tr><th>4</th><td>降低验收标准。</td><td>直接请用户批准。</td></tr>
+<tr><th>5</th><td>同一问题在实现或检查中失败两次。</td><td>第三次尝试前派 <code>check</code>，核实根因。同处两轮审查阻断另按第 10 节处理。</td></tr>
+</tbody></table></div>
+<div class="panel"><h3>提交计划</h3><div>简单常量调整、文案修改和单行配置值变动免决策门。新功能、涉及至少两个模块或派 <code>work</code> 前，先取得含分工的计划批准。规划期间只做原生调研或只读 <code>plan</code>、<code>check</code>。用 <code>exit_plan_mode</code> 提交文件、验证命令和至少一条有效分工，等待批准。</div></div>
+<div class="panel"><h3>复杂方案</h3><div>主代理先独立拟案，向 Codex 提供目标、文件和约束，保留自己的结论。按 <code>file:line</code> 核实分歧。在计划中写 <code>Plan: complex</code>，列出“一致结论”“采纳增量”“代码核验排除项”“待拍板分歧”。用 <code>Codex: &lt;hash&gt;</code> 引用当前工作区已完成的 <code>plan</code> 回执，替换为 64 位十六进制 <code>spec_hash</code>。</div></div>
+</section>
+<section class="sec" id="s-native">
+<h2><span class="no">03</span>调研、隔离与槽位复用</h2>
+<p class="lede">先判断是否真的有多个写入者同时工作。只有至少两个模块并发写入且文件集合互不重叠，才使用隔离工作区。</p>
+<p class="small">核对位置　<code>delegation-card.md</code> · <code>lanes-swarm.md</code> · <code>routing-profile.md</code> · <code>SKILL.md</code></p>
+<div class="panel"><h3>读取范围</h3><div>窄范围直接读。常规宽读和核对显式调用 <code>invoke_subagent(TypeName="research", Model="flash", Role="核对解析器的全部调用方")</code>。<code>Role</code> 应写明具体任务。只有深度跨模块分析才选 <code>pro</code> 或 <code>inherit</code>，避免 <code>flash_lite</code>。</div></div>
+<div class="panel"><h3>何时不隔离</h3><div>单流写入，即使主工作区已有改动，也不新建工作树或 <code>workspace: "share"</code> 工作者。写入者退出后的只读评审、宽读、全量批次检查、并行结束后的串行收尾和几分钟的小修同样适用。新契约的 <code>Files</code> 开工前须无未提交改动，返工可保留原契约改动。</div></div>
+<div class="panel"><h3>并行写入</h3><div>在任务说明中分配路径，在蜂群看板跟踪 <code>plan.json</code>。写入者可选 <code>share</code> 或 <code>branch</code>，<code>inherit</code> 仅供读取。子工作者没有 MCP 与插件钩子，通过 <code>run_command</code> 调用 <code>scripts/dispatch.mjs</code>。轻量调度优先用 <code>gemini-4-hydrogen[high]</code>。先合入并验证，再执行会销毁工作区的 <code>kill</code>。</div></div>
+<div class="panel"><h3>同一任务内复用 wt-1 和 wt-2</h3><div>先确认已合入、槽位空闲且没有无关或未保存工作。将回执和日志保存到槽位外，清除遗留待处理规格。确认可以丢弃槽位内剩余改动后，仅在该槽位依次执行 <code>git reset --hard &lt;baseline&gt;</code> 和 <code>git clean -fd</code>。不要加 <code>-x</code>，以保留被忽略的构建缓存。任务结束时移除槽位。</div></div>
+</section>
+<section class="sec" id="s-scenes">
+<h2><span class="no">04</span>四场景与模型透传</h2>
+<p class="lede">拨盘表示模型与推理强度的组合。四个场景默认均为 <code>gpt-6.3-astra[medium]</code>，建议升级组合均为 <code>gpt-6.3-astra[high*, xhigh]</code>。星号表示多档中的首选。</p>
+<p class="small">核对位置　<code>routing-profile.md</code> · <code>scripts/routing-profile.mjs#validateSceneSpec</code> · <code>scenes/{plan,check,work,review}.md</code></p>
+<div class="tw"><table class="mx">
+<thead>
+<tr><th>场景</th><th>模式</th><th>交付内容</th></tr>
+</thead><tbody>
+<tr><th><code>plan</code></th><td><code>report</code></td><td>独立设计，列出已核实的文件与符号、方案与分工、待决问题和缺口。</td></tr>
+<tr><th><code>check</code></th><td><code>report</code></td><td>逐项核实主张，沿调用方追到共同根因，给出最小修正。续查聚焦变化和未决事项。</td></tr>
+<tr><th><code>work</code></th><td><code>implement</code></td><td>按契约实现独立后端或固定接口的多文件任务，验证并报告结果。</td></tr>
+<tr><th><code>review</code></th><td><code>report</code></td><td>独立核查差异、调用方、契约与检查证据，给出裁决和三级发现。</td></tr>
+</tbody></table></div>
+<div class="panel"><h3>路由顺序</h3><div>MCP 和派发命令共用派发器，直接运行器也调用 <code>validateSceneSpec</code>。先核对场景和模式。显式标识符必须是匹配下列格式的字符串。分别用场景默认值补齐省略的 <code>model</code> 和 <code>effort</code>，再比较最终组合。</div></div>
+<pre class="line">model   ^[A-Za-z0-9][A-Za-z0-9._:/-]*$
+effort  ^[A-Za-z0-9][A-Za-z0-9_-]*$</pre>
+<div class="panel"><h3>偏离默认值</h3><div>只指定 <code>effort=low</code> 仍使用默认模型。只指定表外模型则沿用 <code>medium</code>。这些组合以及 <code>high</code>、<code>xhigh</code> 和表外强度均标记 <code>escalated: true</code>，须提供具体的 <code>escalate_reason</code>。即使使用默认值，已传的理由也必须是非空白字符串。运行器原样传给 Codex CLI，由它判定可用性，不自动换档。</div></div>
+</section>
+<section class="sec" id="s-dual">
+<h2><span class="no">05</span>MCP 工具与命令行</h2>
+<p class="lede"><code>mcp_config.json</code> 用 Node.js 启动本地标准输入输出服务 <code>codex</code>。两种派发工具共用 <code>dispatch.mjs</code>，没有 MCP 时直接用命令行。</p>
+<p class="small">核对位置　<code>mcp_config.json</code> · <code>scripts/mcp-server.mjs</code> · <code>scripts/dispatch.mjs</code> · <code>runners.md</code></p>
+<div class="tw"><table class="mx">
+<thead>
+<tr><th>工具</th><th>输入与用途</th></tr>
+</thead><tbody>
+<tr><th><code>advisor_dispatch</code></th><td>必填 <code>scene</code> 和 <code>objective</code>。<code>work</code> 另需至少一条非空验证命令。审查基准字段为 <code>diff_ref</code>。支持 <code>profile</code>，显式 <code>service_tier</code> 只接受 <code>fast</code>。</td></tr>
+<tr><th><code>advisor_review</code></th><td>必填 <code>objective</code>，固定为只读审查。用 <code>base_ref</code> 指定基准，拒绝 <code>verification</code>。</td></tr>
+<tr><th><code>advisor_status</code></th><td>查看运行标记、冷却与回执，可传 <code>spec_hash</code> 定位任务。</td></tr>
+<tr><th><code>advisor_doctor</code></th><td>检查本机命令、插件版本、路由档案、场景模板、认证文件存在性和冷却状态。不会发起推理。</td></tr>
+</tbody></table></div>
+<div class="panel"><h3>同一项只读核对的两种写法</h3><div>以下任选一种。命令行示例从本仓库根目录执行。使用安装副本时，将脚本路径换成实际插件路径。</div></div>
+<pre class="line">advisor_dispatch
+{"scene":"check","cwd":".","objective":"核对标题提取规则","files":["plugins/gemini-advisor/scripts/runner-common.mjs"]}
+
+node plugins/gemini-advisor/scripts/dispatch.mjs --scene check --cwd . --objective "核对标题提取规则" --files plugins/gemini-advisor/scripts/runner-common.mjs --async</pre>
+<div class="panel"><h3>参数对照</h3><div>命令行默认同步。<code>--objective</code> 与 <code>--objective-file</code> 二选一。可重复传 <code>--files</code>、<code>--images</code>、<code>--verification</code>，图片须为已有文件。用 <code>--model</code>、<code>--effort</code> 和 <code>--escalate-reason</code> 指定非默认组合。MCP 使用 <code>files</code>、<code>images</code>、<code>verification</code> 数组。</div></div>
+<div class="panel"><h3>等待方式</h3><div>两个 MCP 派发工具默认 <code>async: true</code>。设为 <code>false</code> 时默认等待 50 秒，环境变量 <code>GEMINI_ADVISOR_MCP_SYNC_WAIT_MS</code> 可调至最多 55 秒。超出等待期仍在运行时返回 <code>running_in_background</code> 和 <code>await_command</code>。用 <code>run_command</code> 执行返回的等待命令，设 <code>WaitMsBeforeAsync: 500</code>，结束本轮等待唤醒。不要自行循环轮询。</div></div>
+</section>
+<section class="sec" id="s-title">
+<h2><span class="no">06</span>标题、提示词与差异</h2>
+<p class="lede">派发器先确定显示标题，再组合场景模板、目标和自动差异。待处理文件名独立生成。</p>
+<p class="small">核对位置　<code>scripts/runner-common.mjs#deriveTitle</code> · <code>scripts/dispatch.mjs#prepareDispatch</code> · <code>scripts/run-codex.mjs#executeCodex</code> · <code>lane-preamble.md</code> · <code>lane-preamble-report.md</code></p>
+<div class="panel"><h3>会话列表</h3><div><code>validateTitle</code> 接受非空白单行 <code>title</code>，最多 80 个 Unicode 码点，允许数字、标点和符号。禁止 <code>\r</code>、<code>\n</code>、<code>\u2028</code>、<code>\u2029</code>。例如 <code>--title "核对 1.1.0 工单 #05"</code> 会生成首行 <code>[车道] 核对 1.1.0 工单 #05</code>。</div></div>
+<div class="panel"><h3>省略标题</h3><div><code>deriveTitle</code> 从独立的 <code>## Task Objective</code> 之后取首条有效行，遇到 <code>## Collected Git Diff</code> 停止。未包装时从正文开头取。跳过空行和轮次标记，去除标题、引用、列表及任务框前缀，合并空白，保留原文。超过 40 个码点时取前 39 个再加 <code>…</code>。直接运行器也会尝试提取，仍无结果才使用去掉 <code>.json</code> 后缀的规格文件名。</div></div>
+<div class="panel"><h3>文件与输入</h3><div><code>makeSlug</code> 用毫秒时间戳、场景、最多 32 个字符的安全短名和 8 位随机十六进制后缀命名规格。运行器将首行、对应模式的前言与五段契约组成 UTF-8 数据，直接写入 Codex 标准输入。待处理规格仍会落盘。</div></div>
+<div class="panel"><h3>审查材料</h3><div>默认收集 <code>git diff HEAD</code> 和未被忽略的未跟踪普通文件，跳过未跟踪的 <code>.gemini-advisor/</code> 状态和符号链接。目标含 <code>diff --git</code> 时跳过自动收集，显式指定基准时仍收集。<code>no_diff: true</code> 或 <code>--no-diff</code> 优先禁用收集，命令行用 <code>--diff [基准]</code> 指定基准。最多 60 KiB 的差异直接附入，超过时写临时 <code>.diff</code> 文件并附路径，运行器在结束时核验并清理该临时文件。</div></div>
+</section>
+<section class="sec" id="s-runner">
+<h2><span class="no">07</span>运行、等待与故障恢复</h2>
+<p class="lede">先看 <code>error_class</code>，再读 <code>reason</code>、<code>next_action</code> 与日志。等待程序退出码为 0 只说明读到了回执，<code>complete</code> 也可能对应审查裁决 <code>REJECT</code>。</p>
+<p class="small">核对位置　<code>scripts/run-codex.mjs</code> · <code>scripts/runner-common.mjs</code> · <code>scripts/wait-receipt.mjs</code> · <code>scripts/dispatch.mjs</code></p>
+<div class="panel"><h3>规格和权限</h3><div>直接运行 <code>node &lt;插件目录&gt;/scripts/run-codex.mjs --spec &lt;规格路径&gt; --cwd .</code> 时须提供 <code>scene</code> 和完整五段契约。未知顶层键会被拒绝。<code>mode</code> 可省略，给出时必须匹配场景。报告模式显式使用 <code>read-only</code>。新实现会话在 Windows 使用 <code>danger-full-access</code>，其他平台使用 <code>workspace-write</code>。续用实现会话时未显式传沙箱参数。<code>Files</code> 是契约范围，不能替代系统权限控制。</div></div>
+<div class="tw"><table class="mx">
+<thead>
+<tr><th>阶段</th><th>判定与恢复</th></tr>
+</thead><tbody>
+<tr><th>启动</th><td>新会话 30 秒内未收到可解析的 JSON 事件会报 <code>preparation_stalled</code>。启动停滞或 Codex 不可用会触发 300 秒冷却，记录在 <code>~/.gemini-advisor/cooldown.json</code>。先处理原因，必要时用 <code>force: true</code> 或 <code>--force</code> 跳过冷却检查。</td></tr>
+<tr><th>执行</th><td><code>idle_timeout_sec</code> 默认 600 秒，每个有效事件重置空闲计时。续用从启动即计时。<code>timeout_sec</code> 单独限制 Codex 执行总时长，默认不设。两者显式传入时须为正数。</td></tr>
+<tr><th>等待</th><td><code>scripts/wait-receipt.mjs</code> 默认每秒检查，启动宽限 2 秒。运行标记达到 180 秒未刷新且复查无回执时返回 <code>stale</code>。等待结束不代表验证成功。</td></tr>
+<tr><th>续用</th><td>将 <code>codex_session_id</code> 传作 <code>resume_session_id</code> 或 <code>--resume</code>。按当前工作区同一会话最近可追溯的 <code>lane_finished_at</code> 计算 1 小时窗口。超窗或无时间记录时新开会话，或给出非空 <code>allow_stale_reuse_reason</code>。</td></tr>
+</tbody></table></div>
+<div class="panel"><h3>本地证据</h3><div>工作区 <code>.gemini-advisor/</code> 下，<code>pending/</code> 保存规格。对规格原始字节做 SHA-256 得到 <code>spec_hash</code>，关联 <code>running/&lt;spec_hash&gt;.json</code>、<code>receipts/&lt;spec_hash&gt;.json</code> 和从 1 起编号的 <code>receipts/&lt;spec_hash&gt;.verification-&lt;序号&gt;.log</code>。完成后运行器尝试移除对应的待处理规格。失败时先查回执，再决定修正、重跑或改派。</div></div>
+<div class="panel"><h3>无效规格</h3><div><code>spec_invalid</code> 可能发生在不同阶段。JSON 解析成功后，<code>loadSpec</code> 先保存原始字符串 <code>scene</code> 和 <code>mode</code>，缺失或类型不对时为 <code>null</code>。严格结构校验失败时，<code>model</code>、<code>model_requested</code>、<code>model_used</code>、<code>effort</code> 仍为 <code>null</code>。模式规范化和路由成功后，图片或续用检查失败则可保留已解析值。派发准备阶段拒绝的请求可能没有运行器回执。</div></div>
+</section>
+<section class="sec" id="s-contract">
+<h2><span class="no">08</span>三层验收与改动归属</h2>
+<p class="lede">每份契约明确目标、写入边界、保留接口、限制和验证命令。验收者按层复用仍然有效的证据。</p>
+<p class="small">核对位置　<code>SKILL.md</code> · <code>runners.md</code> · <code>scenes/work.md</code> · <code>scripts/run-codex.mjs#runMainWithArgs</code> · <code>scripts/runner-common.mjs#runVerification</code></p>
+<pre class="line">Objective     objective      目标或待决问题
+Files         files          路径数组，报告模式用来指引检查
+Interfaces    interfaces     要保留的接口字符串
+Constraints   constraints    不变量和环境限制字符串
+Verification  verification   命令数组，报告模式可为空</pre>
+<div class="panel"><h3>第 1 层 · 核对执行证据</h3><div>工作者最后一次相关编辑后逐条自测，交付 <code>WORKER REPORT</code>，分列 <code>OBJECTIVE</code>、<code>CHANGES</code>、<code>VERIFIED</code>、<code>GAPS</code>。运行器进入验证阶段后在宿主工作目录依次执行命令，记录退出码、输出尾部与日志路径。报告任务只传只读命令。启动停滞、超时或中断时跳过验证。检查 <code>verification_failed</code> 等状态，并注明未跑项。</div></div>
+<div class="panel"><h3>第 2 层 · 确认改动归属</h3><div>主代理检查差异、接口兼容性和测试意图。工作区已有改动时，开工前后均执行下列命令，将占位符换成契约路径，并单独读取新增文件。<code>changed_files</code> 覆盖工作区。实现模式指定了文件但未发现任何变更时可报 <code>no_diff</code>，其他改动会掩盖空跑。报告模式在 <code>dirty_baseline: true</code> 时跳过 <code>unexpected_diff</code>，也不以 <code>git_status_failed</code> 报告状态读取失败。</div></div>
+<pre class="line">git diff HEAD -- &lt;Files&gt;
+git status --porcelain -- &lt;Files&gt;</pre>
+<div class="panel"><h3>第 3 层 · 合并后验收</h3><div>覆盖的单元合入后，在主工作区统一跑一次共享高成本检查。关键自改、蜂群集成和里程碑用 <code>advisor_review</code>。蜂群合入后统一审查，脏工作区仅提供契约路径差异和新增文件，设 <code>no_diff: true</code>。同一会话每份交付契约最多尝试 3 次，含初次与两次返工。耗尽或遇到能力限制时换新会话或交用户处理。</div></div>
+</section>
+<section class="sec" id="s-review">
+<h2><span class="no">09</span>三级定性与五条红线</h2>
+<p class="lede">主代理逐条复判。在修复或开返工票前，先用一句话写明真实用户会遇到什么、发生频率如何。只有确认的阻断项触发返工与续审。</p>
+<p class="small">核对位置　<code>scenes/review.md</code> · <code>SKILL.md</code></p>
+<div class="tw"><table class="mx">
+<thead>
+<tr><th>级别</th><th>判定规则</th><th>处理方式</th></tr>
+</thead><tbody>
+<tr><th><code>blocking</code></th><td>漏跑契约列出的验证命令直接阻断。五条红线免频率检验。其余常见场景下违反验收条件或保留约束、测试不足、结果错误、崩溃或发布失败均阻断。契约点名的场景视为常见。</td><td>必须处理。没有剩余阻断项时验收结束。</td></tr>
+<tr><th><code>suggestion</code></th><td>结构或质量改进。</td><td>可修或说明，不触发续审。</td></tr>
+<tr><th><code>rare</code></th><td>未触红线且依赖罕见配置、极端时序、运行中环境破坏或不受支持平台的其他缺陷。</td><td>列出，不修。</td></tr>
+</tbody></table></div>
+<div class="panel"><h3><span class="chip c-blk">无论频率均阻断</span> 五类不可逆伤害</h3><ol><li>越权或绕过认证。</li><li>泄漏凭据或其他用户的数据。</li><li>用户数据丢失或损坏且无法恢复。</li><li>计费错误。</li><li>未经批准的不可逆外部写入，包括已经发出的消息。</li></ol></div>
+</section>
+<section class="sec" id="s-round">
+<h2><span class="no">10</span>续审上限与报告解析</h2>
+<p class="lede">审查每个会话最多两轮。交付返工的三次尝试和审查轮数分别计算。</p>
+<p class="small">核对位置　<code>scripts/dispatch.mjs#countCompletedReviewRounds</code> · <code>scripts/runner-common.mjs#parseReviewFindings</code> · <code>scenes/review.md</code> · <code>SKILL.md</code></p>
+<div class="panel"><h3>何时计算轮数</h3><div>仅当派发 <code>scene=review</code> 且带 <code>resume_session_id</code> 时，<code>dispatch.mjs</code> 扫描当前工作区 <code>.gemini-advisor/receipts/*.json</code>。只计 <code>scene=review</code>、<code>error_class=complete</code> 且 <code>codex_session_id</code> 或 <code>resumed_from</code> 等于续用编号的回执。超时、<code>spec_invalid</code> 等失败不计。直接执行规格不经过这道派发检查。</div></div>
+<div class="panel"><h3>续审与停补</h3><div>已有一份时，派发器在目标开头补一行 <code>=== Round 2 ===</code>，已带标记则不重复。第二轮只检查原阻断项的修复和所改行的直接副作用，保持已接受项关闭，不新增罕见项。已有至少两份时，在收集差异、删除旧回执和创建待处理规格之前拒绝派发。</div></div>
+<div class="panel"><h3>同一机制两轮阻断</h3><div>停止继续打补丁。可删除或回退、仅在能降低复杂度时一次性简化，或询问用户。改变已批准行为前必须询问。第二轮结束仍有阻断项，向用户列明剩余问题，请其选择接受已知问题、授权继续返工或改变设计。</div></div>
+<div class="panel"><h3>报告格式</h3><div>首个非空行仅写 <code>ACCEPT</code>、<code>ACCEPT-WITH-REWORK</code> 或 <code>REJECT</code>，也可用成对双星号完整加粗。附加说明或星号不配对会令裁决无效，其他执行条件正常时归为 <code>empty_report</code>。三个独立章节都要写，空章单列 <code>None</code>。每项用一个顶层列表项，写明 <code>file:line</code>、触发路径、用户后果、<code>common</code> 或 <code>rare</code> 及依据。</div></div>
+<pre class="line">**ACCEPT**
+
+Blocking
+None
+
+**Suggestion**
+None
+
+Rare
+None</pre>
+<div class="panel"><h3>如何计数</h3><div><code>parseReviewFindings</code> 识别裸标题、加粗标题和井号标题，也识别“阻断”“建议”“罕见”。按顶层列表项累加 <code>blocking_count</code> 与 <code>suggestion_count</code>，跳过代码围栏、嵌套说明和空占位。<code>Rare</code> 或“罕见”清空当前计数分类，普通条目不计入前两类，也没有 <code>rare_count</code>。显式行内级别可独立识别，罕见章节中不要给条目另加阻断或建议标签。</div></div>
+</section>
+<section class="sec" id="s-hooks">
+<h2><span class="no">11</span>五项生命周期钩子</h2>
+<p class="lede"><code>hooks.json</code> 为每项配置 10 秒超时。五个钩子均不追加遥测台账。下表脚本位于 <code>hooks/</code>。</p>
+<p class="small">核对位置　<code>hooks.json</code> · <code>hooks/unit_rules.py</code> · <code>hooks/run-hook.sh</code> · <code>hooks/run-hook.cmd</code></p>
+<div class="tw"><table class="mx">
+<thead>
+<tr><th>事件或匹配器</th><th>脚本</th><th>行为与边界</th></tr>
+</thead><tbody>
+<tr><th><code>SessionStart</code></th><td><code>session-start.py</code></td><td>父会话注入判断卡，清理 <code>receipts/</code>、<code>running/</code> 和 <code>state/</code> 中超过 7 天的普通文件。保护待处理规格关联的回执和验证日志，不能安全枚举待处理目录时跳过回执清理。子代理或 <code>GEMINI_ADVISOR_SKIP_CARD=1</code> 跳过两项操作。</td></tr>
+<tr><th><code>^exit_plan_mode$</code></th><td><code>plan-gate.py</code></td><td>拒绝空计划、缺失有效分工或包含无效分工行的计划。复杂计划另查四栏、哈希和已完成的规划回执。子代理跳过。</td></tr>
+<tr><th><code>^(?:write_file|edit_file)$</code></th><td><code>edit-gate.py</code></td><td>查最近一次明确用户输入后的可见编码 <code>who=self</code>，或含有效分工的计划及后续 <code>Plan mode is off</code> 信号。缺失时按 <code>conversationId</code> 和用户步骤加排他锁，首次拒绝，同一步再试放行。</td></tr>
+<tr><th><code>^run_command$</code></th><td><code>command-gate.py</code></td><td>识别 Node.js 执行 <code>dispatch.mjs</code>、<code>run-codex.mjs</code> 或 <code>wait-receipt.mjs</code> 并伴随 <code>sleep</code>、<code>while</code>、<code>until</code> 或 <code>pgrep</code> 的轮询命令。仅出现脚本名不够。MCP 调用不经过此门。</td></tr>
+<tr><th><code>Stop</code></th><td><code>receipt-gate.py</code></td><td>扫描 <code>pending/*.json</code>。运行标记距今不足 180 秒时跳过该项，否则缺少完成回执则要求继续。已有续行或明确给出非 <code>NO_TOOL_CALL</code> 的非空停止原因时放行。改派或放弃后清理对应规格并向用户说明。</td></tr>
+</tbody></table></div>
+<div class="panel"><h3>编辑门的适用范围</h3><div>子代理、工作区外路径、符合豁免条件的临时路径和协调文件放行。协调目录含 <code>.scratch/</code>、<code>.memory/</code>、<code>.gemini-advisor/</code>、<code>.trellis/</code>、<code>docs/adr/</code>、<code>docs/agents/</code>，根文件含 <code>CONTEXT.md</code>、<code>AGENTS.md</code>、<code>GEMINI.md</code>。优先读取同目录的 <code>transcript_full.jsonl</code>。轨迹不可读、找不到明确用户步骤或无法建锁时放行。</div></div>
+<div class="panel"><h3>跨平台入口</h3><div><code>run-hook.sh</code> 依次探测 <code>python3</code>、<code>python</code>，命令门先按三个脚本名快速筛选。<code>run-hook.cmd</code> 依次探测 <code>py -3</code>、<code>python</code>、<code>python3</code>。缺少 Python 3 时包装器向标准错误写提示，开场返回 <code>{}</code>，其他门放行。</div></div>
+</section>
+<section class="sec" id="s-budget">
+<h2><span class="no">12</span>逐文件上下文预算</h2>
+<p class="lede">13 份随包 Markdown 合计 15,665 / 17,000 字符。按 UTF-8 读取后计算字符数，包含换行。单文件上限与总上限分别检查，新增未纳入预算的文件也会失败。</p>
+<p class="small">核对位置　<code>tests/test_context_budget.py</code></p>
+<div class="tw"><table class="mx">
+<thead>
+<tr><th>插件内路径</th><th>1.0.0 实测</th><th>1.1.0 实测</th><th>单份上限</th><th>余量</th></tr>
+</thead><tbody>
+<tr><th><code>rules/AGENTS.md</code></th><td>695</td><td>527</td><td>530</td><td>3</td></tr>
+<tr><th><code>skills/orchestration/delegation-card.md</code></th><td>2,458</td><td>1,941</td><td>1,950</td><td>9</td></tr>
+<tr><th><code>skills/orchestration/SKILL.md</code></th><td>6,337</td><td>3,760</td><td>3,760</td><td>0</td></tr>
+<tr><th><code>skills/orchestration/routing-profile.md</code></th><td>2,067</td><td>1,184</td><td>1,190</td><td>6</td></tr>
+<tr><th><code>skills/orchestration/runners.md</code></th><td>4,325</td><td>2,162</td><td>2,170</td><td>8</td></tr>
+<tr><th><code>skills/orchestration/plan-gate.md</code></th><td>2,237</td><td>1,338</td><td>1,340</td><td>2</td></tr>
+<tr><th><code>skills/orchestration/lanes-swarm.md</code></th><td>2,298</td><td>1,417</td><td>1,420</td><td>3</td></tr>
+<tr><th><code>skills/orchestration/lane-preamble.md</code></th><td>863</td><td>368</td><td>370</td><td>2</td></tr>
+<tr><th><code>skills/orchestration/lane-preamble-report.md</code></th><td>533</td><td>275</td><td>280</td><td>5</td></tr>
+<tr><th><code>skills/orchestration/scenes/plan.md</code></th><td>811</td><td>451</td><td>460</td><td>9</td></tr>
+<tr><th><code>skills/orchestration/scenes/check.md</code></th><td>885</td><td>463</td><td>470</td><td>7</td></tr>
+<tr><th><code>skills/orchestration/scenes/work.md</code></th><td>731</td><td>333</td><td>340</td><td>7</td></tr>
+<tr><th><code>skills/orchestration/scenes/review.md</code></th><td>1,074</td><td>1,446</td><td>1,450</td><td>4</td></tr>
+</tbody></table></div>
+<p class="cap">总预算还剩 1,335 字符。每份文件仍须守住自己的上限。此处统计全部随包文本，不代表单次会话加载量。</p>
+</section>
+<section class="sec" id="s-period">
+<h2><span class="no">13</span>定期只读复盘</h2>
+<p class="lede">每 1 至 2 周或累计约 20 至 30 个写码会话后，开新会话做一次只读复盘。指南仅保存在仓库中。</p>
+<p class="small">核对位置　<code>docs/agents/periodic-review.md</code></p>
+<div class="panel"><h3>样本与证据</h3><div>指定插件和时间窗。汇总 WSL 与 Windows 的原始会话、工作区回执和已有 <code>cc-usage</code> 数据，具体问题回查原文。排除插件自身开发、复盘和纯探针会话。每项注明已核实或推断、口径、样本量和脱敏会话编号前 8 位。仓库路径用 <code>&lt;repo-N&gt;</code> 替换，隐去敏感信息。</div></div>
+<div class="panel"><h3>七个方向</h3><div>依次核对交付物编辑中的委派比例、技能加载后空转率、子代理与模型档位、审查轮次与误判、隔离副本与并发峰值、门禁触发与纠偏率、越权编辑和重复失败。</div></div>
+<div class="panel"><h3>四栏输出</h3><div>依次给出关键指标、至少两例真实会话支持的修复建议、可删减或降级项、偶发观察与跨仓建议。单次边界先观察，连续两个周期零触发的规则默认进入删减清单。复盘期间只输出报告，事后如需留档可用 <code>.scratch/review-&lt;YYYY-MM-DD&gt;/report.md</code>。</div></div>
+</section>
+<div class="part"><b>02</b><h2>从 1.0.0 迁移</h2><p>对照基线 <code>5680a5c</code> 与 ADR 0005。</p></div>
+<section class="sec" id="c-map">
+<h2><span class="no">14</span>调用接口迁移表</h2>
+<p class="lede">已有集成优先核对规格生成、参数校验和回执消费。默认四场景与 1 小时续用窗口保持不变。</p>
+<p class="small">核对位置　<code>docs/adr/0005-simplify-routing-review-triage-and-drop-telemetry.md</code> · <code>scripts/{routing-profile,dispatch,runner-common,run-codex,mcp-server}.mjs</code></p>
+<div class="tw"><table class="mx">
+<thead>
+<tr><th>项目</th><th>1.0.0</th><th>1.1.0 与迁移动作</th></tr>
+</thead><tbody>
+<tr><th>模型与强度</th><td>代码白名单与档案共同限制选项。</td><td>删除 <code>VALID_MODELS</code>、<code>VALID_EFFORTS</code>、<code>DEFAULT_MODEL</code>、<code>DEFAULT_EFFORTS</code> 和 <code>resolveSceneDial</code>。改用 <code>validateSceneSpec</code> 与档案，升级栏仅作推荐。按第 4 节独立补值并提交偏离理由。</td></tr>
+<tr><th>错误来源</th><td>输入错误可能带档案路径前缀。</td><td>区分档案读取或解析失败与调用方参数错误。后者按路由错误正文修正输入。</td></tr>
+<tr><th>显式标题</th><td><code>validateTitle</code> 禁数字、标点和符号，按文字类型限 12 个非空白字符或 6 个词。</td><td>统一按单行 80 码点校验。移除调用方旧限制，可直接保留版本号、工单号。</td></tr>
+<tr><th>省略标题</th><td>首行使用带时间戳和随机后缀的文件短名。</td><td><code>deriveTitle</code> 优先生成最多 40 码点的任务短语。记录关联请用 <code>spec_hash</code>，不要解析 <code>[车道]</code> 标题。</td></tr>
+<tr><th>提示词</th><td>临时写入、读回再删除。</td><td>移除 <code>shouldUsePromptFile</code>、<code>writePromptFile</code>、<code>removePromptFile</code>。改从标准输入接收，保留大差异临时文件清理。</td></tr>
+<tr><th>无效规格</th><td>早期失败可能显示默认实现模式和模型。</td><td>按第 7 节读取原始模式和可空字段，避免把 <code>null</code> 统计成实际模型调用。</td></tr>
+<tr><th>会话归属</th><td>命令门向 MCP 调用注入 <code>_injected_conv_id</code>，派发链传递 <code>main_session_id</code>。</td><td>从四个工具的请求中移除隐藏字段。删除旧脚本的 <code>--main-session-id</code> 和旧规格的 <code>main_session_id</code>，后者会触发未知键错误。派发器和直接运行器也不再从 <code>ANTIGRAVITY_CONVERSATION_ID</code> 读取主会话归属。保留 Codex 自身的续用编号。</td></tr>
+</tbody></table></div>
+</section>
+<section class="sec" id="c-review">
+<h2><span class="no">15</span>审查与协作变化</h2>
+<p class="lede">升级后同步调整审查提示词、报告解析和任务分配模板。</p>
+<p class="small">核对位置　<code>scenes/review.md</code> · <code>SKILL.md</code> · <code>plan-gate.md</code> · <code>lanes-swarm.md</code> · <code>delegation-card.md</code> · <code>scripts/dispatch.mjs</code> · <code>scripts/runner-common.mjs</code></p>
+<div class="tw"><table class="mx">
+<thead>
+<tr><th>项目</th><th>1.0.0</th><th>1.1.0 与迁移动作</th></tr>
+</thead><tbody>
+<tr><th>审查分级</th><td>阻断和建议两级。</td><td>新增 <code>rare</code>，按第 9 节检验频率与五类红线。主代理先写后果与频率，再复判。仅确认的阻断项返工。</td></tr>
+<tr><th>审查轮数</th><td>文档约束轮数，派发层未按完成回执封顶。</td><td>续审保留回执并传 <code>resume_session_id</code>，由派发器补第二轮标记并拒绝第三轮。同处两轮阻断停补，不能套用决策门第 5 项。</td></tr>
+<tr><th>报告解析</th><td>首行格式较严，缺少罕见章节边界。</td><td>改读首个非空行，接受成对加粗裁决及独立裸标题。遇到罕见标题停止沿用上一分类。按第 10 节更新解析器。</td></tr>
+<tr><th>调研</th><td>未要求显式选择轻量档及具体角色。</td><td>常规调研写 <code>Model="flash"</code> 与具体 <code>Role</code>，深度跨模块分析再考虑 <code>pro</code> 或 <code>inherit</code>。</td></tr>
+<tr><th>工作区</th><td>缺少隔离排除场景和固定槽位复用步骤。</td><td>按第 3 节限制并发隔离，固定复用 <code>wt-1</code>、<code>wt-2</code>。单流无需因已有改动建树。</td></tr>
+<tr><th>验收</th><td>工作区整体状态无法区分已有改动。</td><td>运行器检测逻辑保留。新增按 <code>Files</code> 比较开工基线、逐个读取新文件和手工提供审查材料的要求。</td></tr>
+</tbody></table></div>
+</section>
+<section class="sec" id="c-files">
+<h2><span class="no">16</span>台账退场与历史数据</h2>
+<p class="lede">历史文件 <code>~/.gemini-advisor/telemetry.jsonl</code> 和 <code>~/.gemini-advisor/flags.jsonl</code> 原样保留。新版不再追加，也不会主动删除它们。</p>
+<p class="small">核对位置　<code>hooks.json</code> · <code>hooks/command-gate.py</code> · <code>hooks/run-hook.sh</code> · <code>hooks/edit-gate.py</code> · <code>docs/agents/periodic-review.md</code></p>
+<div class="panel"><h3>停止依赖自动事件</h3><div>五个钩子删除事件追加，运行器移除 <code>recordReceipt</code>。删除插件内的 <code>hooks/telemetry.py</code>、<code>scripts/telemetry.mjs</code>、<code>scripts/flag.py</code>，以及仓库根目录下的 <code>scripts/audit-telemetry.py</code>。撤下调用这些脚本的打点与审计任务，改按第 13 节读取会话和回执。保留工作区运行状态与用户目录冷却文件。</div></div>
+<div class="panel"><h3>核对钩子配置</h3><div>命令门匹配器从 <code>^(?:call_mcp_tool|run_command)$</code> 收窄到 <code>^run_command$</code>。删除 <code>_handle_mcp</code> 与 <code>run-hook.sh</code> 中按 MCP 服务名筛选的分支。不要再依赖工具参数覆写。编辑门仍从宿主读取 <code>conversationId</code>，保留每条用户消息首次拒绝的锁。</div></div>
+</section>
+<section class="sec" id="c-diet">
+<h2><span class="no">17</span>文档与测试变化</h2>
+<p class="lede">同一组 13 份文件从 25,314 字符降至 15,665 字符，减少 9,649 字符，约 38.1%。逐项数字见第 12 节。</p>
+<p class="small">核对位置　<code>tests/test_context_budget.py</code> · <code>tests/test_gate_list_parity.py</code> · <code>docs/zh/</code> · <code>docs/agents/plugin-release.md</code></p>
+<div class="bar"><b>1.0.0 随包文档</b><div class="track"><div class="fill" style="width:100.00%"></div></div><span>25,314 字符</span></div>
+<div class="bar"><b>1.1.0 随包文档</b><div class="track"><div class="fill" style="width:61.88%"></div></div><span>15,665 字符</span></div>
+<div class="panel"><h3>预算和规则出处</h3><div>旧测试只限制 7 份核心文件。新版纳入两份前言和四份场景模板，另设 17,000 字符总上限。完整五项门只在 <code>delegation-card.md</code> 维护，规划说明补充阶段规则，审查模板集中定义三级标准。路由档案删除 <code>Declared assumptions</code> 和续用窗口来历说明。精简重复分工示例、拨盘说明、接口与错误枚举、前言和模板重叠内容。中文镜像同步保存在 <code>docs/zh/</code>。</div></div>
+<div class="panel"><h3>检查与维护</h3><div>一致性测试改查单一出处、引用和示例解析。派发、运行器、MCP 与钩子测试随新接口调整。删除 <code>tests/test_telemetry.py</code>、<code>tests/test_flag.py</code>、<code>tests/test_audit_telemetry.py</code> 和 <code>tests/fixtures/telemetry/</code>。仓库说明、词汇表、代理规则和发布检查同步撤下旧台账流程。</div></div>
+</section>
+<section class="sec" id="c-upgrade">
+<h2><span class="no">18</span>升级与核验顺序</h2>
+<p class="lede">按以下顺序完成升级准备、远端同步与双侧验证。</p>
+<p class="small">核对位置　<code>docs/agents/plugin-release.md</code> · <code>.scratch/simplify-1-1/issues/05-tier3-review-manual-and-release-1-1-0.md</code> · <code>plugin.json</code></p>
+<div class="panel"><h3>发布前</h3><div>先处理旧待办和脚本中的已删除参数，保存仍需追溯的回执与日志。维护者按工单完成跨厂商审查和两侧批次检查。获授权后再提升版本、严格校验插件、提交并推送。</div></div>
+<div class="panel"><h3>确认远端已发布 1.1.0 后</h3><div>先关闭运行中的 Windows Antigravity 桌面实例以免目录被锁定。分别在 WSL 和 Windows 执行以下安装命令，然后重载插件或新开会话。</div></div>
+<pre class="line">agy plugin install https://github.com/IpiggyI/gemini-advisor</pre>
+<div class="panel"><h3>两侧分别核对</h3><div>用 <code>advisor_doctor</code> 查看版本、档案与模板。检查新会话判断卡，再用第 5 节的只读任务核对可读标题和完成回执。确认历史台账没有新增记录。环境诊断本身无法证明模型可用或旧会话已加载新版。</div></div>
+</section>
+<footer>gemini-advisor · 版本 1.1.0　<a href="#top">返回页首</a></footer>
+</main>
+<script>
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  function box(el, base) {
+    var r = el.getBoundingClientRect();
+    var l = r.left - base.left, t = r.top - base.top;
+    return { l: l, t: t, r: l + r.width, b: t + r.height, w: r.width, h: r.height };
+  }
+  function at(B, side, f) {
+    if (side === 'top') return [B.l + B.w * f, B.t];
+    if (side === 'bottom') return [B.l + B.w * f, B.b];
+    if (side === 'left') return [B.l, B.t + B.h * f];
+    return [B.r, B.t + B.h * f];
+  }
+  function route(S, T, mode, off, f1, f2) {
+    var below = T.t >= S.b - 1, above = T.b <= S.t + 1;
+    var hov = Math.min(S.r, T.r) - Math.max(S.l, T.l) > 8;
+    var vov = Math.min(S.b, T.b) - Math.max(S.t, T.t) > 8;
+    if (!mode) mode = (below || above) && hov ? 'v' : vov ? 'h' : below ? 'hv' : 'l';
+    var s, t, x, y, m;
+    if (mode === 'v') {
+      s = at(S, below ? 'bottom' : 'top', f1); t = at(T, below ? 'top' : 'bottom', f2);
+      if (hov && f1 === .5 && f2 === .5) { x = (Math.max(S.l, T.l) + Math.min(S.r, T.r)) / 2; return [[x, s[1]], [x, t[1]]]; }
+      if (Math.abs(s[0] - t[0]) < 1) return [s, t];
+      m = (s[1] + t[1]) / 2; return [s, [s[0], m], [t[0], m], t];
+    }
+    if (mode === 'h') {
+      var right = T.l >= S.r - 1;
+      s = at(S, right ? 'right' : 'left', f1); t = at(T, right ? 'left' : 'right', f2);
+      if (Math.abs(s[1] - t[1]) < 1) return [s, t];
+      m = (s[0] + t[0]) / 2; return [s, [m, s[1]], [m, t[1]], t];
+    }
+    if (mode === 'hv') {
+      var tx = T.l + T.w * f2;
+      s = at(S, tx > S.l + S.w / 2 ? 'right' : 'left', f1);
+      y = T.t + T.h / 2 > s[1] ? T.t : T.b;
+      return [s, [tx, s[1]], [tx, y]];
+    }
+    if (mode === 'vh') {
+      var ty = T.t + T.h * f2;
+      s = at(S, ty > S.t + S.h / 2 ? 'bottom' : 'top', f1);
+      x = T.l + T.w / 2 > s[0] ? T.l : T.r;
+      return [s, [s[0], ty], [x, ty]];
+    }
+    if (mode === 'l') {
+      x = Math.min(S.l, T.l) - off; s = at(S, 'left', f1); t = at(T, 'left', f2);
+      return [s, [x, s[1]], [x, t[1]], t];
+    }
+    if (mode === 'r') {
+      x = Math.max(S.r, T.r) + off; s = at(S, 'right', f1); t = at(T, 'right', f2);
+      return [s, [x, s[1]], [x, t[1]], t];
+    }
+    if (mode === 'b') {
+      y = Math.max(S.b, T.b) + off; s = at(S, 'bottom', f1); t = at(T, 'bottom', f2);
+      return [s, [s[0], y], [t[0], y], t];
+    }
+    y = Math.min(S.t, T.t) - off; s = at(S, 'top', f1); t = at(T, 'top', f2);
+    return [s, [s[0], y], [t[0], y], t];
+  }
+  function draw(flow) {
+    var spec = (flow.getAttribute('data-edges') || '').split(';');
+    var base = flow.getBoundingClientRect();
+    var svg = flow.querySelector(':scope > svg.wires');
+    if (!svg) { svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'wires'); svg.setAttribute('aria-hidden', 'true'); flow.insertBefore(svg, flow.firstChild); }
+    svg.setAttribute('width', flow.scrollWidth); svg.setAttribute('height', flow.scrollHeight);
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    flow.querySelectorAll(':scope > .wl').forEach(function (n) { n.remove(); });
+    spec.forEach(function (raw) {
+      raw = raw.trim(); if (!raw) return;
+      var parts = raw.split('|'), head = parts[0].split(':'), ends = head[0].split('>');
+      var a = flow.querySelector('[data-k="' + ends[0].trim() + '"]'), b = flow.querySelector('[data-k="' + ends[1].trim() + '"]');
+      if (!a || !b) return;
+      var mm = /^([a-z]*)(\d*)(?:@([\d.]+)(?:,([\d.]+))?)?$/.exec((head[1] || '').trim()) || [];
+      var mode = mm[1] || '', off = mm[2] ? +mm[2] : 20, f1 = mm[3] ? +mm[3] : .5, f2 = mm[4] ? +mm[4] : .5;
+      var cls = (parts[2] || '').trim();
+      var pts = route(box(a, base), box(b, base), mode, off, f1, f2);
+      var path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', 'M' + pts.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' L'));
+      var color = cls.indexOf('warn') >= 0 ? 'var(--blk)' : cls.indexOf('ok') >= 0 ? 'var(--ok)' : 'var(--wire)';
+      path.setAttribute('fill', 'none'); path.setAttribute('stroke', color); path.setAttribute('stroke-width', '1.6');
+      path.setAttribute('stroke-linejoin', 'round');
+      if (cls.indexOf('dash') >= 0) path.setAttribute('stroke-dasharray', '5 4');
+      svg.appendChild(path);
+      var e = pts[pts.length - 1], p = pts[pts.length - 2], dx = e[0] - p[0], dy = e[1] - p[1], len = Math.hypot(dx, dy) || 1;
+      dx /= len; dy /= len;
+      var head2 = document.createElementNS(NS, 'path'), k = 7, w = 4;
+      head2.setAttribute('d', 'M' + e[0] + ' ' + e[1] + ' L' + (e[0] - dx * k - dy * w) + ' ' + (e[1] - dy * k + dx * w) + ' L' + (e[0] - dx * k + dy * w) + ' ' + (e[1] - dy * k - dx * w) + ' Z');
+      head2.setAttribute('fill', color); svg.appendChild(head2);
+      var text = (parts[1] || '').trim();
+      if (!text) return;
+      var place = '';
+      if ('<>^_'.indexOf(text[0]) >= 0) { place = text[0]; text = text.slice(1); }
+      var best = 0, bi = 0;
+      for (var i = 1; i < pts.length; i++) { var d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (d > best) { best = d; bi = i; } }
+      var mx = (pts[bi][0] + pts[bi - 1][0]) / 2, my = (pts[bi][1] + pts[bi - 1][1]) / 2;
+      var vertical = Math.abs(pts[bi][0] - pts[bi - 1][0]) < 1;
+      if (!place) place = vertical ? '>' : '^';
+      var lab = document.createElement('span');
+      lab.className = 'wl' + (cls.indexOf('warn') >= 0 ? ' warn' : cls.indexOf('ok') >= 0 ? ' ok' : '');
+      lab.textContent = text;
+      flow.appendChild(lab);
+      var lw = lab.offsetWidth, lh = lab.offsetHeight;
+      var lx = place === '<' ? mx - lw - 6 : place === '>' ? mx + 6 : mx - lw / 2;
+      var ly = place === '^' ? my - lh - 2 : place === '_' ? my + 3 : my - lh / 2;
+      lab.style.left = lx + 'px'; lab.style.top = ly + 'px';
+    });
+  }
+  var flows = [].slice.call(document.querySelectorAll('.flow[data-edges]'));
+  var pending = false;
+  function all() { pending = false; flows.forEach(draw); }
+  function soon() { if (!pending) { pending = true; requestAnimationFrame(all); } }
+  window.addEventListener('resize', soon);
+  if (window.ResizeObserver) { var ro = new ResizeObserver(soon); flows.forEach(function (f) { ro.observe(f); }); }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
+  all();
+
+  var links = [].slice.call(document.querySelectorAll('.side nav a'));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute('href')); });
+  var ticking = false;
+  function current() {
+    ticking = false; var idx = 0;
+    targets.forEach(function (t, i) { if (t && t.getBoundingClientRect().top <= 120) idx = i; });
+    links.forEach(function (a, i) { if (i === idx) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
+  }
+  document.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(current); } }, { passive: true });
+  current();
+})();
+</script>
+</body>
+</html>

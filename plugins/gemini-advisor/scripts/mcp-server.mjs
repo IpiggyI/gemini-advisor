@@ -114,7 +114,10 @@ const TOOLS = [
         effort: { type: "string" },
         escalate_reason: { type: "string" },
         allow_stale_reuse_reason: { type: "string" },
-        title: { type: "string" },
+        title: {
+          type: "string",
+          description: "Human-readable title in the Codex session list. Use a single line of up to 80 Unicode code points. When omitted, the title is derived from the objective.",
+        },
         timeout_sec: { type: "number" },
         idle_timeout_sec: { type: "number" },
         service_tier: { type: "string", enum: ["fast"] },
@@ -123,7 +126,6 @@ const TOOLS = [
         no_diff: { type: "boolean" },
         async: { type: "boolean", default: true },
         force: { type: "boolean", default: false },
-        _injected_conv_id: { type: "string" },
       },
     },
   },
@@ -149,13 +151,15 @@ const TOOLS = [
         effort: { type: "string" },
         escalate_reason: { type: "string" },
         allow_stale_reuse_reason: { type: "string" },
-        title: { type: "string" },
+        title: {
+          type: "string",
+          description: "Human-readable title in the Codex session list. Use a single line of up to 80 Unicode code points. When omitted, the title is derived from the objective.",
+        },
         timeout_sec: { type: "number" },
         idle_timeout_sec: { type: "number" },
         no_diff: { type: "boolean" },
         async: { type: "boolean", default: true },
         force: { type: "boolean", default: false },
-        _injected_conv_id: { type: "string" },
       },
     },
   },
@@ -169,7 +173,6 @@ const TOOLS = [
       properties: {
         cwd: { type: "string" },
         spec_hash: { type: "string" },
-        _injected_conv_id: { type: "string" },
       },
     },
   },
@@ -183,7 +186,6 @@ const TOOLS = [
       additionalProperties: false,
       properties: {
         cwd: { type: "string" },
-        _injected_conv_id: { type: "string" },
       },
     },
   },
@@ -193,10 +195,6 @@ async function handleDispatchTool(args, signal) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) {
     throw new Error("arguments must be a JSON object");
   }
-  const mainSessionId = typeof args._injected_conv_id === "string" && args._injected_conv_id.trim()
-    ? args._injected_conv_id.trim()
-    : (process.env.ANTIGRAVITY_CONVERSATION_ID ?? null);
-
   const isAsync = args.async !== false;
   const syncWaitMs = isAsync ? null : resolveSyncWaitMs();
   const startedAt = Date.now();
@@ -223,7 +221,6 @@ async function handleDispatchTool(args, signal) {
     diff_ref: args.diff_ref,
     no_diff: args.no_diff,
     force: Boolean(args.force),
-    main_session_id: mainSessionId,
     startup_wait_ms: isAsync ? undefined : Math.min(3_000, Math.max(1, syncWaitMs)),
     deadline_ms: isAsync ? undefined : deadline,
   });

@@ -1,32 +1,27 @@
-# 规划关口与决策二分（`plan-gate.py`）
+# 规划与决策门
 
-本按需参考文档规范规划呈交、`Plan: complex` 双轨合并协议以及规划/执行期边界。
+按 `delegation-card.md` 的编号执行。琐碎常量调整、文案润色和单行配置改值豁免。
 
-## 决策类型门按阶段二分
+**规划阶段（第 1 至 3 项）**
 
-**规划期触发（第 1–3 项 → `codex` `scene=plan` 盲双轨 + 交用户拍板）：**
-1. architecture, data migration, API shape, or refactor strategy（确定架构、数据迁移、API 形态或重构策略）
-2. overturning an established plan（推翻既定方案）
-3. changing a public interface or cross-module dependency（修改公共接口或跨模块依赖）
+用 `codex` 的 `scene=plan` 进行盲双轨规划，请用户批准。规划期间只用只读 `plan`、`check` 和原生 `research`。批准后才能派 `scene=work`。
 
-**执行期触发（第 4–5 项）：**
-4. relaxing acceptance criteria（放宽验收标准）→ 直接交用户拍板，绝不静默降低断言或验收门槛
-5. the same problem failing twice（同一问题连续两次失败）→ 立即派发 `codex` `scene=check` 按源码行号做事实核查与根因定位，禁止盲目第三次试错
+**执行阶段（第 4 至 5 项）**
 
-琐碎改值（常量微调、文案润色、单行配置修改）豁免本门禁。
+4. 降低标准前直接请用户批准。
+5. 仅实现或检查失败时派 `codex` 的 `scene=check`，第三次尝试前核实根因。审查同处连续两轮阻断不适用本项，按 `SKILL.md` 停补。
 
-## 规划态护栏与标准方案流程
+## 通过 `exit_plan_mode` 提交
 
-- **规划阶段严禁派发 `scene=work`：** `Orchestrator` 规划阶段宿主不拦截 `advisor_dispatch`，代理须自觉仅在规划态使用只读 `plan`、`check` 或 `research`，待审批通过后再执行 `work`。
-- **标准方案呈交：** 在 `Orchestrator` 下完成方案与 `Unit:` 分工表（如 `Unit: step-fix who=self basis=verified scope`、`Unit: api-impl who=codex scene=work basis=isolated backend`）后呈请用户确认并调用 `exit_plan_mode`。
+列出文件与验证命令，至少提供一条独占一行的合法分工声明。例如：
 
-## 复杂方案协议（`Plan: complex`）
+`Unit: parser who=self basis=局部修正解析器`
 
-针对高风险架构调整或跨模块联动：
-1. **盲双轨出案：** 主代理先列自有思路要点，同时独立向 `codex` 派发 `scene=plan`（仅提供事实需求与代码范围，不投喂倾向性结论）。
-2. **源码逐条核验：** 对分歧点打开对应代码验证 `file:line`，采信事实而非偏好。
-3. **四栏合流与回执绑定：** 传给 `exit_plan_mode` 的方案必须含 `Plan: complex`、至少一条合规 `Unit:` 行、已完成且 `scene == "plan"` 且 `error_class == "complete"` 的 `Codex: <64位hex>` 回执哈希，以及下列四个标题：
-   - **一致结论**
-   - **采纳增量**
-   - **代码核验排除项**
-   - **待拍板分歧**
+涉及高风险架构、迁移或跨模块改动时，独立起草，只向 Codex 提供目标、文件与约束，不透露结论。用 `file:line` 证据核验分歧。
+
+写入 `Plan: complex` 和 `Codex: <hash>`，哈希取自已完成的 `scene=plan` 回执 `.gemini-advisor/receipts/<spec_hash>.json` 的 64 位十六进制 `spec_hash`。按四个标题合并。
+
+- **一致结论**
+- **采纳增量**
+- **代码核验排除项**
+- **待拍板分歧**

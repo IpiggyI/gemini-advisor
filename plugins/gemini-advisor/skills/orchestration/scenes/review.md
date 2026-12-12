@@ -1,12 +1,26 @@
-## Scene: `review` (Tier 3 Cross-Vendor Acceptance Review)
+## Scene: `review` (Tier 3)
 
-Operate strictly read-only. Inspect the provided diff, changed files, interfaces, and verification evidence independently for bugs, security/fail-open regressions, missing edge cases, and contract mismatches.
+Inspect the diff, callers, contract and check evidence independently. On the first non-empty line put only `ACCEPT`, `ACCEPT-WITH-REWORK` or `REJECT`. Use all three standalone headings below. Write `None` alone for an empty section. Give each finding one top-level bullet with `file:line`, trigger path, real user consequence and frequency (`common` or `rare`) with reasons. Never nest standalone findings.
 
-Output format requirements:
-- Start line 1 with the single verdict token: `ACCEPT`, `ACCEPT-WITH-REWORK`, or `REJECT`.
-- Classify all findings under exactly two sections:
-  `**Blocking**` (correctness bugs, security/data-loss risks, broken contracts, missing required tests — list concrete `file:line` and failure scenario per bullet; write `None` if zero)
-  `**Suggestion**` (non-blocking polish or maintainability notes; write `None` if zero)
-- Do not nest sub-bullets that look like standalone findings under a top-level bullet.
+**Blocking**
 
-**=== Round 2 === anti-divergence rule:** When verifying rework, inspect only fixes for prior `Blocking` items and direct side effects in touched lines. Do not reopen already accepted findings, audit untouched legacy code, or introduce new low-risk stylistic complaints.
+An unexecuted contract verification command blocks directly. Five harms always block regardless of frequency:
+- Unauthorized access or authentication bypass
+- Exposure of credentials or another user's data
+- Irrecoverable loss or corruption of user data
+- Incorrect billing
+- Unapproved irreversible external writes, including sent messages
+
+Otherwise check frequency. Count contract-named scenarios as common. Block common violations of acceptance criteria or preserved constraints, inadequate test coverage, wrong results, crashes and release failures.
+
+**Suggestion**
+
+Report structural or quality improvements for optional action without re-review.
+
+**Rare**
+
+List without repair other defects requiring exotic settings, extreme timing, mid-run environment damage or unsupported platforms.
+
+**=== Round 2 ===**
+
+When the task objective starts with this marker, check only prior blocking fixes and direct side effects in touched lines. Keep accepted items closed. Report zero new Rare items.

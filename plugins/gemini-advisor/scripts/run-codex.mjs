@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
@@ -18,6 +17,7 @@ import {
   captureProcess,
   collectChangedFiles,
   createDeadlineTimer,
+  deriveTitle,
   errorMessage,
   hashSpec,
   killProcessTree,
@@ -26,29 +26,18 @@ import {
   parseReviewFindings,
   readCooldown,
   recordCooldown,
-  recordReceipt,
   requirePositiveNumber,
   requireString,
   requireStringArray,
   runVerification,
   validateTitle,
 } from "./runner-common.mjs";
-import { SCENES, parseRoutingProfile, validateSceneSpec } from "./routing-profile.mjs";
+import { SCENES, loadRoutingProfile, validateSceneSpec } from "./routing-profile.mjs";
 
-const DEFAULT_MODEL = "gpt-6.3-astra";
-const DEFAULT_EFFORTS = new Map([
-  ["gpt-6.3-astra", "medium"],
-  ["gpt-6.2-astra", "medium"],
-  ["gpt-6.2-sol", "high"],
-  ["gpt-6-astra", "medium"],
-  ["gpt-6.1-sol", "high"],
-]);
 const DEFAULT_IDLE_TIMEOUT_SEC = 600;
 const interruption = new AbortController();
 const SESSION_TIMEOUT_MS = 30_000;
 const IS_WINDOWS = process.platform === "win32";
-const VALID_MODELS = new Set(DEFAULT_EFFORTS.keys());
-const VALID_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const VALID_SERVICE_TIERS = new Set(["fast"]);
 const PREAMBLE_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -78,7 +67,6 @@ const SPEC_KEYS = new Set([
   "idle_timeout_sec",
   "resume_session_id",
   "title",
-  "main_session_id",
 ]);
 
 const progress = { phase: "preparing", events: 0, lastEventAt: null, sessionId: null };
@@ -100,43 +88,39 @@ function parseArguments(argv) {
   let specPath;
   let cwd;
   let force = false;
-  let mainSessionId;
   const cleanupFiles = [];
 
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--force") {
-      if (force) return { specPath, cwd, force, mainSessionId, cleanupFiles, error: "--force may only be provided once" };
+      if (force) return { specPath, cwd, force, cleanupFiles, error: "--force may only be provided once" };
       force = true;
       continue;
     }
-    if (!["--spec", "--cwd", "--main-session-id", "--cleanup-file"].includes(argument)) {
-      return { specPath, cwd, force, mainSessionId, cleanupFiles, error: `unknown argument: ${argument}` };
+    if (!["--spec", "--cwd", "--cleanup-file"].includes(argument)) {
+      return { specPath, cwd, force, cleanupFiles, error: `unknown argument: ${argument}` };
     }
 
     const value = argv[index + 1];
     if (!value || value.startsWith("--")) {
-      return { specPath, cwd, force, mainSessionId, cleanupFiles, error: `missing value for ${argument}` };
+      return { specPath, cwd, force, cleanupFiles, error: `missing value for ${argument}` };
     }
     if (argument === "--spec") {
-      if (specPath !== undefined) return { specPath, cwd, force, mainSessionId, cleanupFiles, error: "--spec may only be provided once" };
+      if (specPath !== undefined) return { specPath, cwd, force, cleanupFiles, error: "--spec may only be provided once" };
       specPath = value;
     } else if (argument === "--cwd") {
-      if (cwd !== undefined) return { specPath, cwd, force, mainSessionId, cleanupFiles, error: "--cwd may only be provided once" };
+      if (cwd !== undefined) return { specPath, cwd, force, cleanupFiles, error: "--cwd may only be provided once" };
       cwd = value;
     } else if (argument === "--cleanup-file") {
       cleanupFiles.push(value);
-    } else {
-      if (mainSessionId !== undefined) return { specPath, cwd, force, mainSessionId, cleanupFiles, error: "--main-session-id may only be provided once" };
-      mainSessionId = value;
     }
     index += 1;
   }
 
   if (specPath === undefined) {
-    return { specPath, cwd, force, mainSessionId, cleanupFiles, error: "--spec is required" };
+    return { specPath, cwd, force, cleanupFiles, error: "--spec is required" };
   }
-  return { specPath, cwd, force, mainSessionId, cleanupFiles, error: null };
+  return { specPath, cwd, force, cleanupFiles, error: null };
 }
 
 function normalizeSpec(value) {
@@ -174,21 +158,6 @@ function normalizeSpec(value) {
     minLength: mode === "report" ? 0 : 1,
   });
 
-  if (value.model !== undefined) {
-    requireString(value.model, "model");
-    if (!VALID_MODELS.has(value.model)) {
-      throw new Error(`model must be one of: ${[...VALID_MODELS].join(", ")}`);
-    }
-  }
-  if (value.effort !== undefined) {
-    requireString(value.effort, "effort");
-    if (!VALID_EFFORTS.has(value.effort)) {
-      throw new Error(`effort must be one of: ${[...VALID_EFFORTS].join(", ")}`);
-    }
-  }
-  if (value.escalate_reason !== undefined) {
-    requireString(value.escalate_reason, "escalate_reason", { nonEmpty: true });
-  }
   if (value.allow_stale_reuse_reason !== undefined) {
     requireString(value.allow_stale_reuse_reason, "allow_stale_reuse_reason", { nonEmpty: true });
   }
@@ -216,9 +185,6 @@ function normalizeSpec(value) {
   if (value.title !== undefined) {
     validateTitle(value.title);
   }
-  if (value.main_session_id !== undefined) {
-    requireString(value.main_session_id, "main_session_id", { nonEmpty: true });
-  }
 
   return {
     scene: value.scene,
@@ -228,11 +194,9 @@ function normalizeSpec(value) {
     interfaces: value.interfaces,
     constraints: value.constraints,
     verification: value.verification,
-    rawModel: value.model,
-    rawEffort: value.effort,
-    model: value.model ?? DEFAULT_MODEL,
-    effort: value.effort ?? DEFAULT_EFFORTS.get(value.model ?? DEFAULT_MODEL),
-    escalate_reason: value.escalate_reason ?? null,
+    model: value.model,
+    effort: value.effort,
+    escalate_reason: value.escalate_reason,
     allow_stale_reuse_reason: value.allow_stale_reuse_reason ?? null,
     images: value.images ?? [],
     service_tier: value.service_tier ?? null,
@@ -241,7 +205,6 @@ function normalizeSpec(value) {
     idle_timeout_sec: value.idle_timeout_sec ?? DEFAULT_IDLE_TIMEOUT_SEC,
     resume_session_id: value.resume_session_id ?? null,
     title: value.title ?? null,
-    main_session_id: value.main_session_id ?? null,
   };
 }
 
@@ -590,19 +553,18 @@ function initialState(startedAt) {
     specHash: null,
     rawSpecObjective: null,
     scene: null,
-    mode: "implement",
+    mode: null,
     escalated: false,
     escalateReason: null,
     allowStaleReuseReason: null,
     images: [],
-    main_session_id: null,
     laneFinishedAt: null,
     cwd: process.cwd(),
-    model: DEFAULT_MODEL,
-    modelRequested: DEFAULT_MODEL,
-    modelUsed: DEFAULT_MODEL,
+    model: null,
+    modelRequested: null,
+    modelUsed: null,
     fallbackReason: null,
-    effort: DEFAULT_EFFORTS.get(DEFAULT_MODEL),
+    effort: null,
     service_tier: null,
     profile: null,
     codexSessionId: null,
@@ -691,11 +653,6 @@ async function emitReceipt(state) {
   }
 
   process.stdout.write(json);
-  await recordReceipt(
-    runtime,
-    { ...receipt, main_session_id: state.main_session_id },
-    state.codexSessionId,
-  );
   return receipt.error_class === "complete" ? 0 : 1;
 }
 
@@ -704,23 +661,9 @@ async function loadSpec(specPath, state) {
   state.specHash = hashSpec(raw);
   const value = JSON.parse(raw.toString("utf8"));
   state.scene = typeof value?.scene === "string" ? value.scene : null;
+  state.mode = typeof value?.mode === "string" ? value.mode : null;
   state.rawSpecObjective = typeof value?.objective === "string" ? value.objective : null;
   return normalizeSpec(value);
-}
-
-async function writePromptFile(contents) {
-  const suffix = randomBytes(16).toString("hex");
-  const promptPath = path.join(tmpdir(), `codex-prompt-${process.pid}-${suffix}.md`);
-  await writeFile(promptPath, contents, { encoding: "utf8", mode: 0o600, flag: "wx" });
-  return promptPath;
-}
-
-async function removePromptFile(promptPath) {
-  try {
-    await unlink(promptPath);
-  } catch (error) {
-    runtime.diagnostic(`could not remove prompt file ${promptPath}: ${errorMessage(error)}`);
-  }
 }
 
 async function cleanupValidatedTempDiffs(cleanupFiles, objectiveText) {
@@ -757,7 +700,6 @@ async function runMainWithArgs(state, parsedArguments) {
   if (parsedArguments.cwd !== undefined) {
     state.cwd = path.resolve(parsedArguments.cwd);
   }
-  state.main_session_id = parsedArguments.mainSessionId ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? null;
 
   if (parsedArguments.error) {
     runtime.diagnostic(parsedArguments.error);
@@ -767,26 +709,37 @@ async function runMainWithArgs(state, parsedArguments) {
   }
 
   let spec;
+  let profile;
   try {
     try {
       spec = await loadSpec(parsedArguments.specPath, state);
       state.scene = spec.scene;
       state.mode = spec.mode;
-      state.escalateReason = spec.escalate_reason;
       state.allowStaleReuseReason = spec.allow_stale_reuse_reason;
-      state.model = spec.model;
-      state.modelRequested = spec.rawModel ?? spec.model;
-      state.modelUsed = spec.model;
-      state.effort = spec.effort;
       state.service_tier = spec.service_tier;
       state.profile = spec.profile;
       state.codexSessionId = spec.resume_session_id;
       state.resumedFrom = spec.resume_session_id;
       state.idleTimeoutSec = spec.idle_timeout_sec;
       state.timeoutSec = spec.timeout_sec;
-      if (spec.main_session_id && !parsedArguments.mainSessionId) {
-        state.main_session_id = spec.main_session_id;
-      }
+
+      profile = await loadRoutingProfile(ROUTING_PROFILE_PATH);
+      const verdict = validateSceneSpec({
+        scene: spec.scene,
+        mode: spec.mode,
+        model: spec.model,
+        effort: spec.effort,
+        escalateReason: spec.escalate_reason,
+      }, profile);
+      state.escalated = verdict.escalated;
+      if (!verdict.valid) throw new Error(verdict.message);
+      spec.model = verdict.effectiveModel;
+      spec.effort = verdict.effectiveEffort;
+      state.escalateReason = spec.escalate_reason ?? null;
+      state.model = spec.model;
+      state.modelRequested = spec.model;
+      state.modelUsed = spec.model;
+      state.effort = spec.effort;
     } catch (error) {
       const msg = errorMessage(error);
       runtime.diagnostic(`invalid spec: ${msg}`);
@@ -794,35 +747,6 @@ async function runMainWithArgs(state, parsedArguments) {
       state.errorReason = msg;
       return emitReceipt(state);
     }
-
-    let profile;
-  try {
-    profile = parseRoutingProfile(await readFile(ROUTING_PROFILE_PATH, "utf8"));
-    const verdict = validateSceneSpec(
-      {
-        scene: spec.scene,
-        mode: spec.mode,
-        model: spec.rawModel,
-        effort: spec.rawEffort,
-        escalateReason: spec.escalate_reason,
-      },
-      profile,
-    );
-    if (!verdict.valid) throw new Error(verdict.message);
-    spec.model = verdict.effectiveModel;
-    spec.effort = verdict.effectiveEffort;
-    state.escalated = verdict.escalated;
-    state.model = spec.model;
-    state.modelUsed = spec.model;
-    state.effort = spec.effort;
-    if (spec.rawModel === undefined) state.modelRequested = spec.model;
-  } catch (error) {
-    const msg = `routing profile ${ROUTING_PROFILE_PATH}: ${errorMessage(error)}`;
-    runtime.diagnostic(`invalid spec: ${msg}`);
-    state.errorClass = "spec_invalid";
-    state.errorReason = msg;
-    return emitReceipt(state);
-  }
 
   try {
     spec.images = await resolveAndCheckImages(spec.images, state.cwd);
@@ -901,12 +825,10 @@ async function runMainWithArgs(state, parsedArguments) {
   const baseline = await collectChangedFiles(runtime, state.cwd);
   state.dirtyBaseline = baseline.failed ? null : baseline.files.length > 0;
 
-  let promptPath;
   try {
     const slug = path.basename(parsedArguments.specPath, ".json");
-    const prompt = `[车道] ${spec.title ?? slug}\n\n${preamble}\n\n${renderPrompt(spec)}`;
-    promptPath = await writePromptFile(prompt);
-    const promptContents = await readFile(promptPath);
+    const displayTitle = spec.title ?? (deriveTitle(spec.objective) || slug);
+    const promptContents = Buffer.from(`[车道] ${displayTitle}\n\n${preamble}\n\n${renderPrompt(spec)}`, "utf8");
     progress.phase = "cli";
     refreshRunningMarker();
     const codexResult = await executeCodex(spec, state.cwd, promptContents);
@@ -922,10 +844,6 @@ async function runMainWithArgs(state, parsedArguments) {
   } catch (error) {
     runtime.diagnostic(`codex execution failed: ${errorMessage(error)}`);
     state.errorClass = "codex_failed";
-  } finally {
-    if (promptPath !== undefined) {
-      await removePromptFile(promptPath);
-    }
   }
 
   let changedFilesResult = await collectChangedFiles(runtime, state.cwd);
@@ -959,7 +877,7 @@ async function runMainWithArgs(state, parsedArguments) {
         && parseReviewFindings(state.codexFinalMessage ?? "").verdict === null
       ) {
         state.errorClass = "empty_report";
-        state.errorReason = "review report line 1 must declare ACCEPT, ACCEPT-WITH-REWORK, or REJECT";
+        state.errorReason = "review report first non-empty line must declare ACCEPT, ACCEPT-WITH-REWORK, or REJECT";
       } else if (spec.mode === "implement"
         && spec.files.length > 0 && state.changedFiles.length === 0) {
         state.errorClass = "no_diff";

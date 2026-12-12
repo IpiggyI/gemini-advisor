@@ -56,7 +56,7 @@ async function run(killMode) {
   for (const folder of [scripts, preambles, cwd, homeDir]) fs.mkdirSync(folder, {recursive: true});
   const runner = path.join(scripts, 'run-codex.mjs');
   fs.copyFileSync(path.join(root, 'plugins', 'gemini-advisor', 'plugin.json'), path.join(pluginRoot, 'plugin.json'));
-  for (const name of ['run-codex.mjs', 'routing-profile.mjs', 'runner-common.mjs', 'telemetry.mjs']) {
+  for (const name of ['run-codex.mjs', 'routing-profile.mjs', 'runner-common.mjs']) {
     fs.copyFileSync(path.join(root, 'plugins', 'gemini-advisor', 'scripts', name), path.join(scripts, name));
   }
   const table = '| Scene | Mode | Default | Escalation |\n|---|---|---|---|\n' +
@@ -94,6 +94,7 @@ async function run(killMode) {
     const code = await new Promise(resolve => child.once('close', resolve));
     const elapsed = Date.now() - started;
     const receipt = JSON.parse(stdout);
+    assert.equal(fs.existsSync(path.join(homeDir, '.gemini-advisor', 'telemetry.jsonl')), false);
     assert.equal(code, killMode ? 1 : 0, stderr);
     assert.equal(receipt.error_class, killMode ? 'timeout' : 'complete', stderr);
     assert.equal(receipt.model_used, 'gpt-6.3-astra');

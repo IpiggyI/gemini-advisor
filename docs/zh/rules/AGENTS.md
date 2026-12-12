@@ -1,5 +1,5 @@
-# Gemini Advisor 编排兜底规则
+# Gemini Advisor 编排规则
 
-1. 直接修改交付物前，须先输出编程阶段 `Unit: <slug> who=self basis=<reason>` 行，或先完成已批准的 `exit_plan_mode` 规划。
-2. 独立后端实现、宽范围探索阅读及正确性关键审查，优先使用原生 `research`（`invoke_subagent`）、`codex` MCP 工具（`advisor_dispatch`、`advisor_review`）或 `scripts/dispatch.mjs`，不要默认全量自写。
-3. 仅当存在两个及以上互不重叠的可写独立模块时，才自主启用原生 `swarm`（`workspace: "share"`）并行落地；轻量级壳桥接 worker 优先使用 `gemini-4-hydrogen[high]`。
+1. 直接改交付物前，公开声明编程单元 `Unit: <slug> who=self basis=<reason>` 或先通过 `exit_plan_mode` 审批。
+2. 按 `delegation-card.md` 决策。宽读取交原生 `research`，独立实现交 `advisor_dispatch`（`scene=work`），关键审查交 `advisor_review`。无 MCP 时用 `scripts/dispatch.mjs`。
+3. 仅在并发写入互不重叠的模块时启用 `swarm`（`workspace: "share"`）。隔离前先查 `lanes-swarm.md`。

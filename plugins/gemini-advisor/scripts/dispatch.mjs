@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { access, mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -12,6 +12,7 @@ import {
   SAFE_SPEC_HASH_RE,
   STATE_DIR_NAME,
   collectReviewDiff,
+  deriveTitle,
   errorMessage,
   hashSpec,
   parseReviewFindings,
@@ -20,7 +21,7 @@ import {
   truncateMarkdown,
   validateTitle,
 } from "./runner-common.mjs";
-import { SCENES, parseRoutingProfile, validateSceneSpec } from "./routing-profile.mjs";
+import { SCENES, loadRoutingProfile, validateSceneSpec } from "./routing-profile.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_ROOT = path.resolve(SCRIPT_DIR, "..");
@@ -148,7 +149,7 @@ function normalizeStringList(value, name) {
   });
 }
 
-function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode, mainSessionId) {
+function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode) {
   const sections = [sceneTemplate, `## Task Objective\n${input.objective.trim()}`];
   if (diffAttachment.inlineText) {
     sections.push(
@@ -182,10 +183,34 @@ function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode, m
   if (input.timeout_sec !== undefined) spec.timeout_sec = input.timeout_sec;
   if (input.idle_timeout_sec !== undefined) spec.idle_timeout_sec = input.idle_timeout_sec;
   if (input.resume_session_id !== undefined) spec.resume_session_id = input.resume_session_id;
-  if (input.title !== undefined) spec.title = input.title;
-  if (mainSessionId) spec.main_session_id = mainSessionId;
+  if (input.title) spec.title = input.title;
 
   return spec;
+}
+
+async function countCompletedReviewRounds(cwd, resumeSessionId) {
+  const directory = path.join(cwd, STATE_DIR_NAME, "receipts");
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return 0;
+    throw error;
+  }
+  let count = 0;
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    try {
+      const receipt = JSON.parse(await readFile(path.join(directory, entry.name), "utf8"));
+      if (receipt?.scene === "review" && receipt.error_class === "complete"
+        && (receipt.codex_session_id === resumeSessionId || receipt.resumed_from === resumeSessionId)) {
+        count += 1;
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+    }
+  }
+  return count;
 }
 
 export async function prepareDispatch(rawInput) {
@@ -228,21 +253,16 @@ export async function prepareDispatch(rawInput) {
     }
   }
   if (rawInput.profile !== undefined) requireString(rawInput.profile, "profile", { nonEmpty: true });
-  if (rawInput.title !== undefined) {
-    requireString(rawInput.title, "title", { nonEmpty: true });
-    validateTitle(rawInput.title);
-  }
+  if (rawInput.title !== undefined) validateTitle(rawInput.title);
+  const effectiveTitle = rawInput.title ?? deriveTitle(objective);
   if (rawInput.resume_session_id !== undefined) {
     requireString(rawInput.resume_session_id, "resume_session_id", { nonEmpty: true });
-  }
-  if (rawInput.escalate_reason !== undefined) {
-    requireString(rawInput.escalate_reason, "escalate_reason", { nonEmpty: true });
   }
   if (rawInput.allow_stale_reuse_reason !== undefined) {
     requireString(rawInput.allow_stale_reuse_reason, "allow_stale_reuse_reason", { nonEmpty: true });
   }
 
-  const profile = parseRoutingProfile(await readFile(ROUTING_PROFILE_PATH, "utf8"));
+  const profile = await loadRoutingProfile(ROUTING_PROFILE_PATH);
   const verdict = validateSceneSpec(
     {
       scene,
@@ -254,6 +274,15 @@ export async function prepareDispatch(rawInput) {
   );
   if (!verdict.valid) {
     throw new Error(verdict.message);
+  }
+  if (scene === "review" && rawInput.resume_session_id !== undefined) {
+    const rounds = await countCompletedReviewRounds(cwd, rawInput.resume_session_id);
+    if (rounds >= 2) {
+      throw new Error("2-round review cap reached. Stop patching and escalate remaining blockers and options to the user.");
+    }
+    if (rounds === 1 && objective.trimStart().split(/[\r\n\u2028\u2029]/u, 1)[0].trim() !== "=== Round 2 ===") {
+      objective = `=== Round 2 ===\n${objective}`;
+    }
   }
   if (verdict.effectiveMode === "implement" && verification.length === 0) {
     throw new Error("scene work requires at least one non-empty verification command");
@@ -274,7 +303,6 @@ export async function prepareDispatch(rawInput) {
     diffAttachment = { ...collected, baseRef };
   }
 
-  const mainSessionId = rawInput.main_session_id ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? null;
   try {
     const normalizedInput = {
       scene,
@@ -293,7 +321,7 @@ export async function prepareDispatch(rawInput) {
       timeout_sec: rawInput.timeout_sec,
       idle_timeout_sec: rawInput.idle_timeout_sec,
       resume_session_id: rawInput.resume_session_id,
-      title: rawInput.title,
+      title: effectiveTitle,
     };
 
     const spec = buildPendingSpec(
@@ -301,7 +329,6 @@ export async function prepareDispatch(rawInput) {
       sceneTemplate,
       diffAttachment,
       verdict.effectiveMode,
-      mainSessionId,
     );
     const pendingDir = path.join(cwd, STATE_DIR_NAME, "pending");
     await mkdir(pendingDir, { recursive: true });
@@ -340,7 +367,6 @@ export async function prepareDispatch(rawInput) {
       awaitCommand: buildAwaitCommand(specHash, cwd),
       tempDiffPath: diffAttachment.tempDiffPath,
       force: Boolean(rawInput.force),
-      mainSessionId,
     };
   } catch (error) {
     if (diffAttachment.tempDiffPath) {
@@ -353,7 +379,6 @@ export async function prepareDispatch(rawInput) {
 function buildRunCodexArgs(prepared) {
   const args = [RUN_CODEX_PATH, "--spec", prepared.pendingPath, "--cwd", prepared.cwd];
   if (prepared.force) args.push("--force");
-  if (prepared.mainSessionId) args.push("--main-session-id", prepared.mainSessionId);
   if (prepared.tempDiffPath) args.push("--cleanup-file", prepared.tempDiffPath);
   return args;
 }
@@ -506,7 +531,6 @@ function parseCliArgs(argv) {
     "--escalate-reason",
     "--allow-stale-reuse-reason",
     "--title",
-    "--main-session-id",
     "--timeout-sec",
     "--idle-timeout-sec",
     "--service-tier",
@@ -602,9 +626,6 @@ function parseCliArgs(argv) {
         break;
       case "--title":
         input.title = val;
-        break;
-      case "--main-session-id":
-        input.main_session_id = val;
         break;
       case "--timeout-sec":
         input.timeout_sec = Number(val);

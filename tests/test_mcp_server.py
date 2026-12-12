@@ -12,6 +12,8 @@ import threading
 import time
 from pathlib import Path
 
+from test_runner_contract import check_routing, routing_fixture
+
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = REPO_ROOT / "plugins" / "gemini-advisor"
@@ -44,7 +46,6 @@ def setup_plugin_fixture(tmp):
         "run-codex.mjs",
         "runner-common.mjs",
         "routing-profile.mjs",
-        "telemetry.mjs",
     ):
         shutil.copy2(PLUGIN_ROOT / "scripts" / name, scripts / name)
 
@@ -157,7 +158,7 @@ def make_env(tmp, bin_dir, extra=None):
     return env, home
 
 
-def case_protocol_tools_doctor_and_injection():
+def case_protocol_tools_doctor_and_dispatch():
     with tempfile.TemporaryDirectory() as tmp:
         plugin = setup_plugin_fixture(tmp)
         bin_dir = Path(tmp) / "bin"
@@ -185,11 +186,18 @@ def case_protocol_tools_doctor_and_injection():
             listed = client.request(3, "tools/list")
             tools = {t["name"]: t for t in listed["result"]["tools"]}
             assert set(tools) == {"advisor_dispatch", "advisor_review", "advisor_status", "advisor_doctor"}, tools
+            for tool in tools.values():
+                schema = tool["inputSchema"]
+                assert "_injected_conv_id" not in schema["properties"], tool
+                assert schema["additionalProperties"] is False, tool
             assert tools["advisor_dispatch"]["annotations"]["readOnlyHint"] is False
             for ro in ("advisor_review", "advisor_status", "advisor_doctor"):
                 assert tools[ro]["annotations"]["readOnlyHint"] is True, ro
-            for tool in tools.values():
-                assert "_injected_conv_id" in tool["inputSchema"]["properties"], tool["name"]
+            assert tools["advisor_dispatch"]["inputSchema"]["required"] == ["scene", "objective"]
+            assert tools["advisor_review"]["inputSchema"]["required"] == ["objective"]
+            for name in ("advisor_dispatch", "advisor_review"):
+                description = tools[name]["inputSchema"]["properties"]["title"]["description"].lower()
+                assert all(term in description for term in ("session list", "single line", "80", "objective")), description
             assert "verification" not in tools["advisor_review"]["inputSchema"]["properties"]
 
             # advisor_doctor: read-only, runs ONLY `codex --version`, never leaks env canary.
@@ -209,7 +217,7 @@ def case_protocol_tools_doctor_and_injection():
             codex_calls = [json.loads(line) for line in call_log.read_text(encoding="utf-8").splitlines()]
             assert codex_calls == [["--version"]], codex_calls
 
-            # advisor_dispatch (default async: true) propagates _injected_conv_id as main_session_id.
+            # advisor_dispatch defaults to async execution.
             disp_resp = client.request(5, "tools/call", {
                 "name": "advisor_dispatch",
                 "arguments": {
@@ -217,7 +225,6 @@ def case_protocol_tools_doctor_and_injection():
                     "cwd": str(cwd),
                     "objective": "Apply change",
                     "verification": ["true"],
-                    "_injected_conv_id": "conv-injected-77",
                 },
             })
             assert disp_resp["result"]["isError"] is False, disp_resp
@@ -231,9 +238,7 @@ def case_protocol_tools_doctor_and_injection():
             )
             assert wait_res.returncode == 0, wait_res.stderr
 
-            telemetry_lines = (home / ".gemini-advisor" / "telemetry.jsonl").read_text(encoding="utf-8").splitlines()
-            receipt_events = [json.loads(ln) for ln in telemetry_lines if json.loads(ln).get("spec_hash") == spec_hash]
-            assert receipt_events and receipt_events[-1]["main_session_id"] == "conv-injected-77", receipt_events
+            assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
 
             # advisor_review auto-collects diff by default and skips when no_diff=true.
             rev1 = client.request(6, "tools/call", {
@@ -242,13 +247,22 @@ def case_protocol_tools_doctor_and_injection():
             })
             assert rev1["result"]["isError"] is False, rev1
             assert "diff --git a/app.py" in prompt_log.read_text(encoding="utf-8")
+            assert prompt_log.read_text().startswith("[车道] Review changes\n")
 
             rev2 = client.request(7, "tools/call", {
                 "name": "advisor_review",
-                "arguments": {"cwd": str(cwd), "objective": "Review without diff", "no_diff": True, "async": False},
+                "arguments": {"cwd": str(cwd), "objective": "\n=== Round 2 ===\nReview without diff",
+                              "resume_session_id": "mcp-codex-sess-1", "no_diff": True, "async": False},
             })
             assert rev2["result"]["isError"] is False, rev2
             assert "diff --git a/app.py" not in prompt_log.read_text(encoding="utf-8")
+            assert prompt_log.read_text().startswith("[车道] Review without diff\n")
+            assert prompt_log.read_text().count("=== Round 2 ===") == 1
+            rev3 = client.request(72, "tools/call", {
+                "name": "advisor_review",
+                "arguments": {"cwd": str(cwd), "objective": "Again", "resume_session_id": "mcp-codex-sess-1"},
+            })
+            assert rev3["result"]["isError"] and "2-round" in rev3["result"]["content"][0]["text"], rev3
 
             # advisor_review rejects verification commands (must stay read-only).
             rev_bad = client.request(71, "tools/call", {
@@ -280,7 +294,7 @@ def case_protocol_tools_doctor_and_injection():
         finally:
             code = client.close()
             assert code == 0, (code, client.stderr_lines)
-    print("ASSERT mcp protocol: tools/list + doctor readonly + _injected_conv_id + review + status + EOF exit 0")
+    print("ASSERT mcp protocol: tools/list + doctor readonly + async dispatch + review + status + EOF exit 0")
 
 
 def case_async_false_timeout_fallback_and_clean_eof():
@@ -370,8 +384,33 @@ def case_async_false_timeout_fallback_and_clean_eof():
     print("ASSERT mcp async:false fallback + stdin EOF clean exit verified")
 
 
+def case_routing():
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd, bin_dir, extra = routing_fixture(tmp)
+        server = setup_plugin_fixture(tmp) / "scripts" / "mcp-server.mjs"
+        env, _ = make_env(tmp, bin_dir, extra)
+        client = McpClient(server, env)
+        try:
+            def invoke(overrides):
+                args = {"cwd": str(cwd), "objective": "Review", "async": False, **overrides}
+                name = "advisor_review"
+                if "model" in overrides:
+                    name = "advisor_dispatch"
+                    args["scene"] = "review"
+                result = client.request(1, "tools/call", {"name": name, "arguments": args})["result"]
+                payload = json.loads(result["content"][0]["text"])
+                if result["isError"]:
+                    return payload["error"]
+                return json.loads(Path(payload["receipt_path"]).read_text())
+
+            check_routing(invoke, env)
+        finally:
+            client.close()
+
+
 CASES = [
-    ("mcp protocol, tools, doctor, review, status, injection", case_protocol_tools_doctor_and_injection),
+    ("routing contract", case_routing),
+    ("mcp protocol, tools, doctor, review, status, dispatch", case_protocol_tools_doctor_and_dispatch),
     ("mcp async:false fallback and clean stdin EOF", case_async_false_timeout_fallback_and_clean_eof),
 ]
 
