@@ -1,6 +1,6 @@
 # 04：git 采集器、宿主适配层与会话基线
 
-Status: ready-for-agent
+Status: resolved
 
 **前置阻塞：** 02
 
@@ -29,3 +29,4 @@ Status: ready-for-agent
     - 未跟踪的软链接，Python 侧计算版本，Node 侧跳过，这类文件无法被审查覆盖；
     - `spec_files` 只去掉前导的 `./`，写成绝对路径时对应不到单元，R3 也就失效。
   - 规格第 3.1 节改为 `files=` 相对于工作区根。
+- **2026-12-15**：WSL 与 Windows 实机冒烟通过（见规格“Batch checks”的“真实会话冒烟”），关闭。

@@ -1,6 +1,6 @@
 # 07：随包文档、中文孪生与决策记录
 
-Status: ready-for-agent
+Status: resolved
 
 **前置阻塞：** 05、06
 
@@ -26,3 +26,5 @@ Status: ready-for-agent
   - 待处理：`docs/agents/plugin-release.md` 的检查清单缺少 `test_gate_core_replay.py`、`test_gemini_adapter.py`、`test_read_gate.py`。该文件有椰椰未提交的其他改动，本轮未动，留待提交前确认。
 - **2026-12-15**：批量跨厂商审查两轮结束。第 2 轮两路仍各有一处阻断项，主会话已修复，未再送审，详见规格“Batch checks”。
 - **2026-12-15**：两处修复的窄范围复审：codex 车道，`gpt-6.3-astra[medium]`，新会话 `01a27a22-4ac1-7640-8516-9b52e7a55fd5`，回执 `c16b816c1564d2997bc7b2df6fde32cdf99addbb06452bd9b8656ab75e0cf16c`，结论 `ACCEPT`，无阻断项。回执标为 `verification_failed`，原因是合同把说明文字写进了 `verification`，运行器把它们当命令执行；评审本身运行的三个测试退出码均为 0。
+- **2026-12-15**：椰椰同意后，`docs/agents/plugin-release.md` 的检查清单已加入 `test_read_gate.py`、`test_gemini_adapter.py`、`test_gate_core_replay.py`。该文件另有椰椰自己的未提交改动，所以没有进第 2 步的提交。
+- **2026-12-15**：WSL 与 Windows 实机冒烟通过（见规格“Batch checks”的“真实会话冒烟”），关闭。

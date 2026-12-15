@@ -1,6 +1,6 @@
 # 02：共用核心模块的纯函数部分与回放用例
 
-Status: ready-for-agent
+Status: resolved
 
 **前置阻塞：** 无（规格已批准）
 
@@ -33,3 +33,4 @@ Status: ready-for-agent
     - 口令 `批准P3` 不带空格也接受。
   - 交给工单 03 返工：回执带上契约的 `files`，供适配层把回执对应到单元。
   - 建议，不阻断：R1 的 Gemini 口径扩展名少了 `.ndjson`、`.tsv`、`.out`、`.err`；分工表里有格式错误的行时，拒绝原因没有指明是哪一行。
+- **2026-12-15**：WSL 与 Windows 实机冒烟通过（见规格“Batch checks”的“真实会话冒烟”），关闭。

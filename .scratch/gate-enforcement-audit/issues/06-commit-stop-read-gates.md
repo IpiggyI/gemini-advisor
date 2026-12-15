@@ -1,6 +1,6 @@
 # 06：提交入口、收尾关口与读取记录
 
-Status: ready-for-agent
+Status: resolved
 
 **前置阻塞：** 02、04、05
 
@@ -25,3 +25,4 @@ Status: ready-for-agent
   - 建议，不阻断：
     - Windows 上仓库键整串小写，读取记录的“已有会话改动”比较用的是原大小写路径，这类文件不会被标为豁免。只影响只记录数据。
     - `ByteOffset` 显式为 `null` 时估算会抛异常，这次读取不记录，只告警。
+- **2026-12-15**：WSL 与 Windows 实机冒烟通过（见规格“Batch checks”的“真实会话冒烟”），关闭。

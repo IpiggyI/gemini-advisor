@@ -1,6 +1,6 @@
 # 05：写入关口与计划关口接线
 
-Status: ready-for-agent
+Status: resolved
 
 **前置阻塞：** 02、04
 
@@ -22,3 +22,4 @@ Status: ready-for-agent
     - 同一场景下，`load_session` 的替代状态标成 `lazy`，创建时间取当前时刻。这个截止点每次调用都往后移，所有批准都被作废。替代状态不落盘，现改为 `unavailable`，不再截止。
     - `tests/test_edit_gate.py` 新增 `without_git`：去掉任一处修复，这个用例都会失败。
   - 建议，不阻断：拒绝原因去掉了旧版的 `gemini-advisor edit gate:` 前缀，用户看不出是哪个钩子拒绝的。
+- **2026-12-15**：WSL 与 Windows 实机冒烟通过（见规格“Batch checks”的“真实会话冒烟”），关闭。
