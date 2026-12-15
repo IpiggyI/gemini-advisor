@@ -1,7 +1,8 @@
-"""PreToolUse(run_command) hook: block runner polling."""
-import json
+"""PreToolUse(run_command) hook: check runner polling and Git acceptance."""
 import re
-import sys
+
+import gate_core
+import gemini_adapter as adapter
 
 OUR_SCRIPTS = ("run-codex.mjs", "dispatch.mjs", "wait-receipt.mjs")
 WRAPPER_WORDS = frozenset({"!", "time", "exec", "env", "if", "then", "do", "elif", "else", "{", "("})
@@ -10,11 +11,11 @@ ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
 
 
 def _allow():
-    sys.stdout.write(json.dumps({"decision": "allow"}) + "\n")
+    adapter.emit({"decision": "allow"})
 
 
 def _deny(reason):
-    sys.stdout.write(json.dumps({"decision": "deny", "reason": f"gemini-advisor command gate: {reason}"}, ensure_ascii=False) + "\n")
+    adapter.emit({"decision": "deny", "reason": f"gemini-advisor command gate: {reason}"})
 
 
 NODE_VALUE_FLAGS = frozenset({"-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--env-file"})
@@ -152,27 +153,33 @@ def _inspect_command_line(command_line):
     return runs_our_script, found_poll_words
 
 
-def _handle_run_command(args):
+def _handle_run_command(data, args):
     cmd = args.get("CommandLine")
-    if not isinstance(cmd, str) or not any(script in cmd for script in OUR_SCRIPTS):
+    if not isinstance(cmd, str):
         _allow()
         return
 
-    runs_our_script, poll_words = _inspect_command_line(cmd)
+    runs_our_script, poll_words = False, set()
+    if any(script in cmd for script in OUR_SCRIPTS):
+        runs_our_script, poll_words = _inspect_command_line(cmd)
     if runs_our_script and poll_words:
         _deny(
             "do not poll runner scripts with `sleep`/`while`/`until`/`pgrep`; use `dispatch.mjs --async` and run `wait-receipt.mjs` with `WaitMsBeforeAsync: 500`, then end the turn to wait for completion."
         )
         return
+    if gate_core.is_commit_attempt(cmd):
+        session = adapter.load_session(data)
+        if session is not None:
+            result = gate_core.command_gate(gate_core.evaluate(session), cmd)
+            adapter.apply_state_patch(data, result["state_patch"])
+            if result["decision"] == "deny":
+                _deny(result["reason"])
+                return
     _allow()
 
 
 def main():
-    try:
-        data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    except Exception:
-        _allow()
-        return
+    data = adapter.read_input()
     if not isinstance(data, dict):
         _allow()
         return
@@ -182,7 +189,7 @@ def main():
     args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
 
     if tool_name == "run_command":
-        _handle_run_command(args)
+        _handle_run_command(data, args)
     else:
         _allow()
 

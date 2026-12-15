@@ -16,6 +16,7 @@ import {
   acquireRunningMarker,
   captureProcess,
   collectChangedFiles,
+  collectWorkSnapshot,
   createDeadlineTimer,
   deriveTitle,
   errorMessage,
@@ -49,6 +50,7 @@ const PREAMBLE_PATH = path.join(PREAMBLE_DIR, "lane-preamble.md");
 const REPORT_PREAMBLE_PATH = path.join(PREAMBLE_DIR, "lane-preamble-report.md");
 const ROUTING_PROFILE_PATH = path.join(PREAMBLE_DIR, "routing-profile.md");
 const SPEC_KEYS = new Set([
+  "coverage_snapshot",
   "scene",
   "mode",
   "objective",
@@ -188,6 +190,7 @@ function normalizeSpec(value) {
 
   return {
     scene: value.scene,
+    coverage_snapshot: value.coverage_snapshot,
     mode,
     objective: value.objective,
     files: value.files,
@@ -582,6 +585,7 @@ function initialState(startedAt) {
     errorReason: null,
     errorNextAction: null,
     dirtyBaseline: null,
+    specFiles: [],
     changedFiles: [],
     verification: [],
     codexFinalMessage: null,
@@ -632,7 +636,10 @@ function buildReceipt(state) {
     reason,
     next_action,
     dirty_baseline: state.dirtyBaseline,
+    spec_files: state.specFiles,
     changed_files: state.changedFiles,
+    coverage_snapshot: state.coverageSnapshot,
+    work_snapshot: state.workSnapshot,
     verification: state.verification,
     codex_final_message: state.codexFinalMessage,
   };
@@ -663,6 +670,9 @@ async function loadSpec(specPath, state) {
   const value = JSON.parse(raw.toString("utf8"));
   state.scene = typeof value?.scene === "string" ? value.scene : null;
   state.mode = typeof value?.mode === "string" ? value.mode : null;
+  if (Array.isArray(value?.files) && value.files.every((file) => typeof file === "string")) {
+    state.specFiles = value.files;
+  }
   state.rawSpecObjective = typeof value?.objective === "string" ? value.objective : null;
   return normalizeSpec(value);
 }
@@ -715,6 +725,7 @@ async function runMainWithArgs(state, parsedArguments) {
     try {
       spec = await loadSpec(parsedArguments.specPath, state);
       state.scene = spec.scene;
+      if (spec.scene === "review") state.coverageSnapshot = spec.coverage_snapshot;
       state.mode = spec.mode;
       state.allowStaleReuseReason = spec.allow_stale_reuse_reason;
       state.service_tier = spec.service_tier;
@@ -847,8 +858,9 @@ async function runMainWithArgs(state, parsedArguments) {
     state.errorClass = "codex_failed";
   }
 
-  let changedFilesResult = await collectChangedFiles(runtime, state.cwd);
-  state.changedFiles = changedFilesResult.files;
+  if (spec.mode === "report" || state.errorClass !== null || interruption.signal.aborted) {
+    state.changedFiles = (await collectChangedFiles(runtime, state.cwd)).files;
+  }
   if (interruption.signal.aborted) state.errorClass = "interrupted";
   if (state.errorClass !== "preparation_stalled"
     && state.errorClass !== "timeout"
@@ -857,19 +869,27 @@ async function runMainWithArgs(state, parsedArguments) {
     progress.phase = "verifying";
     refreshRunningMarker();
     state.verification = await runVerification(runtime, spec.verification, state.cwd, state.specHash);
-    if (spec.mode === "report" && spec.verification.length > 0) {
-      changedFilesResult = await collectChangedFiles(runtime, state.cwd);
-      state.changedFiles = changedFilesResult.files;
+    const verified = state.verification.every((result) => result.exit_code === 0);
+    if ((spec.mode === "report" && spec.verification.length > 0)
+      || (spec.scene === "work" && state.errorClass === null && !verified)) {
+      state.changedFiles = (await collectChangedFiles(runtime, state.cwd)).files;
+    } else if (spec.scene === "work" && state.errorClass === null) {
+      try {
+        const work = await collectWorkSnapshot(runtime, state.cwd);
+        state.changedFiles = work.files;
+        if (work.files.length || !spec.files.length) state.workSnapshot = work.snapshot;
+      } catch (error) {
+        runtime.diagnostic(`work snapshot failed: ${errorMessage(error)}`);
+        state.errorClass = "git_status_failed";
+      }
     }
     // shortcut: report mode skips unexpected_diff when the tree was dirty at start, and never raises git_status_failed; ceiling: a lane write on an already-dirty or non-git tree goes undetected (the read-only sandbox is the only guard); replace when: a report-mode lane writes under dirty_baseline true or when git is unavailable, or implement mode misreports because of pre-existing dirt twice.
     if (spec.mode === "report" && state.changedFiles.length > 0 && state.dirtyBaseline !== true) {
       state.errorClass = "unexpected_diff";
     }
     if (state.errorClass === null) {
-      if (!state.verification.every((result) => result.exit_code === 0)) {
+      if (!verified) {
         state.errorClass = "verification_failed";
-      } else if (changedFilesResult.failed && spec.mode !== "report") {
-        state.errorClass = "git_status_failed";
       } else if (spec.mode === "report" && !(state.codexFinalMessage ?? "").trim()) {
         state.errorClass = "empty_report";
       } else if (

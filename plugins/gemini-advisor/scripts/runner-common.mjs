@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 // Cooldown, long-prompt temp-file fallback, and review auto-diff patterns follow agent-cast (MIT).
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, readlink, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
@@ -144,19 +144,24 @@ export function monitorProcess(runtime, child, onExit = () => {}) {
 }
 
 export async function captureProcess(runtime, command, args, options = {}, timeoutMs = null) {
+  const { input, ...spawnOptions } = options;
   let child;
   try {
-    child = spawn(command, args, { windowsHide: true, ...options, stdio: ["ignore", "pipe", "pipe"] });
+    child = spawn(command, args, { windowsHide: true, ...spawnOptions, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
   } catch (error) {
     return { code: null, stdout: "", stderr: "", error };
   }
 
   let stdout = "";
   let stderr = "";
-  let timeoutError = null;
+  let processError = null;
+  if (child.stdin) {
+    child.stdin.on("error", (error) => { processError ??= error; });
+    child.stdin.end(input);
+  }
   const lifecycle = monitorProcess(runtime, child);
   const timer = timeoutMs === null ? null : setTimeout(() => {
-    timeoutError = new Error(`${command} termination deadline reached`);
+    processError = new Error(`${command} termination deadline reached`);
     lifecycle.stop();
     child.kill("SIGKILL");
   }, timeoutMs);
@@ -166,7 +171,7 @@ export async function captureProcess(runtime, command, args, options = {}, timeo
   child.stderr.on("data", (chunk) => { stderr += chunk; });
   const result = await lifecycle.done;
   clearTimeout(timer);
-  return { code: result.code, stdout, stderr, error: timeoutError ?? result.spawnError };
+  return { code: result.code, stdout, stderr, error: processError ?? result.spawnError };
 }
 
 export async function killProcessTree(runtime, child) {
@@ -257,75 +262,216 @@ function formatUntrackedDiff(relPath, contentBuffer) {
   return `${header}@@ -0,0 +1,${lines.length} @@\n${body}\n`;
 }
 
-export async function collectReviewDiff(runtime, cwd, baseRef = "HEAD") {
-  const chunks = [];
-  const tracked = await captureProcess(
-    runtime,
-    "git",
-    ["--no-optional-locks", "-C", cwd, "-c", "core.quotePath=false", "diff", baseRef],
-    {},
-    15_000,
-  );
-  if (tracked.error || tracked.code !== 0) {
-    const detail = tracked.error ? errorMessage(tracked.error) : (tracked.stderr.trim() || `exit ${tracked.code}`);
-    throw new Error(`git diff ${baseRef} failed: ${detail}`);
+async function git(runtime, root, args, input) {
+  const result = await captureProcess(runtime, "git", [
+    "--no-optional-locks", "--literal-pathspecs", "-C", root, "-c", "core.quotePath=false", ...args,
+  ], { input }, 15_000);
+  if (result.error || result.code !== 0) {
+    const detail = result.error ? errorMessage(result.error) : (result.stderr.trim() || `exit ${result.code}`);
+    throw new Error(`git ${args[0]} failed: ${detail}`);
   }
-  if (tracked.stdout.trim()) {
-    chunks.push(tracked.stdout.trimEnd());
-  }
+  return result.stdout;
+}
 
-  const untracked = await captureProcess(
-    runtime,
-    "git",
-    ["--no-optional-locks", "-C", cwd, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard", "-z"],
-    {},
-    15_000,
-  );
-  if (untracked.error || untracked.code !== 0) {
-    const detail = untracked.error ? errorMessage(untracked.error) : (untracked.stderr.trim() || `exit ${untracked.code}`);
-    throw new Error(`git ls-files untracked failed: ${detail}`);
-  }
-  if (untracked.stdout) {
-    const realCwd = await realpath(cwd);
-    const relPaths = untracked.stdout.split("\0").filter(Boolean);
-    for (const rel of relPaths) {
-      if (rel.startsWith(`${STATE_DIR_NAME}/`) || rel === STATE_DIR_NAME) continue;
-      const fullPath = path.join(cwd, rel);
-      let info;
-      try {
-        info = await lstat(fullPath);
-      } catch (error) {
-        if (error?.code === "ENOENT") continue;
-        throw new Error(`cannot inspect untracked file ${rel}: ${errorMessage(error)}`);
+async function repoKey(dir) {
+  const key = (await realpath(dir)).replaceAll("\\", "/");
+  return process.platform === "win32" ? key.toLowerCase() : key;
+}
+
+async function repositoryRoot(runtime, cwd) {
+  const result = await captureProcess(runtime, "git", ["-C", cwd, "rev-parse", "--show-toplevel"]);
+  if (result.error) throw result.error;
+  return repoKey(result.code === 0 && path.isAbsolute(result.stdout.trimEnd()) ? result.stdout.trimEnd() : cwd);
+}
+
+async function sessionRepos(runtime, cwd, root) {
+  const directories = new Set([path.join(cwd, STATE_DIR_NAME, "state"), path.join(root, STATE_DIR_NAME, "state"),
+    path.join(tmpdir(), "gemini-advisor-state")]);
+  for (const dir of directories) {
+    try {
+      const pointer = JSON.parse(await readFile(path.join(dir, "current-baseline.json"), "utf8"));
+      const { repos } = JSON.parse(await readFile(path.resolve(dir, pointer.state_file), "utf8"));
+      if (!Object.keys(repos).some((key) => key === root || key.startsWith(`${root}/`))) continue;
+      for (const [key, { head_oid: oid, dirty }] of Object.entries(repos)) {
+        if (!path.isAbsolute(key) || (oid !== null && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(oid))
+          || !dirty || typeof dirty !== "object" || Array.isArray(dirty)) {
+          throw new Error("Invalid repository baseline");
+        }
       }
-      if (info.isSymbolicLink() || !info.isFile()) continue;
-      let realFile;
-      try {
-        realFile = await realpath(fullPath);
-      } catch (error) {
-        if (error?.code === "ENOENT") continue;
-        throw new Error(`cannot resolve untracked file ${rel}: ${errorMessage(error)}`);
-      }
-      if (!realFile.startsWith(`${realCwd}${path.sep}`) && realFile !== realCwd) continue;
-      const buf = await readFile(realFile);
-      chunks.push(formatUntrackedDiff(rel, buf).trimEnd());
+      return repos;
+    } catch (error) {
+      if (error.code !== "ENOENT") runtime.diagnostic(`cannot read session baseline: ${errorMessage(error)}`);
     }
   }
+  return null;
+}
+
+const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "__pycache__", STATE_DIR_NAME]);
+
+async function discoverRepos(root) {
+  const roots = new Set();
+  async function visit(dir, depth) {
+    const entries = await readdir(dir, { withFileTypes: true });
+    if (entries.some((entry) => entry.name === ".git" && (entry.isFile() || entry.isDirectory()))) {
+      roots.add(await repoKey(dir));
+    }
+    if (depth === 2) return;
+    for (const entry of entries) {
+      if (entry.isDirectory() && !entry.isSymbolicLink() && !SKIP_DIRS.has(entry.name)) {
+        await visit(path.join(dir, entry.name), depth + 1);
+      }
+    }
+  }
+  await visit(root, 0);
+  return roots.size ? [...roots] : [root];
+}
+
+function pathsForRepo(paths, root, roots) {
+  const nested = roots.filter((key) => key.startsWith(`${root}/`)).map((key) => key.slice(root.length + 1));
+  return paths.filter((rel) => rel && !rel.endsWith("/") && !rel.startsWith(`${STATE_DIR_NAME}/`)
+    && !nested.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`)));
+}
+
+async function worktreeVersions(runtime, root, paths, untracked = new Set()) {
+  const versions = new Map();
+  const regular = [];
+  for (const rel of paths) {
+    const file = path.join(root, rel);
+    try {
+      const info = await lstat(file);
+      if (info.isSymbolicLink()) {
+        if (!untracked.has(rel)) versions.set(rel, (await git(runtime, root, ["hash-object", "--stdin"], await readlink(file))).trim());
+      } else if (info.isFile() && (await repoKey(file)).startsWith(`${root}/`)) {
+        regular.push(rel);
+      } else if (info.isDirectory() && !untracked.has(rel)) {
+        versions.set(rel, "<deleted>");
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") {
+        throw new Error(`cannot inspect ${untracked.has(rel) ? "untracked " : ""}file ${rel}: ${errorMessage(error)}`);
+      }
+      if (!untracked.has(rel)) versions.set(rel, "<deleted>");
+    }
+  }
+  if (regular.length) {
+    const input = regular.map((rel) => JSON.stringify(rel)).join("\n") + "\n";
+    const hashes = (await git(runtime, root, ["hash-object", "--stdin-paths"], input)).trim().split("\n");
+    if (hashes.length !== regular.length || hashes.some((oid) => !oid)) throw new Error("Missing worktree blob id");
+    regular.forEach((rel, i) => versions.set(rel, hashes[i]));
+  }
+  return versions;
+}
+
+export async function collectWorkSnapshot(runtime, cwd) {
+  const root = await repositoryRoot(runtime, cwd);
+  const roots = await discoverRepos(root);
+  const repos = {};
+  const files = [];
+  for (const key of roots) {
+    const output = await git(runtime, key, ["status", "--porcelain", "-z", "--no-renames", "-uall"]);
+    const names = output.includes("\0") ? output.split("\0").map((line) => line.slice(3)) : parseChangedFiles(output);
+    const paths = pathsForRepo(names, key, roots);
+    const versions = await worktreeVersions(runtime, key, paths);
+    repos[key] = { files: Object.fromEntries(versions) };
+    for (const rel of versions.keys()) files.push(path.relative(root, path.join(key, rel)).replaceAll("\\", "/"));
+  }
+  return { files, snapshot: { repos } };
+}
+
+function objectIds(output, field) {
+  const ids = new Map();
+  for (const entry of output.split("\0")) {
+    const tab = entry.indexOf("\t");
+    if (tab < 0) continue;
+    const fields = entry.slice(0, tab).split(" ");
+    ids.set(entry.slice(tab + 1), fields[field]);
+  }
+  return ids;
+}
+
+async function reviewCandidates(runtime, root, roots, baseline) {
+  const { head_oid: base, dirty } = baseline;
+  const run = (...args) => git(runtime, root, args);
+  const tree = base ?? (await git(runtime, root, ["hash-object", "-t", "tree", "--stdin"], "")).trim();
+  const names = ["--no-renames", "--name-only", "-z", tree, "--"];
+  const tracked = await run("diff", ...names);
+  const staged = await run("diff", "--cached", ...names);
+  const untracked = new Set((await run("ls-files", "--others", "--exclude-standard", "-z")).split("\0"));
+  const candidates = new Set([...tracked.split("\0"), ...staged.split("\0"), ...untracked]);
+  const paths = pathsForRepo([...candidates], root, roots).filter((rel) =>
+    !/^(?:\.(?:scratch|memory|trellis|gemini-advisor)\/|docs\/(?:adr|agents)\/|(?:context|agents|gemini)\.md$)/iu.test(rel));
+  const versions = await worktreeVersions(runtime, root, paths, untracked);
+  const indexIds = objectIds(await run("ls-files", "-s", "-z"), 1);
+  const treeIds = objectIds(await run("ls-tree", "-r", "-z", tree), 2);
+  const files = Object.create(null);
+  const partial = [];
+  for (const [rel, worktree] of versions) {
+    const original = treeIds.get(rel) ?? "<absent>";
+    const before = Object.hasOwn(dirty, rel) ? dirty[rel] : original;
+    const index = indexIds.get(rel) ?? null;
+    const stagedVersion = index ?? (treeIds.has(rel) ? "<deleted>" : "<absent>");
+    const stagedChange = stagedVersion !== original && stagedVersion !== before && stagedVersion !== worktree;
+    if (worktree === before && !stagedChange) continue;
+    files[rel] = { worktree, index };
+    if (stagedChange) partial.push(rel);
+  }
+  return { files, partial, tree, untracked };
+}
+
+async function repoDiff(runtime, root, candidates) {
+  const { files, partial, tree, untracked } = candidates;
+  const chunks = [];
+  const paths = Object.keys(files);
+  for (const [names, flags] of [[paths, []], [partial, ["--cached"]]]) {
+    for (let i = 0; i < names.length; i += 100) {
+      const diff = await git(runtime, root, ["diff", "--no-renames", "--no-ext-diff", ...flags, tree, "--", ...names.slice(i, i + 100)]);
+      if (diff) chunks.push((flags.length ? "Staged changes:\n" : "") + diff.trimEnd());
+    }
+  }
+  for (const rel of paths) {
+    if (untracked.has(rel)) chunks.push(formatUntrackedDiff(rel, await readFile(path.join(root, rel))).trimEnd());
+  }
+  return chunks.join("\n\n");
+}
+
+async function refBaseline(runtime, root, ref) {
+  try {
+    const oid = await git(runtime, root, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]);
+    return { head_oid: oid.trim(), dirty: {} };
+  } catch (error) {
+    if (ref !== "HEAD" || (await git(runtime, root, ["rev-list", "--all", "--max-count=1"])).trim()) throw error;
+    return { head_oid: null, dirty: {} };
+  }
+}
+
+export async function collectReviewDiff(runtime, cwd, baseRef) {
+  const root = await repositoryRoot(runtime, cwd);
+  const session = baseRef ? null : await sessionRepos(runtime, cwd, root);
+  const roots = session ? Object.keys(session) : baseRef ? [root] : await discoverRepos(root);
+  const chunks = [];
+  const snapshot = { collected_at: new Date().toISOString(), repos: {} };
+  for (const key of roots) {
+    const baseline = session?.[key] ?? await refBaseline(runtime, key, baseRef || "HEAD");
+    const candidates = await reviewCandidates(runtime, key, roots, baseline);
+    if (!Object.keys(candidates.files).length) continue;
+    const diff = await repoDiff(runtime, key, candidates);
+    if (!diff) continue;
+    snapshot.repos[key] = { base: baseline.head_oid, files: candidates.files };
+    chunks.push(`Repository: ${key} (base: ${baseline.head_oid ?? "<absent>"})\n${diff}`);
+  }
+  const attachment = { snapshot, fallback: !session && !baseRef, baseRef: baseRef || (session ? "session" : "HEAD") };
 
   const fullDiff = chunks.join("\n\n");
   const byteLength = Buffer.byteLength(fullDiff, "utf8");
-  if (!fullDiff) {
-    return { inlineText: "", tempDiffPath: null, byteLength: 0 };
-  }
   if (byteLength <= INLINE_DIFF_LIMIT_BYTES) {
-    return { inlineText: fullDiff, tempDiffPath: null, byteLength };
+    return { ...attachment, inlineText: fullDiff, tempDiffPath: null, byteLength };
   }
   const diffPath = path.join(
     tmpdir(),
     `gemini-advisor-diff-${process.pid}-${randomBytes(8).toString("hex")}.diff`,
   );
   await writeFile(diffPath, `${fullDiff}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
-  return { inlineText: null, tempDiffPath: diffPath, byteLength };
+  return { ...attachment, inlineText: null, tempDiffPath: diffPath, byteLength };
 }
 
 function appendTail(current, chunk) {
@@ -421,10 +567,12 @@ export function parseReviewFindings(report) {
   let activeSection = null;
   let topListIndent = null;
   let inCodeFence = false;
+  let paragraph = false;
 
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     if (trimmed.startsWith("```")) {
+      paragraph = false;
       inCodeFence = !inCodeFence;
       continue;
     }
@@ -439,6 +587,7 @@ export function parseReviewFindings(report) {
     const headingMatch = bareHeading ?? (isHeadingCandidate && /^(?:#{1,6}\s+|\*\*)?([^\n*#]+?)(?:\*\*)?(?::|：)?$/u.exec(trimmed));
 
     if (headingMatch) {
+      paragraph = false;
       const headingText = headingMatch[1].toLowerCase();
       topListIndent = null;
       if (/(?:罕见|\brare\b)/iu.test(headingText)) {
@@ -455,6 +604,7 @@ export function parseReviewFindings(report) {
 
     const inlineMatch = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|`|\[)?(blocking|suggestion|rare|阻断|建议|罕见)(?:\*\*|`|\])?(?:[ \t]*[:：]|[ \t]+|$)/iu.exec(trimmed);
     if (inlineMatch) {
+      paragraph = true;
       if (isListLine && activeSection !== null && topListIndent !== null && leadingIndent > topListIndent) {
         continue;
       }
@@ -467,6 +617,7 @@ export function parseReviewFindings(report) {
     }
 
     if (isListLine && activeSection !== null) {
+      paragraph = true;
       if (topListIndent === null || leadingIndent < topListIndent) {
         topListIndent = leadingIndent;
       } else if (leadingIndent > topListIndent) {
@@ -483,7 +634,13 @@ export function parseReviewFindings(report) {
     }
 
     if (trimmed === "" || /^---+$/.test(trimmed)) {
-      // Blank line does not clear activeSection unless followed by a non-list paragraph or new heading.
+      paragraph = false;
+      continue;
+    }
+    if (activeSection === "blocking") {
+      if (!paragraph && (topListIndent === null || leadingIndent <= topListIndent)
+        && !/^(?:none|无|暂无|n\/a)[.。]?$/iu.test(trimmed)) blockingCount += 1;
+      paragraph = true;
       continue;
     }
     if (!/^[ \t]{2,}/.test(rawLine)) {

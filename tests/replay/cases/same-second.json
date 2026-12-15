@@ -1,0 +1,139 @@
+{
+  "id": "same-second",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "baseline": {
+    "/ws/app": {
+      "head_oid": "0000000000000000000000000000000000000000",
+      "dirty": {}
+    }
+  },
+  "state": {
+    "closed_plans": [],
+    "waiver": null
+  },
+  "receipts": [],
+  "steps": [
+    {
+      "gate": "edit",
+      "timeline": [
+        {
+          "kind": "assistant",
+          "text": "Plan-ID: P1\nUnit: fix who=self basis=local",
+          "step_index": 5,
+          "created_at": "2038-01-01T00:00:04Z"
+        },
+        {
+          "kind": "user",
+          "text": "批准 P1",
+          "step_index": 4,
+          "created_at": "2038-01-01T00:00:04Z"
+        }
+      ],
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "no_approved_plan"
+      }
+    },
+    {
+      "gate": "edit",
+      "timeline": [
+        {
+          "kind": "user",
+          "text": "批准 P1",
+          "step_index": 6,
+          "created_at": "2038-01-01T00:00:03Z"
+        }
+      ],
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "no_approved_plan"
+      }
+    },
+    {
+      "gate": "edit",
+      "timeline": [
+        {
+          "kind": "user",
+          "text": "批准 P1",
+          "step_index": 7,
+          "created_at": "2038-01-01T00:00:04Z"
+        }
+      ],
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      }
+    },
+    {
+      "gate": "edit",
+      "timeline": [
+        {
+          "kind": "assistant",
+          "text": "~~~\nPlan-ID: P2\nUnit: api who=codex scene=work files=a.py basis=module\n~~~",
+          "step_index": 8,
+          "created_at": "2038-01-01T00:00:08Z"
+        }
+      ],
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      }
+    },
+    {
+      "gate": "edit",
+      "timeline": [
+        {
+          "kind": "assistant",
+          "text": "**Plan-ID: P2**\nUnit: api who=codex scene=work files=a.py basis=module\n1. `Plan-ID: P3`\nUnit: fix who=self basis=local",
+          "step_index": 9,
+          "created_at": "2038-01-01T00:00:09Z"
+        },
+        {
+          "kind": "user",
+          "text": "批准 P2",
+          "step_index": 10,
+          "created_at": "2038-01-01T00:00:10Z"
+        }
+      ],
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "no_approved_plan"
+      }
+    },
+    {
+      "gate": "edit",
+      "timeline": [
+        {
+          "kind": "user",
+          "text": "批准 P3",
+          "step_index": 11,
+          "created_at": "2038-01-01T00:00:11Z"
+        }
+      ],
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      }
+    }
+  ]
+}

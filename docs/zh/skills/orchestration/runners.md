@@ -3,9 +3,9 @@
 ## MCP 服务 `codex`
 
 - `advisor_dispatch` 接收场景与目标。`work` 须提供验证命令。
-- `advisor_review` 执行只读审查。自动收集相对 `base_ref`（默认 `HEAD`）的 `git diff` 和未跟踪的非状态文件。自行提供证据时传 `no_diff: true`。内联 `diff --git` 会跳过自动收集，显式指定基线时除外。
+- `advisor_review` 执行只读审查。按各仓库的会话基线收集 `git diff` 和协调件以外的未跟踪文件；没有基线时用 `HEAD`。传 `base_ref` 时只审根仓库。自行提供证据时传 `no_diff: true`。内联 `diff --git` 会跳过自动收集，显式指定基线时除外。
 - `advisor_status` 显示运行中任务、冷却状态与回执，可按 `spec_hash` 查询。
-- `advisor_doctor` 检查本地前提、档案、模板与认证文件是否存在，不发起推理。
+- `advisor_doctor` 检查前提、档案、模板与认证文件是否存在，不发起推理。
 
 两个派发工具均默认 `async: true`。传 `async: false` 时，等待 50 秒后仍未完成就返回 `running_in_background` 和 `await_command`，工作者继续运行。
 
@@ -15,7 +15,7 @@
 node "<plugin-root>/scripts/dispatch.mjs" --scene work --cwd . --objective "修正解析器" --files parser.py --verification "python3 test_parser.py" --async
 ```
 
-省略 `title` 时从任务目标首个有效行提取可读会话标题，最多 40 个 Unicode 码点。显式标题限单行、最多 80 个码点。通过 `images` 或重复 `--images` 附加已有图片文件。
+省略 `title` 时从任务目标首个有效行提取会话标题，最多 40 个码点。显式标题限单行、最多 80 个码点。通过 `images` 或重复 `--images` 附加图片。
 
 用 `run_command` 执行返回的 `await_command`（`scripts/wait-receipt.mjs`），传 `WaitMsBeforeAsync: 500`。结束本轮等待唤醒。禁止用轮询循环包裹运行器。
 

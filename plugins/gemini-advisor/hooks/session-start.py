@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import time
 
@@ -11,14 +12,11 @@ HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
 if HOOK_DIR not in sys.path:
     sys.path.insert(0, HOOK_DIR)
 
-from unit_rules import is_subagent, resolve_cwd  # noqa: E402
+from gemini_adapter import emit as _emit, is_subagent, load_state, read_input, state_dir  # noqa: E402
+from unit_rules import resolve_cwd  # noqa: E402
 
 RETENTION_SEC = 7 * 86400
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
-
-
-def _emit(payload):
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
 
 def _is_link_or_reparse(path_str):
@@ -68,15 +66,32 @@ def _is_protected_receipt_file(name, protected_digests):
     return False
 
 
-def cleanup_old_state(cwd):
+def _state_subdirs(directory):
+    pointer = directory / "current-baseline.json"
+    if _is_link_or_reparse(directory.parent) or _is_link_or_reparse(directory):
+        return [], set()
+    subdirs = [directory, directory / "read-budget"]
+    keep = {pointer}
+    if pointer.is_file():
+        try:
+            keep.add(directory / json.loads(pointer.read_text(encoding="utf-8"))["state_file"])
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"Cannot read baseline pointer: {error}", file=sys.stderr)
+            return subdirs, keep
+    subdirs.append(directory / "sessions")
+    return subdirs, keep
+
+
+def cleanup_old_state(cwd, directory):
+    subdirs, keep = _state_subdirs(directory)
     state_root = Path(cwd) / ".gemini-advisor"
-    if _is_link_or_reparse(str(state_root)) or not state_root.is_dir():
-        return
-    protected = _protected_pending_digests(state_root / "pending")
-    subdirs = ("running", "state") if protected is None else ("receipts", "running", "state")
-    cutoff = time.time() - RETENTION_SEC
-    for subdir_name in subdirs:
-        subdir = state_root / subdir_name
+    if not _is_link_or_reparse(state_root) and state_root.is_dir():
+        protected = _protected_pending_digests(state_root / "pending")
+        subdirs.append(state_root / "running")
+        if protected is not None:
+            subdirs.append(state_root / "receipts")
+    for subdir in subdirs:
+        cutoff = time.time() - (30 * 86400 if subdir.name == "read-budget" else RETENTION_SEC)
         if _is_link_or_reparse(str(subdir)) or not subdir.is_dir():
             continue
         try:
@@ -84,7 +99,9 @@ def cleanup_old_state(cwd):
                 for entry in entries:
                     if _is_link_or_reparse(entry.path) or not entry.is_file(follow_symlinks=False):
                         continue
-                    if subdir_name == "receipts" and _is_protected_receipt_file(entry.name, protected):
+                    if Path(entry.path) in keep:
+                        continue
+                    if subdir.name == "receipts" and _is_protected_receipt_file(entry.name, protected):
                         continue
                     try:
                         st = entry.stat(follow_symlinks=False)
@@ -97,22 +114,23 @@ def cleanup_old_state(cwd):
 
 
 def main():
+    data = read_input()
+    if data is None or is_subagent(data):
+        _emit({})
+        return
+
     try:
-        data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    except Exception:
-        _emit({})
-        return
-    if not isinstance(data, dict):
+        directory = state_dir(data)
+        if isinstance(data.get("conversationId"), str) and data["conversationId"]:
+            load_state(data, session_start=True, directory=directory)
+        cleanup_old_state(resolve_cwd(data), directory)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"Cannot initialize session state: {error}", file=sys.stderr)
+
+    if os.environ.get("GEMINI_ADVISOR_SKIP_CARD") == "1":
         _emit({})
         return
 
-    subagent = is_subagent(data)
-    skip_env = os.environ.get("GEMINI_ADVISOR_SKIP_CARD") == "1"
-    if subagent or skip_env:
-        _emit({})
-        return
-
-    cleanup_old_state(resolve_cwd(data))
     plugin_root = Path(os.environ.get("PLUGIN_ROOT") or Path(__file__).resolve().parents[1]).resolve()
     card_path = plugin_root / "skills" / "orchestration" / "delegation-card.md"
     try:

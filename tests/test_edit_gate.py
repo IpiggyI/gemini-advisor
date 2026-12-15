@@ -1,167 +1,185 @@
 #!/usr/bin/env python3
-"""Tests for hooks/edit-gate.py."""
+"""Process tests for the edit gate and shared hook fixtures."""
+from datetime import datetime, timezone
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-HOOK = REPO_ROOT / "plugins" / "gemini-advisor" / "hooks" / "edit-gate.py"
-
-
-def run_hook(payload, home_dir):
-    env = os.environ.copy()
-    env["HOME"] = str(home_dir)
-    env["USERPROFILE"] = str(home_dir)
-    raw = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
-    res = subprocess.run([sys.executable, str(HOOK)], input=raw.encode("utf-8"), capture_output=True, env=env)
-    assert res.returncode == 0, res.stderr.decode("utf-8", "replace")
-    assert res.stderr == b"", res.stderr.decode("utf-8", "replace")
-    return json.loads(res.stdout.decode("utf-8"))
+HOOKS = Path(__file__).resolve().parents[1] / "plugins" / "gemini-advisor" / "hooks"
+SELF = "Unit: fix-bug who=self basis=bounded patch"
+WORK = "Unit: backend-api who=codex scene=work files=src/api/,main.py basis=backend"
+TABLE = "Plan-ID: P1\n" + SELF + "\n" + WORK
+APPROVE = "批准 P1"
 
 
-def write_transcript(path, rows):
-    path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+def setup(tmp):
+    repo = Path(tmp).resolve() / "repo"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    (repo / ".gemini-advisor" / "receipts").mkdir(parents=True)
+    (repo.parent / "transcript.jsonl").write_text("", encoding="utf-8")
+    return repo
 
 
-def payload_for(target, repo, transcript_path, *, tool="write_file", conv="conv-1", root=None):
-    return {
-        "hookEventName": "PreToolUse",
-        "conversationId": conv,
-        "rootConversationId": conv if root is None else root,
-        "cwd": str(repo),
-        "workspacePaths": [str(repo)],
-        "transcriptPath": str(transcript_path),
-        "toolCall": {"name": tool, "args": {"Path": str(target)}},
-    }
+def transcript(repo, *messages, stamp=None):
+    stamp = stamp or datetime.now(timezone.utc).isoformat()
+    rows = []
+    for step, message in enumerate(messages):
+        row = {"step_index": step, "created_at": stamp, "content": message}
+        if message.startswith(("批准", "撤销", "豁免验收", "next task")):
+            row.update(type="USER_INPUT", source="USER_EXPLICIT")
+        else:
+            row.update(type="PLANNER_RESPONSE")
+        rows.append(json.dumps(row))
+    (repo.parent / "transcript_full.jsonl").write_text("\n".join(rows), encoding="utf-8")
+
+
+def run_hook(repo, call, *, warning="", git=True, **fields):
+    payload = {"hookEventName": "PreToolUse", "conversationId": "c1", "rootConversationId": "c1",
+               "cwd": str(repo), "workspacePaths": [str(repo)], "toolCall": call,
+               "transcriptPath": str(repo.parent / "transcript.jsonl"), **fields}
+    env = dict(os.environ, HOME=str(repo.parent), USERPROFILE=str(repo.parent))
+    if not git:
+        env["PATH"] = str(repo.parent / "empty")
+    hook = "plan-gate.py" if call["name"] == "exit_plan_mode" else "edit-gate.py"
+    res = subprocess.run([sys.executable, "-X", "utf8", HOOKS / hook], cwd=repo, env=env,
+                         input=json.dumps(payload), capture_output=True, encoding="utf-8")
+    assert res.returncode == 0, res.stderr
+    assert (warning in res.stderr if warning else not res.stderr), res.stderr
+    result = json.loads(res.stdout)
+    assert isinstance(result["reason"], str), result
+    return result
+
+
+def check(result, reason=""):
+    assert result["decision"] == ("deny" if reason else "allow"), result
+    assert reason in result["reason"], result
+
+
+def edit(repo, path="app.py", *, tool="write_file", **fields):
+    target = str(repo / path) if isinstance(path, str) and path else path
+    return run_hook(repo, {"name": tool, "args": {"Path": target}}, **fields)
+
+
+def exemptions(repo):
+    for path in ("", None, 42, "../outside.py", ".scratch/spec.md", "docs/adr/0005.md",
+                 "docs/agents/guide.md", ".memory/note.md", ".trellis/task.md",
+                 ".gemini-advisor/pending/p.json", "AGENTS.md", "CONTEXT.md", "GEMINI.md"):
+        check(edit(repo, path))
+    check(edit(repo, conversationId="child"))
+    check(edit(repo, str(Path(tempfile.gettempdir()) / "scratch-probe.txt"),
+               workspacePaths=[tempfile.gettempdir()]))
+    check(edit(repo, "src/temp/helper.py"), "Plan-ID:")
+    check(edit(repo, transcriptPath=str(repo.parent / "missing"), warning="Cannot read transcript"))
+
+
+def approvals(repo):
+    transcript(repo, SELF)
+    first = edit(repo)
+    check(first, "Plan-ID:")
+    assert "end the turn" in first["reason"] and "批准 <编号>" in first["reason"], first
+    assert edit(repo) == first
+    transcript(repo, APPROVE, TABLE)
+    check(edit(repo), "Plan-ID:")
+    transcript(repo, TABLE, APPROVE)
+    check(edit(repo, tool="edit_file"))
+    check(edit(repo, git=False, warning="Cannot collect session changes"))
+    transcript(repo, TABLE, APPROVE, "撤销 P1")
+    check(edit(repo, git=False, warning="Cannot collect session changes"), "Plan-ID:")
+    transcript(repo, TABLE, APPROVE, "Plan-ID: P1\n" + SELF, APPROVE)
+    check(edit(repo), "new Plan-ID")
+    transcript(repo, TABLE, APPROVE, "Plan-ID: P2\n" + SELF)
+    check(edit(repo), "Plan-ID:")
+    for unit in ("Unit: api who=codex scene=work basis=backend", "Unit: ui who=swarm basis=ui"):
+        transcript(repo, "Plan-ID: P1\n" + SELF + "\n" + unit, APPROVE)
+        check(edit(repo), "Plan-ID:")
+
+
+def delegation(repo):
+    (repo / "src").mkdir()
+    transcript(repo, TABLE, APPROVE)
+    check(edit(repo, "main.py"), "main.py belongs to a delegated unit")
+    check(edit(repo, "src/api/x.py", cwd=str(repo / "src")), "src/api/x.py belongs to a delegated unit")
+    check(edit(repo, "src/api2/x.py"))
+    transcript(repo, "Plan-ID: P1\nUnit: survey who=self basis=readonly", APPROVE)
+    check(edit(repo), "no coding unit")
+    transcript(repo, "Plan-ID: P1\n" + WORK + "\nUnit: ui who=swarm files=ui/ basis=ui", APPROVE)
+    check(edit(repo), "no coding unit")
+    check(edit(repo, "src/api/x.py"), "delegated unit")
+    receipt = {"scene": "work", "error_class": "complete", "finished_at": "2099-01-01T00:00:00Z",
+               "spec_hash": "work", "spec_files": ["src/api/"],
+               "changed_files": ["src/api/x.py", "ui/y.py", "app.py"]}
+    (repo / ".gemini-advisor/receipts/work.json").write_text(json.dumps(receipt), encoding="utf-8")
+    check(edit(repo, "src/api/x.py"))
+    check(edit(repo, "src/api/z.py"), "delegated unit")
+    # Receipts whose declared files miss the unit, or declare none, belong to other tasks.
+    for name, files in (("other", ["other/"]), ("blank", [])):
+        other = dict(receipt, spec_hash=name, spec_files=files, changed_files=["src/api/z.py"])
+        (repo / f".gemini-advisor/receipts/{name}.json").write_text(json.dumps(other), encoding="utf-8")
+        check(edit(repo, "src/api/z.py"), "delegated unit")
+    check(edit(repo, "ui/y.py"), "delegated unit")
+    check(edit(repo), "no coding unit")
+
+
+def closure(repo):
+    transcript(repo, TABLE, APPROVE, "next task")
+    check(edit(repo))
+    (repo / "app.py").write_bytes(b"change")
+    oid = subprocess.check_output(["git", "hash-object", "app.py"], cwd=repo, text=True).strip()
+    key = os.path.normcase(str(repo)).replace("\\", "/")
+    entry = {"base": None, "files": {"app.py": {"worktree": oid, "index": None}}}
+    receipt = {"scene": "review", "error_class": "complete", "verdict": "ACCEPT", "blocking_count": 0,
+               "finished_at": "2099-01-01T00:00:00Z", "coverage_snapshot": {"repos": {key: entry}}}
+    path = repo / ".gemini-advisor/receipts/review.json"
+    path.write_text(json.dumps(receipt), encoding="utf-8")
+    check(edit(repo, "next.py"), "Plan-ID:")
+    path.unlink()
+    check(edit(repo, "next.py"), "Plan-ID:")
+    state, = (repo / ".gemini-advisor/state/sessions").glob("*.json")
+    assert json.loads(state.read_text(encoding="utf-8"))["closed_plans"] == ["P1"]
+    state.write_text("{", encoding="utf-8")
+    check(edit(repo, warning="Moved corrupt session state"), "Plan-ID:")
+    transcript(repo, "Plan-ID: P2\n" + SELF, "批准 P2")
+    check(edit(repo))
+
+
+def rebuilt_at_session_start(repo):
+    transcript(repo, TABLE, APPROVE, stamp="2000-01-01T00:00:00Z")
+    payload = {"hookEventName": "SessionStart", "conversationId": "c1", "rootConversationId": "c1",
+               "cwd": str(repo), "workspacePaths": [str(repo)],
+               "transcriptPath": str(repo.parent / "transcript.jsonl")}
+    env = dict(os.environ, HOME=str(repo.parent), USERPROFILE=str(repo.parent), GEMINI_ADVISOR_SKIP_CARD="1")
+    subprocess.run([sys.executable, "-X", "utf8", HOOKS / "session-start.py"], input=json.dumps(payload),
+                   env=env, cwd=repo, capture_output=True, encoding="utf-8", check=True)
+    state, = (repo / ".gemini-advisor/state/sessions").glob("*.json")
+    assert json.loads(state.read_text(encoding="utf-8"))["baseline_source"] == "session_start"
+    # A lost state rebuilt by SessionStart after compaction voids earlier approvals.
+    check(edit(repo), "Plan-ID:")
+
+
+def without_git(repo):
+    transcript(repo, TABLE, APPROVE)
+    check(edit(repo, git=False, warning="Cannot collect session changes"))
+    transcript(repo, TABLE, APPROVE, "豁免验收")
+    check(edit(repo, git=False, warning="Cannot save session state"), "Plan-ID:")
+    assert not list((repo / ".gemini-advisor/state").rglob("*.json"))
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
-        home = Path(tmp) / "home"
-        repo = Path(tmp) / "repo"
-        outside = Path(tmp) / "outside"
-        repo.mkdir()
-        outside.mkdir()
-        t_full = Path(tmp) / "transcript_full.jsonl"
-        t_compact = Path(tmp) / "transcript.jsonl"
-        t_compact.write_text("", encoding="utf-8")
-
-        # 1. Malformed input and exemptions allow silently without transcript or lock.
-        assert run_hook("bad json", home) == {"decision": "allow"}
-        write_transcript(t_full, [{"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 0, "content": "hi"}])
-
-        exempt_targets = [
-            repo / ".scratch" / "spec.md",
-            repo / "docs" / "adr" / "0005.md",
-            repo / "docs" / "agents" / "guide.md",
-            repo / ".memory" / "note.md",
-            repo / ".trellis" / "task.md",
-            repo / ".gemini-advisor" / "pending" / "p.json",
-            repo / "AGENTS.md",
-            repo / "CONTEXT.md",
-            repo / "GEMINI.md",
-            Path("/tmp/scratch-probe.txt"),
-            outside / "other.py",
-        ]
-        for tgt in exempt_targets:
-            assert run_hook(payload_for(tgt, repo, t_full), home) == {"decision": "allow"}, tgt
-        assert run_hook(payload_for(repo / "src" / "app.py", repo, t_full, conv="sub-1", root="conv-1"), home) == {"decision": "allow"}
-
-        # 2. Same-message PLANNER_RESPONSE.content with coding who=self Unit passes on first attempt (0 false positives).
-        app_py = repo / "src" / "app.py"
-        write_transcript(t_full, [
-            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 0, "content": "fix typo"},
-            {"type": "PLANNER_RESPONSE", "content": "Unit: typo-fix who=self basis=bounded one-line fix", "tool_calls": [{"name": "edit_file"}]},
-        ])
-        assert run_hook(payload_for(app_py, repo, t_compact, tool="edit_file", conv="conv-unit"), home) == {"decision": "allow"}
-
-        # 3. Unit in thinking only or inside code fence still denies once; 2nd call under same step_index allows.
-        write_transcript(t_full, [
-            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 2, "content": "edit feature"},
-            {
-                "type": "PLANNER_RESPONSE",
-                "thinking": "Unit: hidden-only who=self basis=thinking",
-                "content": "```text\nUnit: example-only who=self basis=fenced example\n```",
-            },
-        ])
-        d1 = run_hook(payload_for(app_py, repo, t_full, conv="conv-deny"), home)
-        assert d1["decision"] == "deny" and "Unit:" in d1["reason"], d1
-        d2 = run_hook(payload_for(app_py, repo, t_full, conv="conv-deny"), home)
-        assert d2 == {"decision": "allow"}, d2
-        assert run_hook(payload_for(app_py, repo, t_full, conv="conv-other"), home)["decision"] == "deny"
-
-        # New USER_INPUT resets deny-once.
-        write_transcript(t_full, [
-            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 2, "content": "old"},
-            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 5, "content": "read-only check"},
-            {"type": "PLANNER_RESPONSE", "content": "Unit: check who=self basis=只读排查代码"},
-        ])
-        d3 = run_hook(payload_for(app_py, repo, t_full, conv="conv-deny"), home)
-        assert d3["decision"] == "deny" and "read-only" in d3["reason"], d3
-
-        # 4. Non-self Unit denies once.
-        write_transcript(t_full, [
-            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 7, "content": "delegate"},
-            {"type": "PLANNER_RESPONSE", "content": "Unit: api who=codex scene=work basis=backend"},
-        ])
-        d4 = run_hook(payload_for(app_py, repo, t_full, conv="conv-nonself"), home)
-        assert d4["decision"] == "deny" and "who=self" in d4["reason"], d4
-
-        # 5. Approved exit_plan_mode allows subsequent edits; rejected exit_plan_mode does not.
-        write_transcript(t_full, [
-            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 9, "content": "build"},
-            {
-                "type": "PLANNER_RESPONSE",
-                "tool_calls": [{"name": "exit_plan_mode", "args": {"plan": "Unit: step1 who=self basis=plan"}}],
-            },
-            {"type": "GENERIC", "status": "ERROR", "content": "denied earlier"},
-        ])
-        d5 = run_hook(payload_for(app_py, repo, t_full, conv="conv-plan"), home)
-        assert d5["decision"] == "deny", d5
-
-        write_transcript(t_full, [
-            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 12, "content": "build"},
-            {
-                "type": "PLANNER_RESPONSE",
-                "tool_calls": [{"name": "exit_plan_mode", "args": {"plan": "Unit: step1 who=self basis=plan"}}],
-            },
-            {"type": "GENERIC", "status": "DONE", "content": "User accepted. Plan mode is off."},
-        ])
-        assert run_hook(payload_for(app_py, repo, t_full, conv="conv-plan"), home) == {"decision": "allow"}
-
-        # An approved plan authorizes writes only through a coding who=self unit.
-        for plan_conv, plan_text in (
-            ("conv-plan-codex", "Unit: api who=codex scene=work basis=backend"),
-            ("conv-plan-readonly", "Unit: survey who=self basis=只读排查"),
-        ):
-            write_transcript(t_full, [
-                {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 13, "content": "build"},
-                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "exit_plan_mode", "args": {"plan": plan_text}}]},
-                {"type": "GENERIC", "status": "DONE", "content": "User accepted. Plan mode is off."},
-            ])
-            d_plan = run_hook(payload_for(app_py, repo, t_full, conv=plan_conv), home)
-            assert d_plan["decision"] == "deny", (plan_text, d_plan)
-
-        # A visible Unit line wrapped in backticks under a list marker counts as a declaration.
-        write_transcript(t_full, [
-            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 14, "content": "fix"},
-            {"type": "PLANNER_RESPONSE", "content": "- `Unit: typo-fix who=self basis=bounded one-line fix`"},
-        ])
-        assert run_hook(payload_for(app_py, repo, t_full, conv="conv-backtick"), home) == {"decision": "allow"}
-
-        # Repo directory named `temp` is NOT misclassified as system temp.
-        repo_temp = repo / "src" / "temp" / "helper.py"
-        write_transcript(t_full, [
-            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 15, "content": "add helper"},
-        ])
-        d6 = run_hook(payload_for(repo_temp, repo, t_full, conv="conv-repotemp"), home)
-        assert d6["decision"] == "deny", d6
-
-        assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
-    print("PASS all edit-gate assertions (exemptions, same-msg Unit, thinking ignored, readonly/non_self, deny-once, plan approval via coding who=self only, backtick Unit line, repo temp not skipped)")
+        without_git(setup(tmp))
+    with tempfile.TemporaryDirectory() as tmp:
+        rebuilt_at_session_start(setup(tmp))
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = setup(tmp)
+        transcript(repo, TABLE, APPROVE, stamp="2000-01-01T00:00:00Z")
+        exemptions(repo)
+        approvals(repo)
+        delegation(repo)
+        closure(repo)
+    print("PASS edit-gate exemptions, approval order, retries, delegation, returned files, closure and recovery")
 
 
 if __name__ == "__main__":

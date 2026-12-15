@@ -4,6 +4,7 @@ case "$hook" in
   session-start) label="session start"; fail_open="{}" ;;
   plan-gate) label="plan gate"; fail_open='{"decision":"allow"}' ;;
   edit-gate) label="edit gate"; fail_open='{"decision":"allow"}' ;;
+  read-gate) label="read gate"; fail_open='{"decision":"allow"}' ;;
   command-gate) label="command gate"; fail_open='{"decision":"allow"}' ;;
   receipt-gate) label="receipt gate"; fail_open='{"decision":"allow"}' ;;
   *)
@@ -41,7 +42,7 @@ if [ "$hook" = "command-gate" ]; then
     payload="${payload}${line}"
   fi
   case "$payload" in
-    *run-codex.mjs*|*dispatch.mjs*|*wait-receipt.mjs*)
+    *run-codex.mjs*|*dispatch.mjs*|*wait-receipt.mjs*|*[Cc][Oo][Mm][Mm][Ii][Tt]*|*[Pp][Uu][Ss][Hh]*)
       ;;
     *)
       printf '%s\n' '{"decision":"allow"}'

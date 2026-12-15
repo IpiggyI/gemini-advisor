@@ -8,12 +8,12 @@ PLUGIN_ROOT = REPO_ROOT / "plugins" / "gemini-advisor"
 
 TOTAL_BUDGET = 17000
 BUDGETS = (
-    ("rules/AGENTS.md", 530),
+    ("rules/AGENTS.md", 580),
     ("skills/orchestration/delegation-card.md", 1950),
     ("skills/orchestration/SKILL.md", 3760),
     ("skills/orchestration/routing-profile.md", 1190),
     ("skills/orchestration/runners.md", 2170),
-    ("skills/orchestration/plan-gate.md", 1340),
+    ("skills/orchestration/plan-gate.md", 1608),
     ("skills/orchestration/lanes-swarm.md", 1420),
     ("skills/orchestration/lane-preamble.md", 370),
     ("skills/orchestration/lane-preamble-report.md", 280),

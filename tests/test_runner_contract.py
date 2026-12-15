@@ -141,6 +141,9 @@ def fake_git_sequence(directory, calls):
 import sys
 from pathlib import Path
 calls = %s
+if "rev-parse" in sys.argv:
+    print(sys.argv[2])
+    raise SystemExit(0)
 counter = Path(__file__).with_name(".git-status-count")
 n = int(counter.read_text()) if counter.exists() else 0
 counter.write_text(str(n + 1))
@@ -791,8 +794,13 @@ def case_schema_defaults_and_validation():
             assert res["error_class"] == "spec_invalid", (invalid_effort, res)
             assert not call_log.exists()
 
-        _, unknown = run_runner(codex, cwd, base_spec(surprise=True), bin_dir)
+        _, unknown = run_runner(codex, cwd, base_spec(surprise=True, files=["scope/"]), bin_dir)
         assert unknown["error_class"] == "spec_invalid"
+        assert unknown["spec_files"] == ["scope/"]
+        missing = base_spec()
+        del missing["files"]
+        _, receipt = run_runner(codex, cwd, missing, bin_dir)
+        assert receipt["error_class"] == "spec_invalid" and receipt["spec_files"] == [], receipt
 
         for spec, args, reason in (
             (base_spec(), ["--main-session-id", "old"], "unknown argument: --main-session-id"),
@@ -1480,8 +1488,10 @@ def case_dirty_baseline():
     assert receipt["dirty_baseline"] is True
     assert receipt["changed_files"] == ["scope.txt"]
 
-    _, receipt = run_case(base_spec(mode="implement", files=["owned.txt"]), [(0, dirty), (0, dirty)])
+    files = ["src/", "owned.txt", "src/"]
+    _, receipt = run_case(base_spec(mode="implement", files=files), [(0, dirty), (0, dirty)])
     assert receipt["error_class"] == "complete", receipt
+    assert receipt["receipt_version"] == 1 and receipt["spec_files"] == files, receipt
     assert receipt["dirty_baseline"] is True
     assert receipt["changed_files"] == ["scope.txt"]
 
@@ -1766,11 +1776,12 @@ def case_images_and_zh_findings():
         ])
         res, rec = run_runner(
             runner, cwd,
-            base_spec(scene="review", images=["assets/screen.png"]),
+            base_spec(scene="review", files=["docs/a b.md"], images=["assets/screen.png"]),
             bin_dir, {**env, "REPORT_CHUNKS": json.dumps([en_report])},
         )
         assert res.returncode == 0 and rec["error_class"] == "complete", (res.stderr, rec)
         assert rec["images"] == [str(img.resolve())], rec
+        assert rec["receipt_version"] == 1 and rec["spec_files"] == ["docs/a b.md"], rec
         assert (rec["verdict"], rec["blocking_count"], rec["suggestion_count"]) == ("ACCEPT-WITH-REWORK", 2, 1), rec
         calls = [json.loads(line) for line in call_log.read_text().splitlines()]
         exec_args = calls[-1]
@@ -1806,6 +1817,9 @@ def case_images_and_zh_findings():
 
         for body, counts in (
             ("Blocking\n- None\nSuggestion:\n- None", (0, 0)),
+            ("**Blocking**\nFirst issue\nwrapped line\n\nSecond issue\n**Suggestion**\n- tweak", (2, 1)),
+            ("**Blocking**\nNone.\n\n- issue\n  details\n\n  more details\n\nAnother issue", (2, 0)),
+            ("**阻断**\n无。\n\n**建议**\n- 建议改名", (0, 1)),
             ("Blocking:\n- first\n- second\nSuggestion (optional)\n- one\n- two\nRare\n- edge", (2, 2)),
             ("阻断（必修）：\n- 甲\n- 乙\n建议\n- 丙\n- 丁\n罕见（不阻断）：\n- 戊", (2, 2)),
             ("Blocking: reason\n- details\nSuggestion: tweak\n- details", (1, 1)),
@@ -1998,6 +2012,7 @@ def case_cooldown_force_and_diagnostics():
         # Verify collectReviewDiff skips symlinks outside workspace but fails loud on unreadable untracked files.
         diff_repo = Path(tmp) / "diffrepo"
         diff_repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(diff_repo)], check=True)
         outside_secret = Path(tmp) / "outside_secret.txt"
         outside_secret.write_text("SECRET_OUTSIDE", encoding="utf-8")
         (diff_repo / "escape.txt").symlink_to(outside_secret)
@@ -2010,16 +2025,16 @@ def case_cooldown_force_and_diagnostics():
         git_stub.write_text(
             "#!/bin/sh\n"
             "for arg in \"$@\"; do\n"
-            "  if [ \"$arg\" = \"ls-files\" ]; then\n"
+            "  if [ \"$arg\" = \"--others\" ]; then\n"
             "    printf 'escape.txt\\0locked/file.txt\\0'\n"
             "    exit 0\n"
             "  fi\n"
             "done\n"
-            "exit 0\n",
+            "exec \"$REAL_GIT\" \"$@\"\n",
             encoding="utf-8",
         )
         git_stub.chmod(0o755)
-        diff_env = {**os.environ, "PATH": f"{fake_git_dir}:{os.environ.get('PATH', '')}"}
+        diff_env = {**os.environ, "REAL_GIT": shutil.which("git"), "PATH": f"{fake_git_dir}:{os.environ.get('PATH', '')}"}
         sym_only_res = subprocess.run(
             [NODE, "--input-type=module", "-e",
              "import { collectReviewDiff } from %r;"

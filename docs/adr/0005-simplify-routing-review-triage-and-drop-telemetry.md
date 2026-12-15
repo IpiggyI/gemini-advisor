@@ -36,7 +36,7 @@
 2. **彻底移除自动事件台账、打点工具及失效的会话归属传递链。**
    - 删除 `plugins/gemini-advisor/hooks/telemetry.py`、`plugins/gemini-advisor/scripts/telemetry.mjs`、`plugins/gemini-advisor/scripts/flag.py`、`scripts/audit-telemetry.py` 以及 `tests/test_telemetry.py`、`tests/test_flag.py`、`tests/test_audit_telemetry.py`、`tests/fixtures/telemetry/`。不主动删除用户主目录已有日志。
    - 清理全部调用链：5 个钩子移除 `append_event`；`runner-common.mjs` 移除 `recordReceipt()`；`mcp-server.mjs` 四工具移除 `_injected_conv_id`；`command-gate.py` 移除 `_handle_mcp()` 及 MCP 常量，`hooks.json` 的 `command-gate` 匹配器收窄为 `^run_command$`，`run-hook.sh` 移除 `*gemini-advisor_codex*` 快速筛选分支；`dispatch.mjs` 与 `run-codex.mjs` 移除 `main_session_id` / `--main-session-id` 及 `SPEC_KEYS` 中该键。
-   - `edit-gate.py` 继续使用 stdin 的 `conversationId` 生成按用户步骤排他的首拒锁。
+   - `edit-gate.py` 的首拒锁已由 [ADR 0006](0006-gate-core-numbered-approval-and-session-coverage.md) 取消：写入关口改为持续拒绝，直到用户批准编号分工表。
    - 同步更新 `docs/agents/plugin-release.md`、`README.md`、`AGENTS.md` 与 `CONTEXT.md`。
 
 3. **解耦 Codex 会话标题与待处理文件名、放宽标题校验并删除死代码。**
@@ -103,3 +103,7 @@
 本次涉及公开运行器/MCP/钩子契约变更（删除静态白名单、移除自动台账与会话注入链、增加 `review` 轮次上限、放宽标题与裁决解析）以及放宽审查验收标准（引入 `rare` 降级与窄红线），触发决策类型门第 1、3、4 项：
 - **盲双轨与合并：** 主会话先独立形成设计，再经 `advisor_dispatch(scene="plan")` 取得 `gpt-6.3-astra[medium]` 独立规划报告（`Codex: 85f725c5d859ce1b6153a255c5f2c5ddcdc73b4e42b94269eb5b13e4501b4284`），完成四栏核对合并：采纳其独立缺省补齐、安全标识符正则、`initialState` 置空、`scenes/review.md` 集中落位与发布文档联动点；排除其 `review-rounds.mjs` 锁状态机、宽红线与旧键兼容层。
 - **用户拍板：** 椰椰在 `2026-12-12` 本会话逐项确认模型透传方案、三级审查窄红线、蜂群与工作树纪律、子代理 `Model="flash"` 与命名方案、彻底移除自动台账体系、测试缝边界及定期复盘指南入仓。
+
+## 后续演进
+
+- **门禁核心层（见 [ADR 0006](0006-gate-core-numbered-approval-and-session-coverage.md)）：** 取消决策 2 中写入关口的首拒锁，批准改为用户回复 `批准 <编号>`；决策 4 的第 2 轮审查范围扩大到主代理附证据提出异议的阻断项；提交与收尾改为核对会话改动是否被审查覆盖。

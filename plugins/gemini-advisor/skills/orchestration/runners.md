@@ -3,9 +3,9 @@
 ## MCP server `codex`
 
 - `advisor_dispatch` takes a scene and objective. Include verification commands for `work`.
-- `advisor_review` runs read-only review. It collects `git diff` against `base_ref` (default `HEAD`) and untracked non-state files. Set `no_diff: true` to supply your own evidence. An inline `diff --git` skips auto-diff unless a base is explicit.
+- `advisor_review` runs read-only review. It diffs each repository against its session baseline (else `HEAD`) plus untracked non-coordination files; `base_ref` diffs only the root repository. Set `no_diff: true` to supply your own evidence. An inline `diff --git` skips auto-diff unless a base is explicit.
 - `advisor_status` shows running tasks, cooldown and receipts, optionally by `spec_hash`.
-- `advisor_doctor` checks local prerequisites, profile, templates and auth file presence without running inference.
+- `advisor_doctor` checks prerequisites, profile, templates and auth file presence without inference.
 
 Both dispatch tools default to `async: true`. With `async: false`, after 50s the tool returns `running_in_background` and `await_command` while the worker continues.
 
@@ -15,7 +15,7 @@ Both dispatch tools default to `async: true`. With `async: false`, after 50s the
 node "<plugin-root>/scripts/dispatch.mjs" --scene work --cwd . --objective "Fix parser" --files parser.py --verification "python3 test_parser.py" --async
 ```
 
-Omit `title` for a readable session label derived from the first substantive objective line (up to 40 Unicode code points). Explicit titles take up to 80 on one line. Attach existing image files via `images` or repeat `--images`.
+Omit `title` for a label from the first substantive objective line (up to 40 code points). Explicit titles take up to 80 on one line. Attach images via `images` or repeated `--images`.
 
 Run the returned `await_command` (`scripts/wait-receipt.mjs`) via `run_command` with `WaitMsBeforeAsync: 500`. End the turn for reactive wakeup. Never wrap runners in polling loops.
 

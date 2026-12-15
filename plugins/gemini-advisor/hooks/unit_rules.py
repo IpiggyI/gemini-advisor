@@ -1,26 +1,16 @@
 """Shared Unit-line parsing, subagent detection, and workspace path rules."""
 import os
-import re
 import tempfile
 
-UNIT_LINE_PREFIX_RE = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(`*)Unit:(.*)$")
-UNIT_FIELD_RE = re.compile(r"(?<!\S)(who|scene|basis)=")
-UNIT_WHO_VALUES = ("self", "research", "swarm", "codex")
-UNIT_SCENE_VALUES = ("plan", "check", "work", "review")
-READONLY_BASIS_RE = re.compile(
-    r"(?:只读|不改动|排查|诊断|澄清|探查|\breadonly\b|\bread-only\b|\binvestigate\b|\bdiagnose\b)",
-    re.IGNORECASE,
-)
 
-EXEMPT_DIR_PREFIXES = (
-    ".scratch/",
-    ".memory/",
-    ".gemini-advisor/",
-    ".trellis/",
-    "docs/adr/",
-    "docs/agents/",
-)
-EXEMPT_ROOT_FILES = ("context.md", "agents.md", "gemini.md")
+def __getattr__(name):
+    if name in (
+        "UNIT_LINE_PREFIX_RE", "UNIT_FIELD_RE", "UNIT_WHO_VALUES", "UNIT_SCENE_VALUES",
+        "READONLY_BASIS_RE", "EXEMPT_DIR_PREFIXES", "EXEMPT_ROOT_FILES",
+    ):
+        import gate_core
+        return getattr(gate_core, name)
+    raise AttributeError(name)
 
 
 def is_subagent(data):
@@ -64,94 +54,14 @@ def collect_workspace_roots(data):
     return roots
 
 
-def _split_unit_fields(rest):
-    """Split the text after `Unit:` into its name and the first occurrence of each field."""
-    starts = {}
-    for match in UNIT_FIELD_RE.finditer(rest):
-        starts.setdefault(match.group(1), match)
-    if not starts:
-        return "", {}
-    ordered = list(starts.values())
-    fields = {}
-    for idx, match in enumerate(ordered):
-        end = ordered[idx + 1].start() if idx + 1 < len(ordered) else len(rest)
-        fields[match.group(1)] = rest[match.end():end].strip()
-    return rest[:ordered[0].start()].strip(), fields
-
-
-def _first_token(value):
-    parts = value.split(maxsplit=1) if value else []
-    return parts[0] if parts else ""
-
-
 def parse_unit_lines(text):
-    valid = []
-    invalid = []
-    if not isinstance(text, str) or not text:
-        return {"valid": valid, "invalid": invalid}
-
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    in_fence = False
-    for raw_line in normalized.splitlines():
-        stripped = raw_line.strip()
-        if stripped.startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            continue
-
-        prefix_match = UNIT_LINE_PREFIX_RE.match(raw_line)
-        if not prefix_match:
-            continue
-
-        ticks, rest = prefix_match.groups()
-        rest = rest.strip()
-        if ticks and rest.endswith(ticks):
-            rest = rest[: -len(ticks)].rstrip()
-        name, fields = _split_unit_fields(rest)
-        who = _first_token(fields.get("who"))
-        scene = _first_token(fields["scene"]) if "scene" in fields else None
-        basis = fields.get("basis", "")
-        if (
-            not name
-            or who not in UNIT_WHO_VALUES
-            or (scene is not None and scene not in UNIT_SCENE_VALUES)
-            or not basis
-        ):
-            invalid.append({"line": raw_line.strip(), "reason": "malformed Unit line"})
-            continue
-
-        if who == "codex" and scene is None:
-            invalid.append({
-                "line": raw_line.strip(),
-                "reason": "who=codex requires scene=plan|check|work|review",
-            })
-            continue
-        if who != "codex" and scene is not None:
-            invalid.append({
-                "line": raw_line.strip(),
-                "reason": "scene= is only valid with who=codex",
-            })
-            continue
-
-        valid.append({
-            "name": name.strip(),
-            "who": who,
-            "scene": scene,
-            "basis": basis.strip(),
-            "readonly": bool(READONLY_BASIS_RE.search(basis)),
-        })
-    return {"valid": valid, "invalid": invalid}
+    import gate_core
+    return gate_core.parse_unit_lines(text)
 
 
 def is_coordination_relpath(rel_posix):
-    norm = rel_posix.replace("\\", "/")
-    while norm.startswith("./"):
-        norm = norm[2:]
-    norm = norm.lower()
-    if norm in EXEMPT_ROOT_FILES:
-        return True
-    return any(norm.startswith(prefix) for prefix in EXEMPT_DIR_PREFIXES)
+    import gate_core
+    return gate_core.is_coordination_relpath(rel_posix)
 
 
 def _norm_slash_lower(path_str):

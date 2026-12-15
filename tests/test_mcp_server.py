@@ -199,6 +199,7 @@ def case_protocol_tools_doctor_and_dispatch():
                 description = tools[name]["inputSchema"]["properties"]["title"]["description"].lower()
                 assert all(term in description for term in ("session list", "single line", "80", "objective")), description
             assert "verification" not in tools["advisor_review"]["inputSchema"]["properties"]
+            assert "default" not in tools["advisor_review"]["inputSchema"]["properties"]["base_ref"]
 
             # advisor_doctor: read-only, runs ONLY `codex --version`, never leaks env canary.
             doc_resp = client.request(4, "tools/call", {"name": "advisor_doctor", "arguments": {"cwd": str(cwd)}})
@@ -247,6 +248,7 @@ def case_protocol_tools_doctor_and_dispatch():
             })
             assert rev1["result"]["isError"] is False, rev1
             assert "diff --git a/app.py" in prompt_log.read_text(encoding="utf-8")
+            assert "Session baseline unavailable. Review uses HEAD." in prompt_log.read_text()
             assert prompt_log.read_text().startswith("[车道] Review changes\n")
 
             rev2 = client.request(7, "tools/call", {
@@ -263,6 +265,26 @@ def case_protocol_tools_doctor_and_dispatch():
                 "arguments": {"cwd": str(cwd), "objective": "Again", "resume_session_id": "mcp-codex-sess-1"},
             })
             assert rev3["result"]["isError"] and "2-round" in rev3["result"]["content"][0]["text"], rev3
+
+            state = cwd / ".gemini-advisor" / "state"
+            session = state / "sessions" / "test.json"
+            session.parent.mkdir(parents=True)
+            root = os.path.normcase(str(cwd.resolve())).replace("\\", "/")
+            head = subprocess.check_output([GIT, "rev-parse", "HEAD"], cwd=cwd, text=True).strip()
+            blob = subprocess.check_output([GIT, "hash-object", "app.py"], cwd=cwd, text=True).strip()
+            session.write_text(json.dumps({"schema_version": 1, "repos": {
+                root: {"head_oid": head, "dirty": {"app.py": blob}},
+            }}))
+            (state / "current-baseline.json").write_text(json.dumps({
+                "conversation_id": "test", "state_file": str(session), "updated_at": "2026-12-15T00:00:00Z",
+            }))
+            for request_id, overrides in ((73, {}), (74, {"base_ref": "HEAD"})):
+                review = client.request(request_id, "tools/call", {
+                    "name": "advisor_review",
+                    "arguments": {"cwd": str(cwd), "objective": "Check baseline", "async": False, **overrides},
+                })
+                assert not review["result"]["isError"], review
+                assert ("diff --git a/app.py" in prompt_log.read_text()) == bool(overrides)
 
             # advisor_review rejects verification commands (must stay read-only).
             rev_bad = client.request(71, "tools/call", {

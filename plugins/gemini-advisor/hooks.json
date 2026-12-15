@@ -4,7 +4,7 @@
       {
         "type": "command",
         "command": "set _='& hooks\\run-hook.cmd session-start & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh session-start",
-        "timeout": 10
+        "timeout": 20
       }
     ]
   },
@@ -44,7 +44,7 @@
           {
             "type": "command",
             "command": "set _='& hooks\\run-hook.cmd command-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh command-gate",
-            "timeout": 10
+            "timeout": 20
           }
         ]
       }
@@ -55,7 +55,21 @@
       {
         "type": "command",
         "command": "set _='& hooks\\run-hook.cmd receipt-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh receipt-gate",
-        "timeout": 10
+        "timeout": 20
+      }
+    ]
+  },
+  "read-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "^(?:read_file|view_file)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "set _='& hooks\\run-hook.cmd read-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh read-gate",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }

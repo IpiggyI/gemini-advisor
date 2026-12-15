@@ -571,7 +571,112 @@ def case_routing():
         check_routing(invoke, env)
 
 
+def case_session_snapshots():
+    with tempfile.TemporaryDirectory() as tmp:
+        scripts = setup_plugin_fixture(tmp) / "scripts"
+        bin_dir = Path(tmp) / "bin"
+        bin_dir.mkdir()
+        fake_codex(bin_dir)
+        env = make_env(tmp, bin_dir, {"CALL_LOG": str(bin_dir / "calls"), "PROMPT_LOG": str(bin_dir / "prompt")})
+        cwd = Path(tmp) / "repo"
+        nested = cwd / "packages" / "child"
+        nested.mkdir(parents=True)
+        init_git_repo(cwd)
+        subprocess.run([GIT, "init", "-q", str(nested)], check=True)
+
+        def git(*args, repo=cwd):
+            return subprocess.check_output([GIT, "-C", str(repo), *args], text=True).strip()
+
+        def prepare(**overrides):
+            data = {"cwd": str(cwd), "scene": "review", "objective": "Inspect changes", **overrides}
+            script = ("import {prepareDispatch} from './dispatch.mjs';"
+                      "console.log(JSON.stringify(await prepareDispatch(JSON.parse(process.argv[1]))));")
+            output = subprocess.check_output([NODE, "--input-type=module", "-e", script, json.dumps(data)],
+                                             cwd=scripts, env=env, text=True)
+            pending = Path(json.loads(output)["pendingPath"])
+            return pending, json.loads(pending.read_text())
+
+        def execute(pending):
+            result = subprocess.run([NODE, str(scripts / "run-codex.mjs"), "--cwd", str(cwd), "--spec", str(pending)],
+                                    env=env, capture_output=True, text=True)
+            assert result.returncode == 0, (result.stdout, result.stderr)
+            return json.loads(result.stdout)
+
+        root, child = (os.path.normcase(str(p.resolve())).replace("\\", "/") for p in (cwd, nested))
+        head = git("rev-parse", "HEAD")
+        (cwd / "tracked.py").write_text("pre-existing\n")
+        (cwd / "old.txt").write_text("already here\n")
+        dirty = {name: git("hash-object", name) for name in ("old.txt", "tracked.py")}
+        state = cwd / ".gemini-advisor" / "state"
+        session = state / "sessions" / "test.json"
+        session.parent.mkdir(parents=True)
+
+        def baseline(oid, initial):
+            session.write_text(json.dumps({"schema_version": 1, "repos": {
+                root: {"head_oid": oid, "dirty": initial}, child: {"head_oid": None, "dirty": {}},
+            }}))
+
+        baseline(head, dirty)
+        (state / "current-baseline.json").write_text(json.dumps({
+            "conversation_id": "test", "state_file": str(session), "updated_at": "2026-12-15T00:00:00Z",
+        }))
+        (cwd / "AGENTS.md").write_text("coordination\n")
+        (nested / "new file.txt").write_text("nested edit\n")
+        (cwd / "partial.txt").write_text("staged edit\n")
+        git("update-index", "--add", "partial.txt")
+        staged = git("rev-parse", ":partial.txt")
+        (cwd / "partial.txt").write_text("collected edit\n")
+        frozen = git("hash-object", "partial.txt")
+        pending, spec = prepare()
+        snapshot = spec["coverage_snapshot"]
+        assert snapshot["collected_at"].endswith("Z")
+        assert snapshot["repos"] == {
+            root: {"base": head, "files": {"partial.txt": {"worktree": frozen, "index": staged}}},
+            child: {"base": None, "files": {"new file.txt": {
+                "worktree": git("hash-object", "new file.txt", repo=nested), "index": None}}},
+        }, snapshot
+        prompt = spec["objective"]
+        assert all(s in prompt for s in (root, child, "nested edit", "staged edit", "collected edit")), prompt
+        assert all(s not in prompt for s in ("old.txt", "tracked.py", "AGENTS.md", "current-baseline.json")), prompt
+        (cwd / "partial.txt").write_text("later edit\n")
+        receipt = execute(pending)
+        assert receipt["receipt_version"] == 1 and receipt["coverage_snapshot"] == snapshot, receipt
+        assert git("hash-object", "partial.txt") != frozen
+        _, explicit = prepare(diff_ref="HEAD")
+        assert "pre-existing" in explicit["objective"] and child not in explicit["coverage_snapshot"]["repos"]
+        _, skipped = prepare(no_diff=True)
+        assert "coverage_snapshot" not in skipped
+        (cwd / "tracked.py").write_text("index only\n")
+        git("update-index", "tracked.py")
+        (cwd / "tracked.py").write_text("pre-existing\n")
+        _, staged_only = prepare()
+        assert "index only" in staged_only["objective"]
+        assert staged_only["coverage_snapshot"]["repos"][root]["files"]["tracked.py"] == {
+            "worktree": dirty["tracked.py"], "index": git("rev-parse", ":tracked.py"),
+        }
+        # The first commit can land after a session starts on an unborn branch.
+        git("read-tree", "HEAD")
+        (cwd / "tracked.py").write_text(git("show", "HEAD:tracked.py") + "\n")
+        baseline(None, {})
+        _, first_commit = prepare()
+        assert "def greet()" in first_commit["objective"]
+        assert first_commit["coverage_snapshot"]["repos"][root]["base"] is None
+        baseline(head, {})
+        (cwd / "tracked.py").unlink()
+        _, deletion = prepare()
+        assert deletion["coverage_snapshot"]["repos"][root]["files"]["tracked.py"]["worktree"] == "<deleted>"
+        pending, _ = prepare(scene="work", files=["partial.txt"], verification=["echo verified > partial.txt"])
+        work = execute(pending)
+        assert work["error_class"] == "complete" and work["receipt_version"] == 1, work
+        repos = work["work_snapshot"]["repos"]
+        assert repos[root]["files"]["partial.txt"] == git("hash-object", "partial.txt")
+        assert repos[root]["files"]["tracked.py"] == "<deleted>"
+        assert repos[child]["files"]["new file.txt"] == git("hash-object", "new file.txt", repo=nested)
+        assert "packages/child/new file.txt" in work["changed_files"]
+
+
 CASES = [
+    ("session baseline and frozen review and work snapshots", case_session_snapshots),
     ("review rounds", case_review_rounds),
     ("routing contract", case_routing),
     ("dispatch validation and missing scene", case_validation_and_missing_scene),

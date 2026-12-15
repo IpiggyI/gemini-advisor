@@ -19,7 +19,7 @@ def setup_plugin(tmp, *, include_card=True):
     (plugin / "hooks").mkdir(parents=True)
     (plugin / "skills" / "orchestration").mkdir(parents=True)
     shutil.copy2(PLUGIN_ROOT / "plugin.json", plugin / "plugin.json")
-    for fname in ("session-start.py", "unit_rules.py"):
+    for fname in ("session-start.py", "unit_rules.py", "gate_core.py", "gemini_adapter.py"):
         shutil.copy2(PLUGIN_ROOT / "hooks" / fname, plugin / "hooks" / fname)
     if include_card:
         (plugin / "skills" / "orchestration" / "delegation-card.md").write_text(
@@ -169,10 +169,49 @@ def case_fail_open_and_cleanup():
     print("PASS session-start fail-open and 7-day cleanup with symlink & pending protection")
 
 
+def case_compaction_and_retention():
+    with tempfile.TemporaryDirectory() as tmp:
+        plugin = setup_plugin(tmp)
+        root = Path(tmp) / "repo"
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        (root / "existing").write_text("old")
+        payload = {"conversationId": "same", "cwd": str(root)}
+        home = Path(tmp) / "home"
+        first = run_hook(plugin, payload, home)
+        directory = root / ".gemini-advisor/state"
+        pointer = directory / "current-baseline.json"
+        active = directory / json.loads(pointer.read_text())["state_file"]
+        original = active.read_bytes()
+        state = json.loads(original)
+        key = os.path.normcase(os.path.realpath(root)).replace("\\", "/")
+        assert state["baseline_source"] == "session_start"
+        assert state["repos"][key]["dirty"] == {"existing": subprocess.check_output(
+            ["git", "hash-object", "existing"], cwd=root).decode().strip()}
+        (root / "existing").write_text("new")
+        run_hook(plugin, dict(payload, conversationId="other"), home)
+        other = directory / json.loads(pointer.read_text())["state_file"]
+        budget = directory / "read-budget"
+        budget.mkdir()
+        keep = budget / "recent.jsonl"
+        stale = budget / "stale.jsonl"
+        keep.touch()
+        stale.touch()
+        for path, days in ((active, 8), (other, 8), (keep, 29), (stale, 31)):
+            timestamp = time.time() - days * 86400
+            os.utime(path, (timestamp, timestamp))
+        before = active.stat().st_mtime_ns
+        assert run_hook(plugin, payload, home) == first
+        assert active.read_bytes() == original and active.stat().st_mtime_ns == before
+        assert directory / json.loads(pointer.read_text())["state_file"] == active
+        assert not other.exists() and keep.exists() and not stale.exists()
+    print("PASS session-start compaction, active baseline and 30-day read budget")
+
+
 def main():
     case_injection_and_skip()
     case_fail_open_and_cleanup()
-    print("2/2 passed, 0 failed")
+    case_compaction_and_retention()
+    print("3/3 passed, 0 failed")
 
 
 if __name__ == "__main__":

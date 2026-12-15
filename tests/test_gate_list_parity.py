@@ -71,7 +71,7 @@ def check_phases(card, plan):
     assert "Exclude review blockers at the same spot for two rounds" in item5, item5
     assert "SKILL.md" in item5, item5
     for text in (card, plan):
-        assert re.search(r"Trivial .*constant.*copy edits.*single-line config.*(?:are exempt|skip the decision gate)", text), text
+        assert re.search(r"Trivial .*constant.*copy edits.*single-line config.*(?:are exempt|skip the decision gate).*approved table", text), text
     print("PASS  phase split, review exclusion and trivial changes")
 
 

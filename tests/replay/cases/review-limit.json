@@ -1,0 +1,272 @@
+{
+  "id": "review-limit",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "baseline": {
+    "/ws/app": {
+      "head_oid": "0000000000000000000000000000000000000000",
+      "dirty": {}
+    }
+  },
+  "state": {
+    "closed_plans": [],
+    "waiver": null
+  },
+  "receipts": [],
+  "steps": [
+    {
+      "gate": "command",
+      "timeline": [
+        {
+          "kind": "assistant",
+          "text": "Plan-ID: P1\nUnit: fix who=self basis=local",
+          "step_index": 1,
+          "created_at": "2038-01-01T00:00:01Z"
+        },
+        {
+          "kind": "user",
+          "text": "批准 P1",
+          "step_index": 2,
+          "created_at": "2038-01-01T00:00:02Z"
+        }
+      ],
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      },
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000001",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "REJECT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:01Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:00Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        },
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000004",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT-WITH-REWORK",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:04Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:03Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "reason_contains": [
+        "ACCEPT review"
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000004",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT-WITH-REWORK",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:04Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:03Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        },
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000006",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "REJECT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:06Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:05Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "reason_contains": [
+        "Stop patching",
+        "rework",
+        "豁免验收"
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "stop",
+      "reason_contains": [
+        "Stop patching"
+      ],
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000004",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT-WITH-REWORK",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:04Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:03Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        },
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000006",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "REJECT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:06Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:05Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        },
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000008",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:08Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:07Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed",
+        "state_patch": {
+          "closed_plans": [
+            "P1"
+          ]
+        }
+      }
+    }
+  ]
+}

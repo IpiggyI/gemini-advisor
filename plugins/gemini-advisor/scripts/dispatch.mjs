@@ -151,6 +151,7 @@ function normalizeStringList(value, name) {
 
 function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode) {
   const sections = [sceneTemplate, `## Task Objective\n${input.objective.trim()}`];
+  if (diffAttachment.fallback) sections.push("Session baseline unavailable. Review uses HEAD.");
   if (diffAttachment.inlineText) {
     sections.push(
       `## Collected Git Diff (base: ${diffAttachment.baseRef})\n\`\`\`diff\n${diffAttachment.inlineText}\n\`\`\``,
@@ -171,6 +172,7 @@ function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode) {
     verification: input.verification,
   };
 
+  if (diffAttachment.snapshot) spec.coverage_snapshot = diffAttachment.snapshot;
   if (input.model !== undefined) spec.model = input.model;
   if (input.effort !== undefined) spec.effort = input.effort;
   if (input.escalate_reason !== undefined) spec.escalate_reason = input.escalate_reason;
@@ -296,11 +298,7 @@ export async function prepareDispatch(rawInput) {
     rawInput.no_diff !== true &&
     (rawInput.diff_ref !== undefined || !/diff --git/m.test(objective));
   if (wantsDiff) {
-    const baseRef = typeof rawInput.diff_ref === "string" && rawInput.diff_ref.trim()
-      ? rawInput.diff_ref.trim()
-      : "HEAD";
-    const collected = await collectReviewDiff(runtime, cwd, baseRef);
-    diffAttachment = { ...collected, baseRef };
+    diffAttachment = await collectReviewDiff(runtime, cwd, rawInput.diff_ref?.trim());
   }
 
   try {
@@ -557,7 +555,7 @@ function parseCliArgs(argv) {
         input.diff_ref = next;
         i += 1;
       } else {
-        input.diff_ref = "HEAD";
+        input.diff_ref = "";
       }
       continue;
     }

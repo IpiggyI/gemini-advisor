@@ -14,11 +14,11 @@ Apply the five decision gates and `Unit:` syntax in `delegation-card.md`. Follow
 
 ## 2. Plan and approve
 
-Get approval for a plan with unit assignments before new features, work across multiple modules or `scene=work`. During Orchestrator planning use only read-only `plan`, `check` or native research. Submit via `exit_plan_mode` and wait for approval before implementation.
+Before deliverable edits show the numbered `Unit:` table and wait for `批准 P<n>`; `exit_plan_mode` does not approve. During Orchestrator planning use only read-only `plan`, `check` or native research.
 
 ## 3. Execute by unit
 
-For bounded direct edits declare a visible coding `Unit:` with `who=self` unless covered by an approved plan. Read-only reasons authorize exploration only. Follow `lanes-swarm.md` before isolating parallel writes.
+Edit directly only under an approved `who=self` coding unit, never delegated `files=`. While the table is open you may patch files a lane returned. Follow `lanes-swarm.md` before isolating parallel writes.
 
 Send independent backend or fixed-contract multi-file work to `advisor_dispatch` (`scene=work`). See `runners.md` for CLI fallback, waiting and reuse, and `routing-profile.md` for dials. Give each Codex scene a contract:
 - **Objective** names the change or decision.
@@ -33,10 +33,10 @@ Delivery allows 3 attempts per contract in one session (initial plus two reworks
 
 1. **Tier 1.** Read the runner receipt and logs for contract checks. Reuse passes while relevant inputs remain unchanged.
 2. **Tier 2.** Inspect changes, interface compatibility and test intent. In a dirty tree compare `git diff HEAD -- <Files>` and `git status --porcelain -- <Files>` with the starting state. Inspect new files directly. Workspace-wide `changed_files` and `no_diff` cannot establish ownership.
-3. **Tier 3.** Run shared expensive checks once after integration. Use `advisor_review` for correctness-critical self-edits, integrated swarm changes and milestones. Report evidence and gaps.
+3. **Tier 3.** Run shared expensive checks once after integration. Use `advisor_review` to cover session changes before a commit or turn end (`plan-gate.md`). Report evidence and gaps.
 
 ### Main-agent review triage
 
-Treat verdicts and labels as claims. Reclassify each finding as blocking, suggestion or rare using `scenes/review.md`. Before any fix or rework ticket write one sentence stating the real user consequence and frequency. Fix or explain suggestions at your discretion. Leave rare items alone. Only confirmed blockers trigger rework and another round. Accept and stop when no blockers remain.
+Treat verdicts and labels as claims. Reclassify each finding as blocking, suggestion or rare using `scenes/review.md`. Before any fix or rework ticket write one sentence stating the real user consequence and frequency. Fix or explain suggestions at your discretion. Leave rare items alone. Only confirmed blockers trigger rework and another round. Dispute a blocker with evidence in the round 2 objective. Accept and stop when no blockers remain.
 
-If the same code or mechanism blocks in both rounds, stop patching. Remove or revert it, simplify once only if complexity falls, or ask the user. Always ask before changing approved behavior. After round 2 stop and give the user remaining blockers and three choices: accept known issues, authorize further rework or change the design.
+If the same code or mechanism blocks in both rounds, stop patching. Remove or revert it, simplify once only if complexity falls, or ask the user. Always ask before changing approved behavior. After round 2 stop and give the user remaining blockers and three choices: accept known issues (`豁免验收`), authorize further rework or change the design.

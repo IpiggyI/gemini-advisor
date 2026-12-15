@@ -1,4 +1,5 @@
 // Run with native Windows Node: node tests/test_hooks_windows.cjs
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -18,6 +19,7 @@ const cmds = {
   planGate: hooksJson['plan-gate'].PreToolUse[0].hooks[0].command,
   editGate: hooksJson['edit-gate'].PreToolUse[0].hooks[0].command,
   commandGate: hooksJson['command-gate'].PreToolUse[0].hooks[0].command,
+  readGate: hooksJson['read-gate'].PreToolUse[0].hooks[0].command,
   receiptGate: hooksJson['receipt-gate'].Stop[0].command,
 };
 
@@ -102,12 +104,24 @@ try {
     JSON.stringify({ task: 'win-test' }),
   );
   const transcriptPath = path.join(tmpRoot, 'transcript_full.jsonl');
-  fs.writeFileSync(
-    transcriptPath,
-    JSON.stringify({ type: 'USER_INPUT', source: 'USER_EXPLICIT', step_index: 0, content: 'edit windows' }) + '\n',
-    'utf8',
-  );
-
+  const init = spawnSync('git', ['init', '-q'], { cwd: workDir, encoding: 'utf8' });
+  assert.equal(init.status, 0, init.stderr || String(init.error));
+  const session = {
+    conversationId: 'win-conv-1', rootConversationId: 'win-conv-1',
+    cwd: workDir, workspacePaths: [workDir], transcriptPath,
+  };
+  function append(step_index, row) {
+    fs.appendFileSync(transcriptPath, JSON.stringify({ ...row, step_index, created_at: new Date().toISOString() }) + '\n');
+  }
+  function preTool(command, name, args) {
+    const result = parseOut(runGoCmdHook(command, {
+      ...session, hookEventName: 'PreToolUse', toolCall: { id: 'win-tool', name, args },
+    }));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    return JSON.parse(result.stdout);
+  }
+  append(0, { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'edit windows' });
   // 1. SessionStart injects card and expands {plugin_root}
   const rStart = parseOut(runGoCmdHook(cmds.sessionStart, {
     hookEventName: 'SessionStart',
@@ -122,41 +136,20 @@ try {
   assert(startJson.injectSteps[0].systemMessage.systemMessage.includes(pluginDir), rStart.stdout);
   console.log('PASS 1: Windows cmd /c session-start inject + {plugin_root}');
 
-  // 2. Plan gate deny + allow
-  const rPlanDeny = parseOut(runGoCmdHook(cmds.planGate, {
-    hookEventName: 'PreToolUse',
-    conversationId: 'win-conv-1',
-    rootConversationId: 'win-conv-1',
-    cwd: workDir,
-    toolCall: { name: 'exit_plan_mode', args: { plan: 'Unit: api who=codex basis=no-scene' } },
-  }));
-  assert.equal(JSON.parse(rPlanDeny.stdout).decision, 'deny');
-  const rPlanAllow = parseOut(runGoCmdHook(cmds.planGate, {
-    hookEventName: 'PreToolUse',
-    conversationId: 'win-conv-1',
-    rootConversationId: 'win-conv-1',
-    cwd: workDir,
-    toolCall: { name: 'exit_plan_mode', args: { plan: 'Unit: api who=codex scene=work basis=win-test' } },
-  }));
-  assert.equal(JSON.parse(rPlanAllow.stdout).decision, 'allow');
-  console.log('PASS 2: Windows cmd /c plan-gate deny + allow');
-
-  // 3. Edit gate deny once + allow_after_deny
+  const plan = 'Unit: app who=self basis=win-test';
+  append(1, { type: 'PLANNER_RESPONSE', content: `Plan-ID: P1\n${plan}` });
+  const propose = () => preTool(cmds.planGate, 'exit_plan_mode', { plan });
+  assert.equal(propose().decision, 'deny');
   const targetFile = path.join(workDir, 'src', 'app.js');
-  const editPayload = {
-    hookEventName: 'PreToolUse',
-    conversationId: 'win-edit-1',
-    rootConversationId: 'win-edit-1',
-    cwd: workDir,
-    workspacePaths: [workDir],
-    transcriptPath,
-    toolCall: { name: 'write_file', args: { Path: targetFile } },
-  };
-  const rEditDeny = parseOut(runGoCmdHook(cmds.editGate, editPayload));
-  assert.equal(JSON.parse(rEditDeny.stdout).decision, 'deny');
-  const rEditAllow = parseOut(runGoCmdHook(cmds.editGate, editPayload));
-  assert.equal(JSON.parse(rEditAllow.stdout).decision, 'allow');
-  console.log('PASS 3: Windows cmd /c edit-gate deny-once + allow_after_deny');
+  const edit = () => preTool(cmds.editGate, 'write_file', { Path: targetFile });
+  assert.equal(edit().decision, 'deny');
+  assert.equal(edit().decision, 'deny');
+  append(2, { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '批准 P1' });
+  assert.equal(propose().decision, 'allow');
+  assert.equal(preTool(cmds.planGate, 'exit_plan_mode', { plan: 'Unit: api who=codex basis=no-scene' }).decision, 'deny');
+  console.log('PASS 2: Windows cmd /c plan-gate approval and format');
+  assert.equal(edit().decision, 'allow');
+  console.log('PASS 3: Windows cmd /c edit-gate retry denied until approval');
 
   // 4. Command gate MCP passthrough + polling deny
   const rMcp = parseOut(runGoCmdHook(cmds.commandGate, {
@@ -181,7 +174,7 @@ try {
 
   // 5. Stop receipt-gate blocks with Chinese cwd and Chinese lastUserInput
   const rStop = parseOut(runGoCmdHook(cmds.receiptGate, {
-    hookEventName: 'Stop',
+    ...session, hookEventName: 'Stop',
     cwd: workDir,
     terminationReason: 'NO_TOOL_CALL',
     lastUserInput: '在中文区域 Windows 下检验回执门禁',
@@ -210,6 +203,23 @@ try {
   assert.deepEqual(JSON.parse(rNoPyGate.stdout), { decision: 'allow' });
   assert(rNoPyGate.stderr.includes('plan gate skipped: python runtime missing'), rNoPyGate.stderr);
   console.log('PASS 6: Windows cmd /c fail-open without Python');
+
+  fs.mkdirSync(path.dirname(targetFile));
+  fs.writeFileSync(targetFile, '中文');
+  const commit = preTool(cmds.commandGate, 'run_command', { CommandLine: 'git commit -m test' });
+  assert.equal(commit.decision, 'deny');
+  assert.match(commit.reason, /src\/app.js/);
+  console.log('PASS 7: Windows cmd /c uncovered commit denied');
+
+  assert.equal(preTool(cmds.readGate, 'view_file', { AbsolutePath: targetFile }).decision, 'allow');
+  const digest = createHash('sha256').update(session.conversationId).digest('hex');
+  const log = path.join(workDir, '.gemini-advisor', 'state', 'read-budget', digest + '.jsonl');
+  const read = JSON.parse(fs.readFileSync(log, 'utf8'));
+  assert.equal(read.path, 'src/app.js');
+  assert.equal(read.tool_call_id, 'win-tool');
+  assert.equal(read.read_bytes, 6);
+  assert.equal(read.bucket, 2);
+  console.log('PASS 8: Windows cmd /c read-gate log');
 
   assert.equal(fs.existsSync(path.join(homeDir, '.gemini-advisor', 'telemetry.jsonl')), false);
   assert.equal(fs.existsSync(path.join(pluginDir, 'NUL')), false, 'stray NUL file created');

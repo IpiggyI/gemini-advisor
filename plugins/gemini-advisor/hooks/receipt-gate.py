@@ -1,27 +1,15 @@
-"""Stop hook: block claiming completion while pending specs lack complete receipts."""
+"""Check pending contracts and file coverage at Stop."""
 import glob
 import hashlib
 import json
 import os
-import sys
 import time
 
-HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
-if HOOK_DIR not in sys.path:
-    sys.path.insert(0, HOOK_DIR)
-
-from unit_rules import resolve_cwd  # noqa: E402
+import gate_core
+import gemini_adapter as adapter
 
 # Keep in step with MARKER_STALE_MS in scripts/runner-common.mjs.
 MARKER_STALE_SEC = 180
-
-
-def allow():
-    sys.stdout.write(json.dumps({"decision": "allow"}) + "\n")
-
-
-def block(reason):
-    sys.stdout.write(json.dumps({"decision": "continue", "reason": reason}, ensure_ascii=False) + "\n")
 
 
 def runner_in_flight(cwd, digest):
@@ -32,34 +20,14 @@ def runner_in_flight(cwd, digest):
         return False
 
 
-def main():
-    try:
-        data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    except Exception:
-        allow()
-        return
-    if not isinstance(data, dict):
-        allow()
-        return
-    # Allow stopping after a Stop-hook continuation turn to prevent infinite loops.
-    if data.get("continuationActive") is True:
-        allow()
-        return
-    term = data.get("terminationReason")
-    if isinstance(term, str) and term and term != "NO_TOOL_CALL":
-        allow()
-        return
-
-    cwd = resolve_cwd(data)
+def pending_reason(cwd):
     pending_dir = os.path.join(cwd, ".gemini-advisor", "pending")
     if not os.path.isdir(pending_dir):
-        allow()
-        return
+        return ""
 
     spec_paths = sorted(glob.glob(os.path.join(pending_dir, "*.json")))
     if not spec_paths:
-        allow()
-        return
+        return ""
 
     unmatched = []
     for spec_path in spec_paths:
@@ -87,7 +55,7 @@ def main():
         plugin_root = os.environ.get("PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         runner_script = os.path.join(plugin_root, "scripts", "run-codex.mjs")
         wait_script = os.path.join(plugin_root, "scripts", "wait-receipt.mjs")
-        block(
+        return (
             "RECEIPT GATE: pending spec(s) without a complete receipt and with no runner in flight: "
             + ", ".join(unmatched)
             + f". Run `node \"{runner_script}\" --spec .gemini-advisor/pending/<file> "
@@ -95,8 +63,34 @@ def main():
             "with WaitMsBeforeAsync: 500 and end the turn to wait for completion). If the task was re-routed or abandoned, delete "
             "the pending spec file and disclose that to the user before finishing."
         )
+    return ""
+
+
+def main():
+    data = adapter.read_input()
+    if not data:
+        adapter.emit({"decision": "allow"})
         return
-    allow()
+    term = data.get("terminationReason")
+    stopping = data.get("continuationActive") is True or (
+        isinstance(term, str) and bool(term) and term != "NO_TOOL_CALL")
+    pending = "" if stopping else pending_reason(adapter.resolve_cwd(data))
+    # The main conversation owns acceptance; a subagent stop checks pending contracts only.
+    main = data.get("conversationId") and not adapter.is_subagent(data)
+    session = adapter.load_session(data) if main else None
+    if session is None:
+        adapter.emit({"decision": "continue", "reason": pending} if pending else {"decision": "allow"})
+        return
+
+    result = gate_core.stop_gate(gate_core.evaluate(session), continuation_active=stopping,
+                                 pending_reason=pending)
+    patch = result["state_patch"]
+    patch.update(adapter.tally_commands(data, session["state"]))
+    adapter.apply_state_patch(data, patch)
+    output = {"decision": result["decision"]}
+    if result["reason"]:
+        output["reason"] = result["reason"]
+    adapter.emit(output)
 
 
 if __name__ == "__main__":

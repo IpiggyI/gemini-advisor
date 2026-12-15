@@ -122,7 +122,7 @@ const TOOLS = [
         idle_timeout_sec: { type: "number" },
         service_tier: { type: "string", enum: ["fast"] },
         profile: { type: "string" },
-        diff_ref: { type: "string" },
+        diff_ref: { type: "string", description: "Override the session baseline for review. Falls back to HEAD without a baseline." },
         no_diff: { type: "boolean" },
         async: { type: "boolean", default: true },
         force: { type: "boolean", default: false },
@@ -132,7 +132,7 @@ const TOOLS = [
   {
     name: "advisor_review",
     description:
-      "Run a read-only Codex code/plan/architecture review (auto-collecting git diff against `base_ref`, default `HEAD`). Defaults to `async: true`.",
+      "Run a read-only Codex code/plan/architecture review against each repository's session baseline (HEAD if unavailable). Set `base_ref` to override it. Defaults to `async: true`.",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
@@ -141,7 +141,7 @@ const TOOLS = [
       properties: {
         cwd: { type: "string" },
         objective: { type: "string" },
-        base_ref: { type: "string", default: "HEAD" },
+        base_ref: { type: "string" },
         files: { type: "array", items: { type: "string" } },
         interfaces: { type: "string" },
         constraints: { type: "string" },

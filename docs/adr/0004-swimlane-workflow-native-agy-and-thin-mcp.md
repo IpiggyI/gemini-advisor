@@ -174,3 +174,4 @@
 ## 后续演进
 
 - **1.1.0 简化与纠偏（见 [ADR 0005](0005-simplify-routing-review-triage-and-drop-telemetry.md)）：** `1.1.0` 周期保留本文四阶段泳道与原生机制优先架构，局部演进以下决定：取消运行器静态模型/强度白名单改由路由档案单一校验并原样透传安全标识符；彻底移除 `telemetry.jsonl` / `flag.py` / `audit-telemetry.py` 与 `_injected_conv_id` / `main_session_id` 会话归属注入链并将 `command-gate` 收窄为仅防轮询；解耦 `[车道]` 可读标题与待处理文件名并改由 `stdin` 直传提示词；将跨厂商审查细化为 `blocking` / `suggestion` / `rare` 三级与两轮封顶；补全工作树/蜂群反向边界、固定槽位、脏工作区按 `Files` 验收、`research` 默认 `Model="flash"`，并将 13 份随包文档压至 `≤ 17,000` 字符与用 `docs/agents/periodic-review.md` 取代自动台账复盘。
+- **门禁核心层（见 [ADR 0006](0006-gate-core-numbered-approval-and-session-coverage.md)）：** 决策 3 的小改免拍板快车道与决策 7 的写入关口放行条件改为：所有交付物改动都要用户回复 `批准 <编号>` 批准编号分工表；可见 `Unit:` 行和 `exit_plan_mode` 都不再授权写入。

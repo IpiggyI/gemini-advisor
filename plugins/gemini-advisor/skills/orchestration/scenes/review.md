@@ -15,12 +15,12 @@ Otherwise check frequency. Count contract-named scenarios as common. Block commo
 
 **Suggestion**
 
-Report structural or quality improvements for optional action without re-review.
+Report structural or quality improvements; they need no re-review.
 
 **Rare**
 
-List without repair other defects requiring exotic settings, extreme timing, mid-run environment damage or unsupported platforms.
+List without repair defects needing exotic settings, extreme timing, mid-run environment damage or unsupported platforms.
 
 **=== Round 2 ===**
 
-When the task objective starts with this marker, check only prior blocking fixes and direct side effects in touched lines. Keep accepted items closed. Report zero new Rare items.
+When the task objective starts with this marker, check only prior blocking fixes, their side effects and disputed blockers against given evidence. Keep accepted items closed. Report zero new Rare items.

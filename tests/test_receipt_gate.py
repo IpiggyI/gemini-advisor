@@ -7,6 +7,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
+
+from test_command_gate import launch, session
+from test_gemini_adapter import init
 
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -229,7 +233,60 @@ def case_13_utf8_stdin_and_hooks_json_launcher():
         assert not os.path.exists(os.path.join(PLUGIN_ROOT, "NUL")), "stray NUL file created"
 
 
+def case_tally():
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = init(Path(tmp) / "repo")
+        data = session(repo)
+        full = repo.parent / "transcript_full.jsonl"
+        output = "exit_code: 0\nCommand output: 中文"
+        def append(step, kind, **fields):
+            row = dict(type=kind, step_index=step, created_at="2026-01-01T00:00:00Z", **fields)
+            with full.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(row) + "\n")
+
+        append(1, "PLANNER_RESPONSE", tool_calls=[dict(name="read_file", args="{}"),
+                                                   dict(name="run_command", args="{'CommandLine': 'ls'}")])
+        append(2, "GENERIC", content=output)
+        append("3", "GENERIC", content=output)
+        append(4, "GENERIC", content=output)
+        state = repo / ".gemini-advisor/state"
+        digest = hashlib.sha256(b"test").hexdigest()
+        log = state / "read-budget" / (digest + ".jsonl")
+        assert launch(dict(data, continuationActive=True), "receipt-gate") == {"decision": "allow"}
+        assert json.loads(log.read_text())["step_index"] == 3
+        append("5", "USER_INPUT", source="USER_EXPLICIT", content="again")
+        append(6, "PLANNER_RESPONSE", tool_calls=[dict(name="run_command", args='{"CommandLine":"ls"}')])
+        append(7, "GENERIC", content="Command output: abc", exit_code=0)
+        for active in (True, False):
+            assert launch(dict(data, continuationActive=active), "receipt-gate") == {"decision": "allow"}
+        assert [json.loads(line) for line in log.read_text().splitlines()] == [
+            dict(kind="command_output", step_index=3, bucket=0, bytes=len(output.encode())),
+            dict(kind="command_output", step_index=7, bucket=5, bytes=len(b"Command output: abc"))]
+        assert json.loads((state / "sessions" / (digest + ".json")).read_text())["last_cmd_tally_step"] == 7
+        write_pending_spec(repo, "job.json", b"{}")
+        full.unlink()
+        result = launch(data, "receipt-gate", warning="Cannot read transcript")
+        assert result["decision"] == "continue" and "job.json (no receipt)" in result["reason"], result
+
+
+def case_subagent_skips_coverage():
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = init(Path(tmp) / "repo")
+        main = session(repo)
+        child = dict(main, conversationId="child")
+        for data in (main, child):
+            assert launch(data, "receipt-gate") == {"decision": "allow"}
+        (repo / "app.py").write_text("change", encoding="utf-8")
+        assert launch(main, "receipt-gate")["decision"] == "continue"
+        assert launch(child, "receipt-gate") == {"decision": "allow"}
+        write_pending_spec(repo, "job.json", b"{}")
+        result = launch(child, "receipt-gate")
+        assert result["decision"] == "continue" and "job.json (no receipt)" in result["reason"], result
+
+
 CASES = [
+    ("Command output pairing, buckets, progress and pending fallback", case_tally),
+    ("Subagent stop checks pending contracts only", case_subagent_skips_coverage),
     ("1: no pending dir → allow", case_1_no_pending_dir),
     ("2: complete receipt → allow", case_2_complete_receipt),
     ("3: no receipt → continue + reason names spec", case_3_no_receipt_blocks),

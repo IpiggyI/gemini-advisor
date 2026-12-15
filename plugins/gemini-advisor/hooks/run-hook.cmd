@@ -6,6 +6,7 @@ set "IS_SESSION=0"
 if "%HOOK%"=="session-start" goto session_label
 if "%HOOK%"=="plan-gate" goto plan_label
 if "%HOOK%"=="edit-gate" goto edit_label
+if "%HOOK%"=="read-gate" goto read_label
 if "%HOOK%"=="command-gate" goto command_label
 if "%HOOK%"=="receipt-gate" goto receipt_label
 >&2 echo gemini-advisor unknown hook %HOOK% (fail open)
@@ -23,6 +24,10 @@ goto probe
 
 :edit_label
 set "LABEL=edit gate"
+goto probe
+
+:read_label
+set "LABEL=read gate"
 goto probe
 
 :command_label

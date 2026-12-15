@@ -1,0 +1,320 @@
+{
+  "id": "returned-files",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "baseline": {
+    "/ws/app": {
+      "head_oid": "0000000000000000000000000000000000000000",
+      "dirty": {}
+    }
+  },
+  "state": {
+    "closed_plans": [],
+    "waiver": null
+  },
+  "receipts": [],
+  "steps": [
+    {
+      "gate": "edit",
+      "timeline": [
+        {
+          "kind": "assistant",
+          "text": "Plan-ID: P1\nUnit: api who=codex scene=work files=a.py basis=module\nUnit: ui who=swarm files=ui/ basis=client",
+          "step_index": 1,
+          "created_at": "2038-01-01T00:00:01Z"
+        },
+        {
+          "kind": "user",
+          "text": "批准 P1",
+          "step_index": 2,
+          "created_at": "2038-01-01T00:00:02Z"
+        }
+      ],
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      },
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "delegated_file"
+      }
+    },
+    {
+      "gate": "edit",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "scene": "work",
+          "error_class": "complete",
+          "verdict": null,
+          "blocking_count": null,
+          "finished_at": "2038-01-01T00:00:02Z",
+          "changed_files": [
+            "a.py"
+          ],
+          "coverage_snapshot": null,
+          "work_snapshot": {
+            "repos": {
+              "/ws/app": {
+                "files": {
+                  "a.py": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "delegated_file"
+      }
+    },
+    {
+      "gate": "edit",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000004",
+          "scene": "work",
+          "error_class": "failed",
+          "verdict": null,
+          "blocking_count": null,
+          "finished_at": "2038-01-01T00:00:04Z",
+          "changed_files": [
+            "a.py"
+          ],
+          "coverage_snapshot": null,
+          "work_snapshot": {
+            "repos": {
+              "/ws/app": {
+                "files": {
+                  "a.py": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "delegated_file"
+      }
+    },
+    {
+      "gate": "edit",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000004",
+          "scene": "work",
+          "error_class": "complete",
+          "verdict": null,
+          "blocking_count": null,
+          "finished_at": "2038-01-01T00:00:04Z",
+          "changed_files": [
+            "a.py",
+            "dirty.py",
+            "ui/view.js"
+          ],
+          "coverage_snapshot": null,
+          "work_snapshot": {
+            "repos": {
+              "/ws/app": {
+                "files": {
+                  "a.py": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason_code": "returned_file"
+      }
+    },
+    {
+      "gate": "edit",
+      "args": {
+        "path": "dirty.py"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "no_self_unit"
+      }
+    },
+    {
+      "gate": "edit",
+      "args": {
+        "path": "ui/view.js"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "delegated_file"
+      }
+    },
+    {
+      "gate": "command",
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktree": "cccccccccccccccccccccccccccccccccccccccc",
+              "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      },
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000007",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:07Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:06Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "cccccccccccccccccccccccccccccccccccccccc",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed",
+        "state_patch": {
+          "closed_plans": [
+            "P1"
+          ]
+        }
+      }
+    },
+    {
+      "gate": "edit",
+      "args": {
+        "path": "a.py"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "no_approved_plan"
+      }
+    },
+    {
+      "gate": "edit",
+      "timeline": [
+        {
+          "kind": "assistant",
+          "text": "Plan-ID: P2\nUnit: api who=codex scene=work files=api/ basis=module\nUnit: other who=codex scene=work files=b.py basis=module",
+          "step_index": 8,
+          "created_at": "2038-01-01T00:00:08Z"
+        },
+        {
+          "kind": "user",
+          "text": "批准 P2",
+          "step_index": 9,
+          "created_at": "2038-01-01T00:00:09Z"
+        }
+      ],
+      "receipts": [
+        {
+          "spec_hash": "000000000000000000000000000000000000000000000000000000000000000a",
+          "scene": "work",
+          "error_class": "complete",
+          "verdict": null,
+          "blocking_count": null,
+          "finished_at": "2038-01-01T00:00:10Z",
+          "changed_files": [
+            "api/a.py",
+            "b.py"
+          ],
+          "coverage_snapshot": null,
+          "work_snapshot": {
+            "repos": {
+              "/ws/app": {
+                "files": {
+                  "a.py": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "args": {
+        "path": "api/a.py"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "delegated_file"
+      }
+    },
+    {
+      "gate": "edit",
+      "work_units": {
+        "000000000000000000000000000000000000000000000000000000000000000a": "api"
+      },
+      "args": {
+        "path": "api/a.py"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason_code": "returned_file"
+      }
+    },
+    {
+      "gate": "edit",
+      "args": {
+        "path": "b.py"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "delegated_file"
+      }
+    }
+  ]
+}

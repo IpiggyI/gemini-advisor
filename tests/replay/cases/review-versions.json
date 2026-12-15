@@ -1,0 +1,440 @@
+{
+  "id": "review-versions",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "baseline": {
+    "/ws/app": {
+      "head_oid": "0000000000000000000000000000000000000000",
+      "dirty": {}
+    }
+  },
+  "state": {
+    "closed_plans": [],
+    "waiver": null
+  },
+  "receipts": [],
+  "steps": [
+    {
+      "gate": "command",
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktree": "cccccccccccccccccccccccccccccccccccccccc",
+              "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      },
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000005",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:05Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:04Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "index": "cccccccccccccccccccccccccccccccccccccccc"
+            }
+          }
+        }
+      },
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "index": "cccccccccccccccccccccccccccccccccccccccc"
+            }
+          }
+        }
+      },
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000005",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:05Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:04Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      },
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000005",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:05Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:04Z",
+            "repos": {
+              "/ws/app": {
+                "base": "cccccccccccccccccccccccccccccccccccccccc",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000005",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT",
+          "blocking_count": 1,
+          "finished_at": "2038-01-01T00:00:05Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:04Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000005",
+          "scene": "review",
+          "error_class": "failed",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:05Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:04Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000005",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:05Z",
+          "changed_files": null,
+          "coverage_snapshot": null,
+          "work_snapshot": null
+        }
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000005",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:05Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:04Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      }
+    },
+    {
+      "gate": "command",
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktree": "cccccccccccccccccccccccccccccccccccccccc",
+              "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      },
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      },
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      }
+    },
+    {
+      "gate": "command",
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktree": "<deleted>",
+              "index": "<deleted>"
+            }
+          }
+        }
+      },
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "command",
+      "receipts": [
+        {
+          "spec_hash": "0000000000000000000000000000000000000000000000000000000000000005",
+          "scene": "review",
+          "error_class": "complete",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "finished_at": "2038-01-01T00:00:05Z",
+          "changed_files": null,
+          "coverage_snapshot": {
+            "collected_at": "2038-01-01T00:00:04Z",
+            "repos": {
+              "/ws/app": {
+                "base": "0000000000000000000000000000000000000000",
+                "files": {
+                  "a.py": {
+                    "worktree": "<deleted>",
+                    "index": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          },
+          "work_snapshot": null
+        }
+      ],
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      }
+    },
+    {
+      "gate": "command",
+      "repo_state": {
+        "/ws/app": {
+          "head_oid": "0000000000000000000000000000000000000000",
+          "candidates": {
+            "a.py": {
+              "base": "<absent>",
+              "worktree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "index": null
+            }
+          }
+        }
+      },
+      "args": {
+        "command": "git commit"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      }
+    }
+  ]
+}
