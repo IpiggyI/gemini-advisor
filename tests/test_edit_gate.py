@@ -134,9 +134,9 @@ def closure(repo):
                "finished_at": "2099-01-01T00:00:00Z", "coverage_snapshot": {"repos": {key: entry}}}
     path = repo / ".gemini-advisor/receipts/review.json"
     path.write_text(json.dumps(receipt), encoding="utf-8")
-    check(edit(repo, "next.py"), "Plan-ID:")
+    check(edit(repo, "next.py"), "run git commit directly")
     path.unlink()
-    check(edit(repo, "next.py"), "Plan-ID:")
+    check(edit(repo, "next.py"), "run git commit directly")
     state, = (repo / ".gemini-advisor/state/sessions").glob("*.json")
     assert json.loads(state.read_text(encoding="utf-8"))["closed_plans"] == ["P1"]
     state.write_text("{", encoding="utf-8")
@@ -163,7 +163,7 @@ def without_git(repo):
     transcript(repo, TABLE, APPROVE)
     check(edit(repo, git=False, warning="Cannot collect session changes"))
     transcript(repo, TABLE, APPROVE, "豁免验收")
-    check(edit(repo, git=False, warning="Cannot save session state"), "Plan-ID:")
+    check(edit(repo, git=False, warning="Cannot save session state"), "run git commit directly")
     assert not list((repo / ".gemini-advisor/state").rglob("*.json"))
 
 

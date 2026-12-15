@@ -2,10 +2,10 @@
   "suite_version": 1,
   "core": {
     "path": "plugins/gemini-advisor/hooks/gate_core.py",
-    "sha256": "cdbd0a924494f9c8f29f2b421a482379e1cb5eceb4abbd01f7bd6bf37033eacd"
+    "sha256": "aac8964525e72556eba816101e1926ba73b915e67c53ecd595d315f85c3e199c"
   },
   "cases": {
-    "cases/approval-lifetime.json": "3a4606f136bf35f14e9ded862f9af4b3c4db685c749cc867a92841312cd1e197",
+    "cases/approval-lifetime.json": "2d9fdf2fa20320c603055168bfc44e7fcce6f8ba5160fc6721516ddac90656c0",
     "cases/continuation.json": "999e5ddd9ffc1cad4445c052be0b6c5fb61f47dd7e10c1ef6a3534696d98d54f",
     "cases/nested-commit.json": "6066ed5947830378160fae0dae7c45e1f5df1262baa96d93dd9ceaa5d1711f57",
     "cases/plan-conflict.json": "5b90bb875bf70a001f45ca97bcb23d7dd9418db9a5a57afc61bf8245ce0a5247",
@@ -17,6 +17,6 @@
     "cases/same-second.json": "80618badad7828e3b67b2b9e150a5bc74e65a14b90b133f084a27f48515d4f1c",
     "cases/single-work.json": "c22b695426b2935c653adf13fadef017541a72d3a1cf2d8e2c5ce8482ad81109",
     "cases/superseded.json": "a4971b479e738f9db750ebeb3070b0a3f40c641b7d374e628989ed166c7811ad",
-    "cases/waiver-revoke.json": "056e343aa8650efb1949d0a9ce63c81056f2d30c834970e3f7f84e1dace01862"
+    "cases/waiver-revoke.json": "0bf178e18a0cfa894c6867041cd06ef8f9d28ca971701dfaf97e153e7cede2ae"
   }
 }

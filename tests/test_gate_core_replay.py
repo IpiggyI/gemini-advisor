@@ -39,6 +39,9 @@ def check_manifest():
             assert name.split(".")[0] in sys.stdlib_module_names, (node.lineno, name)
 
 
+session_kinds = {"light": 0, "patched": 0}
+
+
 def replay(core, key):
     case = json.loads((SUITE / "cases" / f"{key}.json").read_text(encoding="utf-8"))
     assert case["id"] == key and "gemini-advisor" in case["applies_to"] and case["steps"]
@@ -50,6 +53,15 @@ def replay(core, key):
         session.update({k: step[k] for k in ("repo_state", "receipts", "mtimes", "work_units") if k in step})
         before = deepcopy(session)
         context = core.evaluate(session)
+        plan = core.current_plan(session["timeline"], session["state"])
+        if not core.may_change_state(session["timeline"], session["state"], plan, session["receipts"]):
+            # Only such a session may be read from one repository, so both contexts must agree.
+            assert not context["state_patch"], (key, index, context["state_patch"])
+            light = core.read_context(session)
+            assert light == {field: context[field] for field in light}, (key, index, light)
+            session_kinds["light"] += 1
+        elif context["state_patch"]:
+            session_kinds["patched"] += 1
         result = getattr(core, step["gate"] + "_gate")(context, **step.get("args", {}))
         assert set(result) == {"decision", "reason_code", "reason", "state_patch"}
         expected = step["expect"]
@@ -119,6 +131,7 @@ def main():
     check_parsing(gate_core)
     check_plan(gate_core)
     total = sum(replay(gate_core, key) for key in sorted(CASES))
+    assert all(session_kinds.values()), session_kinds
     print(f"PASS gate core: {len(CASES)} cases, {total} steps, parsing, plan checks, stdlib imports and manifest hashes")
 
 

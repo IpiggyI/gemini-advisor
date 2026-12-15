@@ -168,7 +168,11 @@
             }
           }
         }
-      }
+      },
+      "reason_contains": [
+        "P1 closed",
+        "run git commit directly"
+      ]
     },
     {
       "gate": "command",

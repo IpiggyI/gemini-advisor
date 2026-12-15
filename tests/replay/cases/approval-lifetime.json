@@ -169,7 +169,11 @@
         "decision": "deny",
         "reason_code": "no_approved_plan",
         "state_patch": {}
-      }
+      },
+      "reason_contains": [
+        "P1 closed",
+        "run git commit directly"
+      ]
     },
     {
       "gate": "edit",
@@ -188,7 +192,25 @@
         "decision": "deny",
         "reason_code": "no_approved_plan",
         "state_patch": {}
-      }
+      },
+      "reason_contains": [
+        "P1 closed",
+        "run git commit directly"
+      ]
+    },
+    {
+      "gate": "plan",
+      "args": {
+        "text": "Plan-ID: P1\nUnit: fix who=self basis=local"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason_code": "no_approved_plan"
+      },
+      "reason_contains": [
+        "P1 closed",
+        "run git commit directly"
+      ]
     },
     {
       "gate": "edit",

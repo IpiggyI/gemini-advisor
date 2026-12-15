@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 import tempfile
 
-from test_command_gate import PLUGIN_ROOT, launch, session
-from test_gemini_adapter import init, write_rows
+from test_command_gate import PLUGIN_ROOT, command, denied, launch, session
+from test_gemini_adapter import git, init, write_rows
 
 
 def read(data, path, *, warning="", view=False, **args):
@@ -64,15 +64,76 @@ def breadth(repo, data, log):
     read(data, path, warning="Cannot record read")
 
 
+def scoped(repo, data, log):
+    nested = init(repo / "lib")
+    for folder in (repo, nested):
+        (folder / "file.txt").write_text("x\n")
+    launch(dict(data, hookEventName="SessionStart"), "session-start")
+    heads = {folder: (folder / ".git/HEAD").read_text() for folder in (repo, nested)}
+    (nested / ".git/HEAD").write_text("broken\n")
+    read(data, repo / "file.txt")  # A broken sibling repository is never asked.
+    (repo / "file.txt").write_text("changed\n")
+    read(data, repo / "file.txt")
+    (nested / ".git/HEAD").write_text(heads[nested])
+    (repo / ".git/HEAD").write_text("broken\n")
+    (nested / "file.txt").write_text("changed\n")
+    read(data, nested / "file.txt")  # Only the innermost repository holding the file is asked.
+    outside = repo.parent / "outside.txt"
+    outside.write_text("x\n")
+    read(data, outside)
+    (repo / ".git/HEAD").write_text(heads[repo])
+    assert [(row["path"], row["exempt"]) for row in rows(log)] == [
+        ("file.txt", False), ("file.txt", True), ("lib/file.txt", True), (outside.as_posix(), False)]
+
+
+def waived(repo, data, log):
+    nested = init(repo / "lib")
+    for folder in (repo, nested):
+        (folder / "file.txt").write_text("x\n")
+        git(folder, "add", "file.txt")
+        git(folder, "commit", "-qm", "base")
+    launch(dict(data, hookEventName="SessionStart"), "session-start")
+    state = repo / ".gemini-advisor/state/sessions" / (hashlib.sha256(b"test").hexdigest() + ".json")
+    before = state.read_bytes()
+    read(data, repo / "file.txt")
+    assert state.read_bytes() == before
+    write_rows(repo.parent / "transcript_full.jsonl",
+               [dict(type="USER_INPUT", source="USER_EXPLICIT", content="豁免验收")])
+    read(data, repo / "file.txt")  # The first read after a waiver fixes its versions in every repository.
+    (nested / "file.txt").unlink()
+    denied(command(data, "git commit -am change"), "lib/file.txt")
+
+
+def closed(repo, data, log):
+    (repo / "file.txt").write_text("x\n")
+    launch(dict(data, hookEventName="SessionStart"), "session-start")
+    user = dict(type="USER_INPUT", source="USER_EXPLICIT", content="批准 P1")
+    write_rows(repo.parent / "transcript_full.jsonl",
+               [dict(type="PLANNER_RESPONSE", content="Plan-ID: P1\nUnit: fix who=self basis=local"), user])
+    state = repo / ".gemini-advisor/state/sessions" / (hashlib.sha256(b"test").hexdigest() + ".json")
+    # The fixed transcript stamps must not predate the state, which would void the approval.
+    state.write_text(json.dumps({**json.loads(state.read_text()), "created_at": "2000-01-01T00:00:00Z"}))
+    read(data, repo / "file.txt")
+    assert json.loads(state.read_text())["closed_plans"] == []
+    receipts = repo / ".gemini-advisor/receipts"
+    receipts.mkdir()
+    (receipts / "review.json").write_text(json.dumps(dict(
+        spec_hash="review", scene="review", error_class="complete", verdict="ACCEPT", blocking_count=0,
+        finished_at="2099-01-01T00:00:00Z")))
+    read(data, repo / "file.txt")
+    assert json.loads(state.read_text())["closed_plans"] == ["P1"]
+
+
 def main():
     hooks = json.loads((PLUGIN_ROOT / "hooks.json").read_text())
     assert hooks["read-gate"]["PreToolUse"][0]["matcher"] == "^(?:read_file|view_file)$"
-    for case in (ranges, breadth):
+    for case in (ranges, breadth, scoped, waived, closed):
         with tempfile.TemporaryDirectory() as tmp:
             repo = init(Path(tmp).resolve() / "repo")
             digest = hashlib.sha256(b"test").hexdigest()
             case(repo, session(repo), repo / ".gemini-advisor/state/read-budget" / (digest + ".jsonl"))
-    print("PASS read-gate ranges, offsets, buckets, exemptions, R1/R2 flags and logging failures")
+    print("PASS read-gate ranges, offsets, buckets, exemptions, R1/R2 flags, logging failures, "
+          "repository scope, waiver snapshot and plan closure")
 
 
 if __name__ == "__main__":

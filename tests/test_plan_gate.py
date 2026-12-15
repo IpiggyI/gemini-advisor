@@ -91,7 +91,7 @@ def complex_plan(repo):
     check(plan(repo, text.replace("\n", "\r\n")))
     check(plan(repo, text.replace(valid_hash, "b" * 64)), "scene=plan")
     transcript(repo, TABLE, APPROVE, "豁免验收")
-    check(plan(repo, text), "Plan-ID:")
+    check(plan(repo, text), "run git commit directly")
     state, = (repo / ".gemini-advisor/state/sessions").glob("*.json")
     assert json.loads(state.read_text(encoding="utf-8"))["closed_plans"] == ["P1"]
 

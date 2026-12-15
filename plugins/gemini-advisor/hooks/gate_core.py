@@ -260,11 +260,16 @@ def _waiver_version(file):
     return {"worktree": file["worktree"], "index": file["index"] if _partial(file) else None}
 
 
+def _unsaved_waiver(timeline, saved):
+    event = next((e for e in reversed(timeline) if e["kind"] == "user"
+                  and ("豁免验收", None) in parse_commands(e["text"])), None)
+    return None if not event or (saved and _order(saved) >= _order(event)) else event
+
+
 def _waiver(session, changes, patch):
     saved = session["state"].get("waiver") or {}
-    event = next((e for e in reversed(session["timeline"]) if e["kind"] == "user"
-                  and ("豁免验收", None) in parse_commands(e["text"])), None)
-    if not event or (saved and _order(saved) >= _order(event)):
+    event = _unsaved_waiver(session["timeline"], saved)
+    if not event:
         return saved
     repos = {}
     for (repo, path), file in changes.items():
@@ -306,13 +311,17 @@ def _work_matches(receipt, changes):
     )
 
 
+def _coding(plan):
+    return [u for u in plan["valid"] if _self(u) or _delegated(u)]
+
+
 def _work(session, plan, changes):
     repairs = set()
     covered = False
     if not plan:
         return repairs, covered
     approval = plan["approval"] or plan.get("closed_approval")
-    coding = [u for u in plan["valid"] if _self(u) or _delegated(u)]
+    coding = _coding(plan)
     units = {u["name"]: u for u in coding if u["scene"] == "work"}
     for receipt in session["receipts"]:
         if (receipt.get("scene") != "work" or receipt.get("error_class") != "complete"
@@ -347,8 +356,13 @@ def _coverage(session, plan, changes, patch):
         or any(_later(r, approval) for r in accepted)
     ):
         patch["closed_plans"] = [*session["state"].get("closed_plans", []), plan["id"]]
+        plan["closed_approval"] = plan["approval"]
         plan["approval"] = None
     return uncovered, repairs
+
+
+def _bucket(timeline):
+    return next((e["step_index"] for e in reversed(timeline) if e["kind"] == "user"), None)
 
 
 def evaluate(session):
@@ -364,7 +378,7 @@ def evaluate(session):
         "delegated": [p for u in units if _delegated(u) for p in u["files"]],
         "self": [u for u in units if _self(u)], "r3": repairs if approval else set(),
         "uncovered": uncovered, "state_patch": patch,
-        "bucket": next((e["step_index"] for e in reversed(timeline) if e["kind"] == "user"), None),
+        "bucket": _bucket(timeline),
         "failed_reviews": sum(
             1 for r in session["receipts"]
             if r.get("scene") == "review" and r.get("verdict") != "ACCEPT" and _later(r, approval)
@@ -378,9 +392,15 @@ def _decision(context, decision="allow", code="allowed", reason=""):
 
 
 def _unapproved(context):
-    if context["plan"] and context["plan"]["duplicate"]:
+    plan = context["plan"]
+    if plan and plan["duplicate"]:
         return _decision(context, "deny", "duplicate_plan_id",
                          "Use a new Plan-ID for a different assignment table and obtain approval.")
+    if plan and plan.get("closed_approval"):
+        return _decision(context, "deny", "no_approved_plan",
+                         f"{plan['id']} closed once its changes were covered. Committing needs no table, "
+                         "so run git commit directly. Before new edits, show a new Plan-ID table "
+                         "and wait for 批准 <编号>.")
     return _decision(context, "deny", "no_approved_plan",
                      "Show the assignment table with Plan-ID: P<number>, end the turn, "
                      "and wait for the user to reply with 批准 <编号>.")
@@ -498,6 +518,33 @@ def stop_gate(context, *, continuation_active=False, pending_reason=""):
     if context["uncovered"]:
         return _uncovered(context, "continue")
     return _decision(context)
+
+
+def may_change_state(timeline, state, plan, receipts):
+    """Tell whether evaluate can return a state patch, which needs the state of every repository."""
+    saved = state.get("waiver") or {}
+    if _unsaved_waiver(timeline, saved):
+        return True
+    approval = plan and plan["approval"]
+    if not approval:
+        return False
+    single = len(_coding(plan)) == 1
+    return bool(saved and _order(saved) > _order(approval)) or any(
+        _later(r, approval) and (_accepted(r) or (
+            single and r.get("scene") == "work" and r.get("error_class") == "complete"))
+        for r in receipts
+    )
+
+
+def read_context(session):
+    """Inputs for classifying a read whose session holds one repository, too few to judge coverage."""
+    plan = current_plan(session["timeline"], session["state"])
+    changes = session_changes(session["repo_state"])
+    approval = plan and plan["approval"]
+    units = plan["valid"] if approval else []
+    return {"plan": plan, "changes": changes, "self": [u for u in units if _self(u)],
+            "r3": _work(session, plan, changes)[0] if approval else set(), "bucket": _bucket(session["timeline"]),
+            "state_patch": {}}
 
 
 def read_gate(context):
@@ -672,10 +719,12 @@ def collect_baseline(roots, exclude=is_coordination_relpath):
     return repos
 
 
-def collect_repo_state(baseline, exclude=is_coordination_relpath):
-    """Return candidate versions and modification times keyed by repository."""
+def collect_repo_state(baseline, exclude=is_coordination_relpath, only=None):
+    """Return candidate versions and modification times keyed by repository, optionally for `only` roots."""
     repos, mtimes = {}, {}
     for root, entry in baseline.items():
+        if only is not None and root not in only:
+            continue
         head = entry["head_oid"]
         tree = _tree(root, head)
         paths = _candidate_paths(root, baseline, tree, exclude)

@@ -141,6 +141,13 @@ def case_session(root):
         degraded = adapter.load_session(data, require_git=False)
     assert "git" in log.getvalue() and degraded["timeline"] == timeline
     assert sorted(r["spec_hash"] for r in degraded["receipts"]) == ["a", "both", "local", "none"]
+    late = receipts / "late.json"
+    def collect(*args, **kwargs):
+        late.write_text('{"spec_hash":"late","scene":"review"}')
+        return {}, {}
+    with patch.object(core, "collect_repo_state", side_effect=collect):
+        assert "late" in {r["spec_hash"] for r in adapter.load_session(data)["receipts"]}
+    late.unlink()
     (root / "src/a").touch()
     assert (core.repo_key(root), "src/a") in core.evaluate(adapter.load_session(data))["changes"]
     adapter.apply_state_patch(data, {"closed_plans": ["P3"], "waiver": {"old": True}})

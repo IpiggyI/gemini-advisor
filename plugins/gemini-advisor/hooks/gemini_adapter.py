@@ -255,14 +255,39 @@ def apply_state_patch(data, patch):
         _point(data, path)
 
 
-def load_session(data, *, require_git=True):
+def _owner(repos, path):
+    key = gate_core.repo_key(path)
+    owners = [root for root in repos if key == root or key.startswith(root.rstrip("/") + "/")]
+    return {max(owners, key=len)} if owners else set()
+
+
+def _session_receipts(data):
+    root = workspace_root(data)
+    cwd = Path(resolve_cwd(data)).resolve()
+    receipts = load_receipts(cwd)
+    if root != cwd:
+        seen = {r["spec_hash"] for r in receipts if r["spec_hash"]}
+        receipts.extend(r for r in load_receipts(root) if r["spec_hash"] not in seen)
+    return receipts
+
+
+def load_session(data, *, require_git=True, target=None):
+    """Load the session; with a target path, collect only the innermost repository holding it.
+
+    A read that can change the session state still collects every repository, and partial is False.
+    """
     timeline = load_timeline(data.get("transcriptPath"))
     if timeline is None:
         return None
-    state = None
+    state, only, receipts = None, None, None
     try:
         state = load_state(data)
-        repos, mtimes = gate_core.collect_repo_state(state["repos"])
+        if target is not None:
+            receipts = _session_receipts(data)
+            if not gate_core.may_change_state(
+                    timeline, state, gate_core.current_plan(timeline, state), receipts):
+                only = _owner(state["repos"], target)
+        repos, mtimes = gate_core.collect_repo_state(state["repos"], only=only)
     except _GIT_ERRORS as error:
         _warn(f"Cannot collect session changes: {error}")
         if require_git:
@@ -270,15 +295,13 @@ def load_session(data, *, require_git=True):
         # This stand-in is never saved, so a lazy cutoff at "now" would void every approval.
         state = state or {"repos": {}, "baseline_source": "unavailable", "created_at": _now()}
         repos, mtimes = {}, {}
-    root = workspace_root(data)
-    cwd = Path(resolve_cwd(data)).resolve()
-    receipts = load_receipts(cwd)
-    if root != cwd:
-        seen = {r["spec_hash"] for r in receipts if r["spec_hash"]}
-        receipts.extend(r for r in load_receipts(root) if r["spec_hash"] not in seen)
+    if receipts is None:
+        # Collection takes time, so every gate but a read sees receipts written meanwhile.
+        receipts = _session_receipts(data)
     plan = gate_core.current_plan(timeline, state)
     return {"timeline": timeline, "state": state, "baseline": state["repos"], "repo_state": repos,
-            "mtimes": mtimes, "receipts": receipts, "work_units": work_units(plan, receipts)}
+            "mtimes": mtimes, "receipts": receipts, "work_units": work_units(plan, receipts),
+            "partial": only is not None}
 
 
 def budget_file(data):
@@ -322,10 +345,15 @@ def _read_path(data, path):
     return path.as_posix()
 
 
+def read_target(data):
+    args = data["toolCall"]["args"]
+    return (Path(resolve_cwd(data)) / (args.get("Path") or args["AbsolutePath"])).resolve()
+
+
 def record_read(data, context, timeline):
     call = data["toolCall"]
     args = call["args"]
-    path = (Path(resolve_cwd(data)) / (args.get("Path") or args["AbsolutePath"])).resolve()
+    path = read_target(data)
     size, length, count = _read_size(path, args)
     step = data.get("step_index", timeline[-1]["step_index"] if timeline else None)
     row = {"kind": "read", "tool_call_id": call.get("id"), "path": _read_path(data, path),
