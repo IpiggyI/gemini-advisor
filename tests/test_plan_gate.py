@@ -56,6 +56,24 @@ def main():
         simple_plan = "Plan summary\nUnit: fix-bug who=self basis=bounded patch\nUnit: backend-api who=codex scene=work basis=isolated module\n"
         assert run_hook(make_payload(simple_plan, cwd), home) == {"decision": "allow"}
 
+        # Unit lines tolerate list markers, backtick wrapping and any field order.
+        for good_line in (
+            "- `Unit: fix-bug who=self basis=bounded patch`",
+            "`Unit: unclosed who=self basis=missing closing backtick",
+            "1. Unit: backend-api basis=isolated module who=codex scene=work",
+            "2) `Unit: review-pass scene=review who=codex basis=correctness check`",
+            "* Unit: docs who=self dial=unused basis=wording fix",
+            "Unit: who-check who=self basis=补全 who=self 检查",
+        ):
+            assert run_hook(make_payload(good_line, cwd), home) == {"decision": "allow"}, good_line
+        for bad_line in (
+            "- `Unit: who=self basis=no name`",
+            "Unit: no-basis who=self basis=",
+            "`Unit: api basis=backend who=codex`",
+        ):
+            res_bad = run_hook(make_payload(bad_line, cwd), home)
+            assert res_bad["decision"] == "deny" and "invalid Unit line" in res_bad["reason"], (bad_line, res_bad)
+
         # Complex plan checks (all markdown variants + CRLF must enforce merge sections + receipt).
         valid_hash = "a" * 64
         for variant in (
@@ -93,7 +111,7 @@ def main():
         assert run_hook(make_payload(with_wrong_receipt.replace("\n", "\r\n"), cwd), home) == {"decision": "allow"}
 
         assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
-    print("PASS all plan-gate assertions (simple, codex scene, complex merge + plan receipt, subagent)")
+    print("PASS all plan-gate assertions (simple, tolerant Unit lines, codex scene, complex merge + plan receipt, subagent)")
 
 
 if __name__ == "__main__":

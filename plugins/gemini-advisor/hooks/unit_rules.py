@@ -3,11 +3,10 @@ import os
 import re
 import tempfile
 
-UNIT_LINE_PREFIX_RE = re.compile(r"^\s*(?:[-*+]\s+)?Unit:\s*(.*)$")
-UNIT_STRICT_RE = re.compile(
-    r"^\s*(?:[-*+]\s+)?Unit:\s+(\S+.*?)\s+who=(self|research|swarm|codex)"
-    r"(?:\s+scene=(plan|check|work|review))?\s+basis=(\S.*)$"
-)
+UNIT_LINE_PREFIX_RE = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(`*)Unit:(.*)$")
+UNIT_FIELD_RE = re.compile(r"(?<!\S)(who|scene|basis)=")
+UNIT_WHO_VALUES = ("self", "research", "swarm", "codex")
+UNIT_SCENE_VALUES = ("plan", "check", "work", "review")
 READONLY_BASIS_RE = re.compile(
     r"(?:只读|不改动|排查|诊断|澄清|探查|\breadonly\b|\bread-only\b|\binvestigate\b|\bdiagnose\b)",
     re.IGNORECASE,
@@ -65,6 +64,26 @@ def collect_workspace_roots(data):
     return roots
 
 
+def _split_unit_fields(rest):
+    """Split the text after `Unit:` into its name and the first occurrence of each field."""
+    starts = {}
+    for match in UNIT_FIELD_RE.finditer(rest):
+        starts.setdefault(match.group(1), match)
+    if not starts:
+        return "", {}
+    ordered = list(starts.values())
+    fields = {}
+    for idx, match in enumerate(ordered):
+        end = ordered[idx + 1].start() if idx + 1 < len(ordered) else len(rest)
+        fields[match.group(1)] = rest[match.end():end].strip()
+    return rest[:ordered[0].start()].strip(), fields
+
+
+def _first_token(value):
+    parts = value.split(maxsplit=1) if value else []
+    return parts[0] if parts else ""
+
+
 def parse_unit_lines(text):
     valid = []
     invalid = []
@@ -85,12 +104,23 @@ def parse_unit_lines(text):
         if not prefix_match:
             continue
 
-        strict_match = UNIT_STRICT_RE.match(raw_line)
-        if not strict_match:
+        ticks, rest = prefix_match.groups()
+        rest = rest.strip()
+        if ticks and rest.endswith(ticks):
+            rest = rest[: -len(ticks)].rstrip()
+        name, fields = _split_unit_fields(rest)
+        who = _first_token(fields.get("who"))
+        scene = _first_token(fields["scene"]) if "scene" in fields else None
+        basis = fields.get("basis", "")
+        if (
+            not name
+            or who not in UNIT_WHO_VALUES
+            or (scene is not None and scene not in UNIT_SCENE_VALUES)
+            or not basis
+        ):
             invalid.append({"line": raw_line.strip(), "reason": "malformed Unit line"})
             continue
 
-        name, who, scene, basis = strict_match.groups()
         if who == "codex" and scene is None:
             invalid.append({
                 "line": raw_line.strip(),

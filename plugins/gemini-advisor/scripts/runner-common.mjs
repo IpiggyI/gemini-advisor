@@ -146,7 +146,7 @@ export function monitorProcess(runtime, child, onExit = () => {}) {
 export async function captureProcess(runtime, command, args, options = {}, timeoutMs = null) {
   let child;
   try {
-    child = spawn(command, args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
+    child = spawn(command, args, { windowsHide: true, ...options, stdio: ["ignore", "pipe", "pipe"] });
   } catch (error) {
     return { code: null, stdout: "", stderr: "", error };
   }
@@ -377,7 +377,7 @@ async function runVerificationCommand(runtime, command, cwd, logPath) {
   };
   let child;
   try {
-    child = spawn(command, { cwd, shell: true, stdio: ["ignore", "pipe", "pipe"] });
+    child = spawn(command, { cwd, shell: true, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   } catch (error) {
     record(errorMessage(error));
     return { command, exit_code: 1, output_tail: outputTail, output_log: await log.close() };

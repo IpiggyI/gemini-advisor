@@ -72,7 +72,8 @@ def _has_approved_plan(tail):
                 continue
             args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
             plan_text = args.get("plan")
-            if isinstance(plan_text, str) and parse_unit_lines(plan_text)["valid"]:
+            units = parse_unit_lines(plan_text)["valid"] if isinstance(plan_text, str) else []
+            if any(unit["who"] == "self" and not unit["readonly"] for unit in units):
                 plan_ok = True
                 break
         if not plan_ok:

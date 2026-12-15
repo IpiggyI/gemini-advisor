@@ -132,6 +132,26 @@ def main():
         ])
         assert run_hook(payload_for(app_py, repo, t_full, conv="conv-plan"), home) == {"decision": "allow"}
 
+        # An approved plan authorizes writes only through a coding who=self unit.
+        for plan_conv, plan_text in (
+            ("conv-plan-codex", "Unit: api who=codex scene=work basis=backend"),
+            ("conv-plan-readonly", "Unit: survey who=self basis=只读排查"),
+        ):
+            write_transcript(t_full, [
+                {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 13, "content": "build"},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "exit_plan_mode", "args": {"plan": plan_text}}]},
+                {"type": "GENERIC", "status": "DONE", "content": "User accepted. Plan mode is off."},
+            ])
+            d_plan = run_hook(payload_for(app_py, repo, t_full, conv=plan_conv), home)
+            assert d_plan["decision"] == "deny", (plan_text, d_plan)
+
+        # A visible Unit line wrapped in backticks under a list marker counts as a declaration.
+        write_transcript(t_full, [
+            {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 14, "content": "fix"},
+            {"type": "PLANNER_RESPONSE", "content": "- `Unit: typo-fix who=self basis=bounded one-line fix`"},
+        ])
+        assert run_hook(payload_for(app_py, repo, t_full, conv="conv-backtick"), home) == {"decision": "allow"}
+
         # Repo directory named `temp` is NOT misclassified as system temp.
         repo_temp = repo / "src" / "temp" / "helper.py"
         write_transcript(t_full, [
@@ -141,7 +161,7 @@ def main():
         assert d6["decision"] == "deny", d6
 
         assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
-    print("PASS all edit-gate assertions (exemptions, same-msg Unit, thinking ignored, readonly/non_self, deny-once, plan approval, repo temp not skipped)")
+    print("PASS all edit-gate assertions (exemptions, same-msg Unit, thinking ignored, readonly/non_self, deny-once, plan approval via coding who=self only, backtick Unit line, repo temp not skipped)")
 
 
 if __name__ == "__main__":

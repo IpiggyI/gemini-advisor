@@ -386,6 +386,7 @@ async function executeCodex(spec, cwd, promptContents) {
     detached: process.platform !== "win32",
     shell: IS_WINDOWS,
     stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
   });
 
   let failure = null;
