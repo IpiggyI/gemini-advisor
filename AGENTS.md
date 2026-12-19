@@ -31,11 +31,11 @@ Edit that file (a deliverable under `plugins/gemini-advisor/**`), sync its Chine
 - **Deliverables**: `plugins/gemini-advisor/**`, `tests/**`, `README.md`, `docs/zh/**`, `docs/manuals/**`.
 - **Coordination artifacts**: `.scratch/**`, `docs/adr/**`, `CONTEXT.md`, `AGENTS.md`, `docs/agents/**`, `.agent-discuss/**`, `.gemini-advisor/**`, and the `version` field in `plugins/gemini-advisor/plugin.json`.
 
-Per `SKILL.md`, bounded edits with a coding `Unit:` declaration (or approved `exit_plan_mode` plan) run inline when `who=self`, independent backend/multi-file work routes to `codex` (`scene=work`), parallel disjoint modules may invoke native `swarm` (`workspace: "share"`), and correctness-critical changes route to `advisor_review` (`scene=review`).
+Per `SKILL.md`, bounded edits under an approved `Plan-ID` 3-column Markdown table (`| 单元 | 执行方 | 依据 |`) run inline when assigned to `self`, disjoint independent backend/multi-file work routes concurrently to async `codex` (`scene=work`), parallel disjoint modules may invoke native `swarm` (`share`/`branch` in Git repos; `inherit` allowed in non-Git directories without shared locks), and every coding table closes via opposite-vendor review (`self`/`swarm` → Codex `advisor_review`, `work` → readonly Gemini `invoke_subagent`).
 
-Use `wt-1` and `wt-2` only for concurrent disjoint writes. Do not create worktrees or shared swarm workers for a single writer, post-write review, batch checks, serial wrap-up or quick fixes. In dirty trees require clean new targets except for rework and verify against the starting state of `Files`.
+Use `wt-1` and `wt-2` only for concurrent disjoint Git worktree writes. Do not create worktrees or shared swarm workers for a single writer, post-write review, batch checks, serial wrap-up or quick fixes. In dirty trees require clean new targets except for rework.
 
-Apply the [review rubric](plugins/gemini-advisor/skills/orchestration/scenes/review.md). The main agent reclassifies blocking, suggestion and rare findings. Only blockers trigger rework. Stop patching the same mechanism after two blocking rounds and take remaining blockers to the user. Follow [periodic review](docs/agents/periodic-review.md) every one to two weeks.
+Apply the [review rubric](plugins/gemini-advisor/skills/orchestration/scenes/review.md). The main agent reclassifies blocking, suggestion and rare findings. Only blockers trigger rework. Stop patching the same mechanism after two blocking rounds and take remaining blockers to the user. Two non-`ACCEPT` verdicts on either review carrier in one approval cycle stop edits and reviews. Follow [periodic review](docs/agents/periodic-review.md) every one to two weeks.
 
 ### Chinese mirror of runtime docs
 

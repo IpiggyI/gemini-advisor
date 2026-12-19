@@ -1,0 +1,147 @@
+{
+  "id": "review-verdict",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "session": {
+    "timeline": [],
+    "receipts": [],
+    "pending": [],
+    "subreviews": [],
+    "in_flight": [],
+    "scope_versions": {},
+    "evidence_errors": [],
+    "cwd": "/ws"
+  },
+  "steps": [
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      },
+      "timeline": [
+        {
+          "kind": "assistant",
+          "step_index": 1,
+          "created_at": "2026-12-19T10:00:01Z",
+          "text": "Plan-ID: P1\n| 单元 | 执行方 | 依据 | 范围 |\n| --- | --- | --- | --- |\n| fix | 主会话 | 修改 | a.py |"
+        },
+        {
+          "kind": "user",
+          "step_index": 2,
+          "created_at": "2026-12-19T10:00:02Z",
+          "text": "批准 P1"
+        }
+      ],
+      "scope_versions": {
+        "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 1,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "1bbcdbee99fa2cd2b30481cc64642e4221b775f974bff2bcdd853fb5eb6cc06b",
+          "dispatch_id": "1bbcdbee99fa"
+        }
+      ]
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      },
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "failed",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "71f15a7a366e264354fa940906f5864d7edaa4b2d1890b3e66cb47c00d4c04a9",
+          "dispatch_id": "71f15a7a366e"
+        }
+      ]
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      },
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "REJECT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "ccb56e3b63cb3b86d0796c08ec2012fc184f8e20519b7e69a270988ab894ae0d",
+          "dispatch_id": "ccb56e3b63cb"
+        }
+      ]
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "0b0d7a196e24c1b171b43b931ca7a693659e2cac7a854067aed418aba3cf0c18",
+          "dispatch_id": "0b0d7a196e24"
+        }
+      ]
+    }
+  ]
+}

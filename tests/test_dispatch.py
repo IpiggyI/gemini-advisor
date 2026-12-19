@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline process-boundary tests for dispatch.mjs and wait-receipt.mjs."""
+import hashlib
 import json
 import os
 import shutil
@@ -214,7 +215,8 @@ def case_sync_report_truncation_images_and_diff():
                 "--scene", "review",
                 "--cwd", str(cwd),
                 "--objective", "Review dirty tree",
-                "--diff", "HEAD",
+                "--files", "tracked.py,new_helper.py", "--diff", "HEAD",
+                "--plan-id", "P1", "--unit-names", "a,b", "--unit-names", "c",
                 "--images", "a.png,b.png",
             ],
             capture_output=True, text=True, env=env,
@@ -227,6 +229,7 @@ def case_sync_report_truncation_images_and_diff():
         assert summary["report_excerpt"].count("```") % 2 == 0, summary["report_excerpt"]
         full_receipt = json.loads(Path(summary["receipt_path"]).read_text(encoding="utf-8"))
         assert full_receipt["report"] == long_report
+        assert full_receipt["plan_id"] == "P1" and full_receipt["unit_names"] == ["a", "b", "c"]
 
         prompt_text = prompt_log.read_text(encoding="utf-8")
         assert "Fixture Scene `review`" in prompt_text
@@ -243,7 +246,7 @@ def case_sync_report_truncation_images_and_diff():
         big_file.write_text("0123456789abcdef\n" * 4500, encoding="utf-8")
         env_short = {**env, "CODEX_REPORT": "ACCEPT\nLarge diff inspected."}
         res = subprocess.run(
-            [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Review large diff", "--diff"],
+            [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Review large diff", "--files", "big_blob.txt", "--diff"],
             capture_output=True, text=True, env=env_short,
         )
         assert res.returncode == 0, (res.stdout, res.stderr)
@@ -256,14 +259,14 @@ def case_sync_report_truncation_images_and_diff():
 
         # Missing git diff ref fails loud instead of silently omitting tracked changes.
         bad_diff = subprocess.run(
-            [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Bad ref", "--diff", "nonexistent-ref-xyz"],
+            [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Bad ref", "--files", "tracked.py", "--diff", "nonexistent-ref-xyz"],
             capture_output=True, text=True, env=env_short,
         )
         assert bad_diff.returncode == 1 and "failed" in json.loads(bad_diff.stdout)["error"], bad_diff.stdout
 
         # Async review with >60KB diff cleans temp diff file when background runner finishes.
         async_large = subprocess.run(
-            [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Async large diff", "--diff", "--async"],
+            [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Async large diff", "--files", "big_blob.txt", "--diff", "--async"],
             capture_output=True, text=True, env=env_short, timeout=6,
         )
         assert async_large.returncode == 0, async_large
@@ -289,7 +292,7 @@ def case_sync_report_truncation_images_and_diff():
             isolated_tmpdir.mkdir()
             broken_env = {**env_short, "TMPDIR": str(isolated_tmpdir), "TEMP": str(isolated_tmpdir), "TMP": str(isolated_tmpdir)}
             broken_launch = subprocess.run(
-                [NODE, str(broken_plugin / "scripts" / "dispatch.mjs"), "--scene", "review", "--cwd", str(cwd), "--objective", "Broken async spawn", "--diff", "--async"],
+                [NODE, str(broken_plugin / "scripts" / "dispatch.mjs"), "--scene", "review", "--cwd", str(cwd), "--objective", "Broken async spawn", "--files", "big_blob.txt", "--diff", "--async"],
                 capture_output=True, text=True, env=broken_env, timeout=6,
             )
             assert broken_launch.returncode == 1, broken_launch
@@ -297,7 +300,7 @@ def case_sync_report_truncation_images_and_diff():
 
             # Multiline titles fail before creating a >60KB temp diff file.
             bad_title_res = subprocess.run(
-                [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Invalid title diff leak check", "--title", "Review\n3", "--diff", "--async"],
+                [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Invalid title diff leak check", "--title", "Review\n3", "--files", "big_blob.txt", "--diff", "--async"],
                 capture_output=True, text=True, env=broken_env, timeout=6,
             )
             assert bad_title_res.returncode == 1 and "one line" in bad_title_res.stdout, bad_title_res
@@ -350,14 +353,10 @@ def case_review_rounds():
         assert "## Task Objective\n=== Round 2 ===\n- [x] 复查" in prompt.read_text()
         latest = receipts / (json.loads(second.stdout)["spec_hash"] + ".json")
         latest.write_text(json.dumps({**json.loads(latest.read_text()), "codex_session_id": "new-session"}))
-        before = {p: p.read_bytes() for p in receipts.iterdir()}
-        log = calls.read_bytes()
-        for flags in (["--no-diff"], ["--diff", "invalid-ref"]):
-            third = subprocess.run(resume + flags, capture_output=True, text=True, env=env)
-            assert third.returncode == 1 and "2-round" in third.stdout and "user" in third.stdout, third
-            assert before == {p: p.read_bytes() for p in receipts.iterdir()}
-            assert not list((receipts.parent / "pending").glob("*.json")) and calls.read_bytes() == log
-    print("ASSERT review rounds: only completed reviews count, cap precedes diff and dispatch")
+        third = subprocess.run(resume + ["--no-diff"], capture_output=True, text=True, env=env)
+        assert third.returncode == 0 and prompt.read_text().count("=== Round 2 ===") == 1, third
+        assert json.loads(third.stdout)["spec_hash"] != json.loads(second.stdout)["spec_hash"]
+    print("ASSERT review rounds: resumed reviews retain the prefix without a session cap")
 
 
 def case_async_and_wait_receipt_lifecycle():
@@ -399,10 +398,10 @@ def case_async_and_wait_receipt_lifecycle():
         assert launched["ok"] is True and launched["mode"] == "async", launched
         spec_hash = launched["spec_hash"]
         assert str(wait_receipt) in launched["await_command"]
-        assert spec_hash in launched["await_command"]
+        assert f"--spec-hash {spec_hash[:12]} " in launched["await_command"]
 
         wait_res = subprocess.run(
-            [NODE, str(wait_receipt), "--spec-hash", spec_hash, "--cwd", str(cwd), "--poll-ms", "50", "--timeout-sec", "8"],
+            [NODE, str(wait_receipt), "--spec-hash", spec_hash[:12].upper(), "--cwd", str(cwd), "--poll-ms", "50", "--timeout-sec", "8"],
             capture_output=True, text=True, env=env, timeout=10,
         )
         assert wait_res.returncode == 0, (wait_res.stdout, wait_res.stderr)
@@ -419,7 +418,7 @@ def case_async_and_wait_receipt_lifecycle():
         assert not Path(launched["running_marker"]).exists()
         assert not Path(launched["pending_path"]).exists()
 
-        # Re-dispatching identical spec unlinks prior receipt so wait-receipt waits for the fresh run.
+        # Identical requests get separate receipts.
         replay = subprocess.run(
             [
                 NODE, str(dispatch),
@@ -432,32 +431,13 @@ def case_async_and_wait_receipt_lifecycle():
         )
         assert replay.returncode == 0, replay
         replay_info = json.loads(replay.stdout)
-        assert replay_info["spec_hash"] == spec_hash
+        assert replay_info["spec_hash"] != spec_hash
         replay_wait = subprocess.run(
-            [NODE, str(wait_receipt), "--spec-hash", spec_hash, "--cwd", str(cwd), "--poll-ms", "50", "--timeout-sec", "8"],
+            [NODE, str(wait_receipt), "--spec-hash", replay_info["spec_hash"], "--cwd", str(cwd), "--poll-ms", "50", "--timeout-sec", "8"],
             capture_output=True, text=True, env=env, timeout=10,
         )
         assert replay_wait.returncode == 0
         assert "Fresh second report." in json.loads(replay_wait.stdout)["report_excerpt"]
-
-        # If stale receipt cannot be unlinked, dispatch must abort instead of reusing the old receipt.
-        receipts_dir = Path(launched["receipt_path"]).parent
-        if os.name == "posix" and hasattr(os, "geteuid") and os.geteuid() != 0:
-            os.chmod(receipts_dir, 0o555)
-            try:
-                blocked = subprocess.run(
-                    [
-                        NODE, str(dispatch),
-                        "--scene", "check",
-                        "--cwd", str(cwd),
-                        "--objective", "Run async inspection",
-                        "--async",
-                    ],
-                    capture_output=True, text=True, env=env, timeout=6,
-                )
-                assert blocked.returncode == 1 and "failed to clear stale receipt" in blocked.stdout, blocked
-            finally:
-                os.chmod(receipts_dir, 0o755)
 
         # wait-receipt cleans up any leftover running marker when receipt exists.
         Path(launched["running_marker"]).parent.mkdir(parents=True, exist_ok=True)
@@ -489,7 +469,7 @@ def case_wait_receipt_error_exit_codes():
         traversal_root_target.write_text('{"error_class":"complete"}', encoding="utf-8")
         traversal_cwd_target = cwd / "outside.json"
         traversal_cwd_target.write_text('{"error_class":"complete"}', encoding="utf-8")
-        for bad_hash in ("../../../outside", "../../outside"):
+        for bad_hash in ("../../../outside", "../../outside", "z" * 8, "a" * 7, "a" * 13, "a" * 63):
             trav = subprocess.run(
                 [NODE, str(wait_receipt), "--spec-hash", bad_hash, "--cwd", str(cwd)],
                 capture_output=True, text=True, env=env,
@@ -502,8 +482,25 @@ def case_wait_receipt_error_exit_codes():
         )
         assert missing.returncode == 1, missing
 
+        receipts = running_dir.parent / "receipts"
+        receipts.mkdir()
+        first, other = "d" * 64, "d" * 12 + "e" * 52
+        cmd = [NODE, str(wait_receipt), "--cwd", str(cwd), "--spec-hash", first[:8], "--poll-ms", "15",
+               "--start-grace-ms", "3000", "--timeout-sec", "4"]
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as waiter:
+            time.sleep(0.2)
+            (running_dir / f"{first}.json").write_text("{}")
+            time.sleep(0.3)
+            (running_dir / f"{other}.json").write_text("{}")
+            time.sleep(0.1)
+            (receipts / f"{first}.json").write_text(json.dumps({"spec_hash": first, "error_class": "complete"}))
+            out, err = waiter.communicate(timeout=5)
+            assert waiter.returncode == 0 and json.loads(out)["spec_hash"] == first, err
+        clash = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
+        assert clash.returncode == 1 and first in clash.stderr and other in clash.stderr, clash
+
         # 2. Stale marker (>= 180s mtime) -> exit 2.
-        stale_hash = "stale1234"
+        stale_hash = "a" * 64
         stale_marker = running_dir / f"{stale_hash}.json"
         stale_marker.write_text('{"phase":"cli","events":1}\n', encoding="utf-8")
         old_ts = time.time() - 200
@@ -515,7 +512,7 @@ def case_wait_receipt_error_exit_codes():
         assert stale.returncode == 2, (stale.returncode, stale.stderr)
 
         # 3. Vanished marker without receipt -> exit 2.
-        vanish_hash = "vanish5678"
+        vanish_hash = "b" * 64
         vanish_marker = running_dir / f"{vanish_hash}.json"
         vanish_marker.write_text('{"phase":"cli","events":2}\n', encoding="utf-8")
 
@@ -533,7 +530,7 @@ def case_wait_receipt_error_exit_codes():
         assert vanished.returncode == 2, (vanished.returncode, vanished.stderr)
 
         # 4. Fresh marker + --timeout-sec expiry -> exit 124.
-        live_hash = "live9999"
+        live_hash = "c" * 64
         live_marker = running_dir / f"{live_hash}.json"
         live_marker.write_text('{"phase":"cli","events":3}\n', encoding="utf-8")
         timed_out = subprocess.run(
@@ -552,7 +549,7 @@ def case_routing():
 
         def invoke(overrides):
             if all(isinstance(value, str) for value in overrides.values()):
-                cmd = [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Review"]
+                cmd = [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Review", "--no-diff"]
                 for key, value in overrides.items():
                     cmd.extend(["--" + key.replace("_", "-"), value])
             else:
@@ -571,21 +568,29 @@ def case_routing():
         check_routing(invoke, env)
 
 
-def case_session_snapshots():
+def case_scoped_review():
     with tempfile.TemporaryDirectory() as tmp:
         scripts = setup_plugin_fixture(tmp) / "scripts"
         bin_dir = Path(tmp) / "bin"
         bin_dir.mkdir()
         fake_codex(bin_dir)
         env = make_env(tmp, bin_dir, {"CALL_LOG": str(bin_dir / "calls"), "PROMPT_LOG": str(bin_dir / "prompt")})
-        cwd = Path(tmp) / "repo"
-        nested = cwd / "packages" / "child"
-        nested.mkdir(parents=True)
-        init_git_repo(cwd)
+        cwd = Path(tmp) / "workspace"
+        repo = cwd / "repo"
+        repo.mkdir(parents=True)
+        init_git_repo(repo)
+        nested = repo / "child"
+        nested.mkdir()
         subprocess.run([GIT, "init", "-q", str(nested)], check=True)
-
-        def git(*args, repo=cwd):
-            return subprocess.check_output([GIT, "-C", str(repo), *args], text=True).strip()
+        linked = cwd / "linked"
+        subprocess.run([GIT, "-C", str(repo), "worktree", "add", "-q", "--detach", str(linked)], check=True)
+        (repo / "tracked.py").unlink()
+        (linked / "tracked.py").write_text("linked edit")
+        (nested / "new file.txt").write_text("unborn file")
+        (repo / "new").write_text("untracked content")
+        (cwd / "outside").write_text("outside content")
+        (cwd / "gbk").write_bytes("中文".encode("gbk"))
+        (cwd / "unrelated").symlink_to(bin_dir)
 
         def prepare(**overrides):
             data = {"cwd": str(cwd), "scene": "review", "objective": "Inspect changes", **overrides}
@@ -602,81 +607,42 @@ def case_session_snapshots():
             assert result.returncode == 0, (result.stdout, result.stderr)
             return json.loads(result.stdout)
 
-        root, child = (os.path.normcase(str(p.resolve())).replace("\\", "/") for p in (cwd, nested))
-        head = git("rev-parse", "HEAD")
-        (cwd / "tracked.py").write_text("pre-existing\n")
-        (cwd / "old.txt").write_text("already here\n")
-        dirty = {name: git("hash-object", name) for name in ("old.txt", "tracked.py")}
-        state = cwd / ".gemini-advisor" / "state"
-        session = state / "sessions" / "test.json"
-        session.parent.mkdir(parents=True)
-
-        def baseline(oid, initial):
-            session.write_text(json.dumps({"schema_version": 1, "repos": {
-                root: {"head_oid": oid, "dirty": initial}, child: {"head_oid": None, "dirty": {}},
-            }}))
-
-        baseline(head, dirty)
-        (state / "current-baseline.json").write_text(json.dumps({
-            "conversation_id": "test", "state_file": str(session), "updated_at": "2026-12-15T00:00:00Z",
-        }))
-        (cwd / "AGENTS.md").write_text("coordination\n")
-        (nested / "new file.txt").write_text("nested edit\n")
-        (cwd / "partial.txt").write_text("staged edit\n")
-        git("update-index", "--add", "partial.txt")
-        staged = git("rev-parse", ":partial.txt")
-        (cwd / "partial.txt").write_text("collected edit\n")
-        frozen = git("hash-object", "partial.txt")
-        pending, spec = prepare()
-        snapshot = spec["coverage_snapshot"]
-        assert snapshot["collected_at"].endswith("Z")
-        assert snapshot["repos"] == {
-            root: {"base": head, "files": {"partial.txt": {"worktree": frozen, "index": staged}}},
-            child: {"base": None, "files": {"new file.txt": {
-                "worktree": git("hash-object", "new file.txt", repo=nested), "index": None}}},
-        }, snapshot
+        files = ["repo/tracked.py", "linked/tracked.py", "repo/new", "repo/child", "outside", "gbk", "./gbk"]
+        pending, spec = prepare(files=files)
         prompt = spec["objective"]
-        assert all(s in prompt for s in (root, child, "nested edit", "staged edit", "collected edit")), prompt
-        assert all(s not in prompt for s in ("old.txt", "tracked.py", "AGENTS.md", "current-baseline.json")), prompt
-        (cwd / "partial.txt").write_text("later edit\n")
+        for text in ("deleted file mode", "+linked edit", "unborn file", "untracked content", "outside content", "gbk: invalid UTF-8"):
+            assert text in prompt, prompt
+        assert "�" not in prompt and "unrelated" not in prompt
+        assert spec["review_files"] == sorted([*files[:3], "repo/child/new file.txt", "gbk", "outside"])
+        assert spec["review_sha256"]["gbk"] == hashlib.sha256((cwd / "gbk").read_bytes()).hexdigest()
+        assert spec["review_sha256"]["repo/tracked.py"] == "<deleted>"
+        assert spec["review_frozen_at"].endswith("Z") and spec["dispatch_id"]
+        (cwd / "gbk").write_text("later")
         receipt = execute(pending)
-        assert receipt["receipt_version"] == 1 and receipt["coverage_snapshot"] == snapshot, receipt
-        assert git("hash-object", "partial.txt") != frozen
-        _, explicit = prepare(diff_ref="HEAD")
-        assert "pre-existing" in explicit["objective"] and child not in explicit["coverage_snapshot"]["repos"]
-        _, skipped = prepare(no_diff=True)
-        assert "coverage_snapshot" not in skipped
-        (cwd / "tracked.py").write_text("index only\n")
-        git("update-index", "tracked.py")
-        (cwd / "tracked.py").write_text("pre-existing\n")
-        _, staged_only = prepare()
-        assert "index only" in staged_only["objective"]
-        assert staged_only["coverage_snapshot"]["repos"][root]["files"]["tracked.py"] == {
-            "worktree": dirty["tracked.py"], "index": git("rev-parse", ":tracked.py"),
-        }
-        # The first commit can land after a session starts on an unborn branch.
-        git("read-tree", "HEAD")
-        (cwd / "tracked.py").write_text(git("show", "HEAD:tracked.py") + "\n")
-        baseline(None, {})
-        _, first_commit = prepare()
-        assert "def greet()" in first_commit["objective"]
-        assert first_commit["coverage_snapshot"]["repos"][root]["base"] is None
-        baseline(head, {})
-        (cwd / "tracked.py").unlink()
-        _, deletion = prepare()
-        assert deletion["coverage_snapshot"]["repos"][root]["files"]["tracked.py"]["worktree"] == "<deleted>"
-        pending, _ = prepare(scene="work", files=["partial.txt"], verification=["echo verified > partial.txt"])
-        work = execute(pending)
-        assert work["error_class"] == "complete" and work["receipt_version"] == 1, work
-        repos = work["work_snapshot"]["repos"]
-        assert repos[root]["files"]["partial.txt"] == git("hash-object", "partial.txt")
-        assert repos[root]["files"]["tracked.py"] == "<deleted>"
-        assert repos[child]["files"]["new file.txt"] == git("hash-object", "new file.txt", repo=nested)
-        assert "packages/child/new file.txt" in work["changed_files"]
+        for key in ("dispatch_id", "review_files", "review_frozen_at", "review_sha256", "no_diff"):
+            assert receipt[key] == spec[key]
+        assert not {"coverage_snapshot", "work_snapshot"}.intersection(spec)
+        assert not {"coverage_snapshot", "work_snapshot"}.intersection(receipt)
+        for options, reason in (({}, "non-empty files"), ({"files": ["repo/tracked.py"], "no_diff": True}, "deleted"),
+                                ({"files": files, "diff_ref": "HEAD"}, "failed")):
+            result = subprocess.run([NODE, "--input-type=module", "-e",
+                "import {prepareDispatch} from './dispatch.mjs'; await prepareDispatch(JSON.parse(process.argv[1]));",
+                json.dumps(dict(cwd=str(cwd), scene="review", objective="Inspect", **options))],
+                cwd=scripts, env=env, capture_output=True, text=True)
+            assert result.returncode and reason in result.stderr, result
+        _, inline = prepare(files=["outside"], objective="diff --git a/file b/file")
+        assert "outside content" not in inline["objective"]
+        env["CODEX_REPORT"] = "REJECT\nBlocking: 1"
+        rejected = execute(prepare(files=["outside"], no_diff=True)[0])
+        env["CODEX_REPORT"] = "ACCEPT"
+        accepted = execute(prepare(files=["outside"], no_diff=True)[0])
+        assert rejected["dispatch_id"] != accepted["dispatch_id"]
+        old = cwd / ".gemini-advisor/receipts" / (rejected["spec_hash"] + ".json")
+        assert json.loads(old.read_text())["verdict"] == "REJECT"
 
 
 CASES = [
-    ("session baseline and frozen review and work snapshots", case_session_snapshots),
+    ("scoped review and raw-byte digests", case_scoped_review),
     ("review rounds", case_review_rounds),
     ("routing contract", case_routing),
     ("dispatch validation and missing scene", case_validation_and_missing_scene),

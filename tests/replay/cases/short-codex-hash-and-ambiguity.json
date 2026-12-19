@@ -1,0 +1,79 @@
+{
+  "id": "short-codex-hash-and-ambiguity",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "session": {
+    "timeline": [],
+    "receipts": [],
+    "pending": [],
+    "subreviews": [],
+    "in_flight": [],
+    "scope_versions": {},
+    "evidence_errors": [],
+    "cwd": "/ws"
+  },
+  "steps": [
+    {
+      "gate": "plan",
+      "expect": {
+        "decision": "deny",
+        "reason_code": "invalid_plan"
+      },
+      "args": {
+        "text": "**Plan-ID: P1**（复杂方案 · Codex: 2a3b17e7a215）\n| 单元 | 执行方 | 依据 |\n| --- | --- | --- |\n| 调查 | 研究 | 只读 |\n一致结论\n采纳增量\n代码核验排除项\n待拍板分歧"
+      }
+    },
+    {
+      "gate": "plan",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "args": {
+        "text": "**Plan-ID: P1**（复杂方案 · Codex: 2a3b17e7a215）\n| 单元 | 执行方 | 依据 |\n| --- | --- | --- |\n| 调查 | 研究 | 只读 |\n一致结论\n采纳增量\n代码核验排除项\n待拍板分歧"
+      },
+      "receipts": [
+        {
+          "scene": "plan",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "spec_hash": "2a3b17e7a215aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "dispatch_id": "cf6b96455a2a"
+        }
+      ]
+    },
+    {
+      "gate": "plan",
+      "expect": {
+        "decision": "deny",
+        "reason_code": "invalid_plan"
+      },
+      "args": {
+        "text": "**Plan-ID: P1**（复杂方案 · Codex: 2a3b17e7a215）\n| 单元 | 执行方 | 依据 |\n| --- | --- | --- |\n| 调查 | 研究 | 只读 |\n一致结论\n采纳增量\n代码核验排除项\n待拍板分歧"
+      },
+      "receipts": [
+        {
+          "scene": "plan",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "spec_hash": "2a3b17e7a215aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "dispatch_id": "cf6b96455a2a"
+        },
+        {
+          "scene": "plan",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "spec_hash": "2a3b17e7a215aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab",
+          "dispatch_id": "cf6b96455a2a"
+        }
+      ]
+    }
+  ]
+}

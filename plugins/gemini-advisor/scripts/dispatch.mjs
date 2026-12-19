@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { access, mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -12,6 +12,8 @@ import {
   SAFE_SPEC_HASH_RE,
   STATE_DIR_NAME,
   collectReviewDiff,
+  digestFiles,
+  expandScopedFiles,
   deriveTitle,
   errorMessage,
   hashSpec,
@@ -65,7 +67,7 @@ export function buildAwaitCommand(specHash, cwd) {
   if (typeof specHash !== "string" || !SAFE_SPEC_HASH_RE.test(specHash)) {
     throw new Error("invalid spec_hash");
   }
-  return `node "${WAIT_RECEIPT_PATH}" --spec-hash ${specHash} --cwd "${cwd}"`;
+  return `node "${WAIT_RECEIPT_PATH}" --spec-hash ${specHash.slice(0, 12)} --cwd "${cwd}"`;
 }
 
 export function summarizeVerification(verification) {
@@ -151,7 +153,6 @@ function normalizeStringList(value, name) {
 
 function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode) {
   const sections = [sceneTemplate, `## Task Objective\n${input.objective.trim()}`];
-  if (diffAttachment.fallback) sections.push("Session baseline unavailable. Review uses HEAD.");
   if (diffAttachment.inlineText) {
     sections.push(
       `## Collected Git Diff (base: ${diffAttachment.baseRef})\n\`\`\`diff\n${diffAttachment.inlineText}\n\`\`\``,
@@ -163,6 +164,7 @@ function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode) {
   }
 
   const spec = {
+    dispatch_id: randomUUID(),
     scene: input.scene,
     mode: effectiveMode,
     objective: sections.join("\n\n"),
@@ -172,7 +174,6 @@ function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode) {
     verification: input.verification,
   };
 
-  if (diffAttachment.snapshot) spec.coverage_snapshot = diffAttachment.snapshot;
   if (input.model !== undefined) spec.model = input.model;
   if (input.effort !== undefined) spec.effort = input.effort;
   if (input.escalate_reason !== undefined) spec.escalate_reason = input.escalate_reason;
@@ -279,10 +280,7 @@ export async function prepareDispatch(rawInput) {
   }
   if (scene === "review" && rawInput.resume_session_id !== undefined) {
     const rounds = await countCompletedReviewRounds(cwd, rawInput.resume_session_id);
-    if (rounds >= 2) {
-      throw new Error("2-round review cap reached. Stop patching and escalate remaining blockers and options to the user.");
-    }
-    if (rounds === 1 && objective.trimStart().split(/[\r\n\u2028\u2029]/u, 1)[0].trim() !== "=== Round 2 ===") {
+    if (rounds >= 1 && objective.trimStart().split(/[\r\n\u2028\u2029]/u, 1)[0].trim() !== "=== Round 2 ===") {
       objective = `=== Round 2 ===\n${objective}`;
     }
   }
@@ -292,13 +290,27 @@ export async function prepareDispatch(rawInput) {
 
   const sceneTemplate = await readSceneTemplate(scene);
 
+  if (rawInput.plan_id !== undefined) requireString(rawInput.plan_id, "plan_id", { nonEmpty: true });
+  const metadata = {
+    plan_id: rawInput.plan_id ?? null,
+    unit_names: rawInput.unit_names === undefined ? null : normalizeStringList(rawInput.unit_names, "unit_names"),
+    no_diff: rawInput.no_diff === true,
+  };
+  if (scene === "review") {
+    metadata.review_files = await expandScopedFiles(cwd, files);
+    if (!metadata.no_diff && !metadata.review_files.length) throw new Error("Review requires non-empty files for diff");
+    metadata.review_sha256 = await digestFiles(cwd, metadata.review_files);
+    const missing = metadata.review_files.filter((file) => metadata.review_sha256[file] === "<deleted>");
+    if (metadata.no_diff && missing.length) throw new Error(`no_diff cannot skip deleted files: ${missing.join(", ")}`);
+    metadata.review_frozen_at = new Date().toISOString();
+  }
   let diffAttachment = { inlineText: "", tempDiffPath: null, byteLength: 0, baseRef: null };
   const wantsDiff =
     scene === "review" &&
     rawInput.no_diff !== true &&
     (rawInput.diff_ref !== undefined || !/diff --git/m.test(objective));
   if (wantsDiff) {
-    diffAttachment = await collectReviewDiff(runtime, cwd, rawInput.diff_ref?.trim());
+    diffAttachment = await collectReviewDiff(runtime, cwd, rawInput.diff_ref?.trim(), metadata.review_files);
   }
 
   try {
@@ -328,6 +340,7 @@ export async function prepareDispatch(rawInput) {
       diffAttachment,
       verdict.effectiveMode,
     );
+    Object.assign(spec, metadata);
     const pendingDir = path.join(cwd, STATE_DIR_NAME, "pending");
     await mkdir(pendingDir, { recursive: true });
     const slug = makeSlug(scene, rawInput.title, objective);
@@ -345,13 +358,6 @@ export async function prepareDispatch(rawInput) {
     } catch (error) {
       if (error?.code !== "ENOENT") {
         throw error;
-      }
-    }
-    try {
-      await unlink(receiptPath);
-    } catch (error) {
-      if (error?.code !== "ENOENT") {
-        throw new Error(`failed to clear stale receipt ${receiptPath}: ${errorMessage(error)}`);
       }
     }
     await writeFile(pendingPath, specText, "utf8");
@@ -519,6 +525,8 @@ function parseCliArgs(argv) {
     "--objective",
     "--objective-file",
     "--files",
+    "--plan-id",
+    "--unit-names",
     "--interfaces",
     "--constraints",
     "--verification",
@@ -591,6 +599,12 @@ function parseCliArgs(argv) {
         break;
       case "--objective-file":
         input.objective_file = val;
+        break;
+      case "--plan-id":
+        input.plan_id = val;
+        break;
+      case "--unit-names":
+        (input.unit_names ??= []).push(...splitCsvItems(val));
         break;
       case "--files":
         input.files.push(...splitCsvItems(val));

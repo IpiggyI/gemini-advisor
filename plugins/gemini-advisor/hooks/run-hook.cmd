@@ -1,70 +1,59 @@
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 set "ERRORLEVEL="
 set "HOOK=%~1"
-set "IS_SESSION=0"
-if "%HOOK%"=="session-start" goto session_label
-if "%HOOK%"=="plan-gate" goto plan_label
-if "%HOOK%"=="edit-gate" goto edit_label
-if "%HOOK%"=="read-gate" goto read_label
-if "%HOOK%"=="command-gate" goto command_label
-if "%HOOK%"=="receipt-gate" goto receipt_label
+set "BUFFER="
+set "SCRIPT=%~dp0%HOOK%.py"
+if "%HOOK%"=="session-start" goto probe
+if "%HOOK%"=="plan-gate" goto probe
+if "%HOOK%"=="edit-gate" goto probe
+if "%HOOK%"=="receipt-gate" goto probe
+if not "%HOOK%"=="command-gate" goto unknown
+
+if not exist "%SystemRoot%\System32\findstr.exe" goto probe
+set "DIR=%TEMP%\gemini-advisor-%RANDOM%-%RANDOM%-%RANDOM%"
+mkdir "%DIR%" 2>NUL || goto probe
+set "BUFFER=%DIR%\stdin.json"
+"%SystemRoot%\System32\findstr.exe" /r "^" >"%BUFFER%"
+if not "%ERRORLEVEL%"=="0" (
+  if exist "%BUFFER%" del /q "%BUFFER%"
+  rmdir "%DIR%"
+  set "BUFFER="
+  goto probe
+)
+"%SystemRoot%\System32\findstr.exe" /i /l "run-codex.mjs dispatch.mjs wait-receipt.mjs commit push advisor_review" "%BUFFER%" >NUL
+if not "%ERRORLEVEL%"=="1" goto probe
+echo {"decision":"allow"}
+set "RC=0"
+goto cleanup
+
+:probe
+set "PYTHON=py -3"
+"%SystemRoot%\System32\where.exe" py.exe >NUL 2>&1 && goto run
+set "PYTHON=python"
+"%SystemRoot%\System32\where.exe" python.exe >NUL 2>&1 && goto run
+set "PYTHON=python3"
+"%SystemRoot%\System32\where.exe" python3.exe >NUL 2>&1 && goto run
+>&2 echo gemini-advisor %HOOK:-= % skipped: python runtime missing (fail open)
+if "%HOOK%"=="session-start" (echo {}) else echo {"decision":"allow"}
+set "RC=0"
+goto cleanup
+
+:run
+if defined BUFFER goto buffered
+%PYTHON% -X utf8 "%SCRIPT%"
+exit /b %ERRORLEVEL%
+
+:buffered
+set "GEMINI_ADVISOR_BUFFERED=1"
+%PYTHON% -X utf8 "%SCRIPT%" <"%BUFFER%"
+set "RC=%ERRORLEVEL%"
+:cleanup
+if defined BUFFER del /q "%BUFFER%"
+if defined BUFFER rmdir "%DIR%"
+exit /b %RC%
+
+:unknown
 >&2 echo gemini-advisor unknown hook %HOOK% (fail open)
 echo {"decision":"allow"}
 exit /b 0
-
-:session_label
-set "LABEL=session start"
-set "IS_SESSION=1"
-goto probe
-
-:plan_label
-set "LABEL=plan gate"
-goto probe
-
-:edit_label
-set "LABEL=edit gate"
-goto probe
-
-:read_label
-set "LABEL=read gate"
-goto probe
-
-:command_label
-set "LABEL=command gate"
-goto probe
-
-:receipt_label
-set "LABEL=receipt gate"
-
-:probe
-set "SCRIPT=%~dp0%HOOK%.py"
-
-py -3 -c "import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)" <NUL >NUL 2>&1
-if %ERRORLEVEL% equ 0 goto run_py
-
-python -c "import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)" <NUL >NUL 2>&1
-if %ERRORLEVEL% equ 0 goto run_python
-
-python3 -c "import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)" <NUL >NUL 2>&1
-if %ERRORLEVEL% equ 0 goto run_python3
-
->&2 echo gemini-advisor %LABEL% skipped: python runtime missing (fail open)
-if "%IS_SESSION%"=="1" (
-  echo {}
-) else (
-  echo {"decision":"allow"}
-)
-exit /b 0
-
-:run_py
-py -3 -X utf8 "%SCRIPT%"
-exit /b %ERRORLEVEL%
-
-:run_python
-python -X utf8 "%SCRIPT%"
-exit /b %ERRORLEVEL%
-
-:run_python3
-python3 -X utf8 "%SCRIPT%"
-exit /b %ERRORLEVEL%

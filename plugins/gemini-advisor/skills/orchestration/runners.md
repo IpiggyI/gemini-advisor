@@ -2,12 +2,13 @@
 
 ## MCP server `codex`
 
-- `advisor_dispatch` takes a scene and objective. Include verification commands for `work`.
-- `advisor_review` runs read-only review. It diffs each repository against its session baseline (else `HEAD`) plus untracked non-coordination files; `base_ref` diffs only the root repository. Set `no_diff: true` to supply your own evidence. An inline `diff --git` skips auto-diff unless a base is explicit.
-- `advisor_status` shows running tasks, cooldown and receipts, optionally by `spec_hash`.
+Arguments are validated against `inputSchema.properties`; unknown keys fail (use `resume_session_id`, never `session_id`).
+- `advisor_dispatch` runs `plan`, `check`, `work`, or `review`. Include verification commands for `work`, plus optional `plan_id` and `unit_names`.
+- `advisor_review` runs read-only review on `files`. It finds the nearest `.git` upward per file for `git diff <base_ref|HEAD> -- <file>`; untracked, unborn, non-Git and outside files attach content. Invalid UTF-8 emits an encoding diagnostic; raw-byte `review_sha256` stays frozen. Deletions record `<deleted>` and block `no_diff: true`.
+- `advisor_status` requires non-empty `cwd`; accepts full 64-hex or unique 8-12-hex `spec_hash` prefix.
 - `advisor_doctor` checks prerequisites, profile, templates and auth file presence without inference.
 
-Both dispatch tools default to `async: true`. With `async: false`, after 50s the tool returns `running_in_background` and `await_command` while the worker continues.
+Prefer the default `async: true`. With `async: false`, after 50s the tool returns `running_in_background` and `await_command`.
 
 ## CLI fallback
 
@@ -15,14 +16,14 @@ Both dispatch tools default to `async: true`. With `async: false`, after 50s the
 node "<plugin-root>/scripts/dispatch.mjs" --scene work --cwd . --objective "Fix parser" --files parser.py --verification "python3 test_parser.py" --async
 ```
 
-Omit `title` for a label from the first substantive objective line (up to 40 code points). Explicit titles take up to 80 on one line. Attach images via `images` or repeated `--images`.
+Omit `title` to derive one from the objective (up to 40 code points); explicit titles take up to 80 on one line. Pass `--plan-id`, `--unit-names`, or repeated `--images`.
 
-Run the returned `await_command` (`scripts/wait-receipt.mjs`) via `run_command` with `WaitMsBeforeAsync: 500`. End the turn for reactive wakeup. Never wrap runners in polling loops.
+Run `await_command` (`wait-receipt.mjs`, 12-hex prefix) with `WaitMsBeforeAsync: 500`, then end the turn. Never poll.
 
 ## Acceptance and recovery
 
-Read `.gemini-advisor/receipts/<spec_hash>.json`, verification logs and `next_action`. In dirty trees compare `git diff HEAD -- <Files>` and `git status --porcelain -- <Files>` against the contract baseline. Inspect new files. Neither `changed_files` nor `no_diff` identifies this delivery.
+Read `.gemini-advisor/receipts/<spec_hash>.json`, verification logs and `next_action`. Each dispatch assigns a unique `dispatch_id` before hashing. `scene=work` computes `changed_files` from pre/post SHA-256 digests of `spec.files` (works in non-Git directories).
 
-Pass `codex_session_id` as `resume_session_id` within 1 hour of `lane_finished_at`. Later, start fresh or give `allow_stale_reuse_reason`. On review resume, `dispatch.mjs` counts completed review receipts for the session in this workspace. After one it prefixes the objective with `=== Round 2 ===`. After two it refuses further review. Failures do not count.
+Reuse `codex_session_id` via `resume_session_id` within 1 hour of `lane_finished_at` (else start fresh or pass `allow_stale_reuse_reason`). Review resumes prefix `=== Round 2 ===` after one completed review; approval-cycle review caps are enforced by hooks.
 
-Startup stalls or unavailable Codex trigger a 300s cooldown. Resolve the cause before overriding with `force: true` or `--force`.
+Startup stalls or unavailable Codex trigger a 300s cooldown; pass `force: true` or `--force` only after fixing the cause.

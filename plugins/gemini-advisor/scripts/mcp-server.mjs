@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   MARKER_STALE_MS,
   SAFE_SPEC_HASH_RE,
+  resolveSpecHash,
   STATE_DIR_NAME,
   captureProcess,
   errorMessage,
@@ -94,7 +95,7 @@ const TOOLS = [
   {
     name: "advisor_dispatch",
     description:
-      "Dispatch a structured Codex scene task (`plan`, `check`, `work`, or `review`). Defaults to `async: true`, returning immediately with `spec_hash` and `await_command`.",
+      "Dispatch a structured Codex scene task (`plan`, `check`, `work`, or `review`). Prefer the default `async: true`, returning immediately with `spec_hash` and `await_command`.",
     annotations: { readOnlyHint: false },
     inputSchema: {
       type: "object",
@@ -104,6 +105,8 @@ const TOOLS = [
         scene: { type: "string", enum: ["plan", "check", "work", "review"] },
         cwd: { type: "string" },
         objective: { type: "string" },
+        plan_id: { type: "string" },
+        unit_names: { type: "array", items: { type: "string" } },
         files: { type: "array", items: { type: "string" } },
         interfaces: { type: "string" },
         constraints: { type: "string" },
@@ -122,7 +125,7 @@ const TOOLS = [
         idle_timeout_sec: { type: "number" },
         service_tier: { type: "string", enum: ["fast"] },
         profile: { type: "string" },
-        diff_ref: { type: "string", description: "Override the session baseline for review. Falls back to HEAD without a baseline." },
+        diff_ref: { type: "string", description: "Override HEAD for review." },
         no_diff: { type: "boolean" },
         async: { type: "boolean", default: true },
         force: { type: "boolean", default: false },
@@ -132,7 +135,7 @@ const TOOLS = [
   {
     name: "advisor_review",
     description:
-      "Run a read-only Codex code/plan/architecture review against each repository's session baseline (HEAD if unavailable). Set `base_ref` to override it. Defaults to `async: true`.",
+      "Run a read-only Codex code/plan/architecture review for scoped files against HEAD. Set `base_ref` to override it. Prefer the default `async: true`.",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
@@ -141,6 +144,8 @@ const TOOLS = [
       properties: {
         cwd: { type: "string" },
         objective: { type: "string" },
+        plan_id: { type: "string" },
+        unit_names: { type: "array", items: { type: "string" } },
         base_ref: { type: "string" },
         files: { type: "array", items: { type: "string" } },
         interfaces: { type: "string" },
@@ -170,6 +175,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       additionalProperties: false,
+      required: ["cwd"],
       properties: {
         cwd: { type: "string" },
         spec_hash: { type: "string" },
@@ -191,10 +197,29 @@ const TOOLS = [
   },
 ];
 
-async function handleDispatchTool(args, signal) {
+function validateToolArguments(toolDefinition, args) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) {
     throw new Error("arguments must be a JSON object");
   }
+  const { properties, required = [] } = toolDefinition.inputSchema;
+  for (const key of Object.keys(args)) {
+    if (!Object.hasOwn(properties, key)) {
+      const hint = key === "session_id" ? ". Use resume_session_id" : "";
+      throw new Error(`Unknown argument for ${toolDefinition.name}: ${key}${hint}`);
+    }
+    const { type, items, enum: choices } = properties[key];
+    const value = args[key];
+    if (type === "array" ? !Array.isArray(value) || value.some((item) => typeof item !== items.type)
+      : typeof value !== type) throw new Error(`${key} must be ${items ? `${items.type}[]` : type}`);
+    if (choices && !choices.includes(value)) throw new Error(`${key} must be one of: ${choices.join(", ")}`);
+  }
+  for (const key of required) {
+    if (!Object.hasOwn(args, key)) throw new Error(`Missing required argument: ${key}`);
+  }
+  if (args.cwd !== undefined && !args.cwd.trim()) throw new Error("cwd must be a non-empty string");
+}
+
+async function handleDispatchTool(args, signal) {
   const isAsync = args.async !== false;
   const syncWaitMs = isAsync ? null : resolveSyncWaitMs();
   const startedAt = Date.now();
@@ -203,6 +228,8 @@ async function handleDispatchTool(args, signal) {
     scene: args.scene,
     cwd: args.cwd,
     objective: args.objective,
+    plan_id: args.plan_id,
+    unit_names: args.unit_names,
     files: args.files,
     interfaces: args.interfaces,
     constraints: args.constraints,
@@ -319,10 +346,10 @@ async function handleStatusTool(args) {
   const stateRoot = path.join(cwd, STATE_DIR_NAME);
   const cooldown = await readCooldown("codex").catch(() => null);
 
-  if (typeof args?.spec_hash === "string" && args.spec_hash.trim()) {
-    const specHash = args.spec_hash.trim();
-    if (!SAFE_SPEC_HASH_RE.test(specHash)) {
-      throw new Error("spec_hash must match ^[A-Za-z0-9_-]{4,128}$");
+  if (args.spec_hash !== undefined) {
+    const specHash = await resolveSpecHash(cwd, args.spec_hash);
+    if (!specHash) {
+      return { isError: false, data: { status: "not_found", cwd, spec_hash: args.spec_hash, receipt_path: null, cooldown } };
     }
     const receiptPath = path.join(stateRoot, "receipts", `${specHash}.json`);
     const markerPath = path.join(stateRoot, "running", `${specHash}.json`);
@@ -619,22 +646,16 @@ async function dispatchRequest(message, pluginVersion, signal) {
 
   if (method === "tools/call") {
     const toolName = params?.name;
-    const args = params?.arguments ?? {};
+    const args = params?.arguments === undefined ? {} : params.arguments;
     let outcome;
     try {
+      const definition = TOOLS.find((tool) => tool.name === toolName);
+      if (definition) validateToolArguments(definition, args);
       switch (toolName) {
         case "advisor_dispatch":
           outcome = await handleDispatchTool(args, signal);
           break;
         case "advisor_review": {
-          if (
-            args
-            && typeof args === "object"
-            && "verification" in args
-            && args.verification !== undefined
-          ) {
-            throw new Error("advisor_review is read-only and does not accept verification commands");
-          }
           outcome = await handleDispatchTool(
             {
               ...args,

@@ -1,0 +1,90 @@
+{
+  "id": "gbk-self-cmd-review",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "session": {
+    "timeline": [],
+    "receipts": [],
+    "pending": [],
+    "subreviews": [],
+    "in_flight": [],
+    "scope_versions": {},
+    "evidence_errors": [],
+    "cwd": "/ws"
+  },
+  "steps": [
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      },
+      "timeline": [
+        {
+          "kind": "assistant",
+          "step_index": 1,
+          "created_at": "2026-12-19T10:00:01Z",
+          "text": "Plan-ID: P1\n| 单元 | 执行方 | 依据 |\n| --- | --- | --- |\n| fix | self | 修改 |"
+        },
+        {
+          "kind": "user",
+          "step_index": 2,
+          "created_at": "2026-12-19T10:00:02Z",
+          "text": "批准 P1"
+        }
+      ],
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [],
+          "review_sha256": {},
+          "no_diff": false,
+          "spec_hash": "93f3ddbea1c62fc0770bbffb159e1f67d97e9ba1430923845482b24299bcd239",
+          "dispatch_id": "93f3ddbea1c6"
+        }
+      ]
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "0b0d7a196e24c1b171b43b931ca7a693659e2cac7a854067aed418aba3cf0c18",
+          "dispatch_id": "0b0d7a196e24"
+        }
+      ],
+      "scope_versions": {
+        "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "hash_paths": [
+        "a.py"
+      ]
+    }
+  ]
+}

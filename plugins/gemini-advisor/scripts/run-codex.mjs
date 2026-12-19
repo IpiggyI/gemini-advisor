@@ -15,10 +15,10 @@ import {
   TEMP_DIFF_NAME_RE,
   acquireRunningMarker,
   captureProcess,
-  collectChangedFiles,
-  collectWorkSnapshot,
+  compareFileDigests,
   createDeadlineTimer,
   deriveTitle,
+  digestFiles,
   errorMessage,
   hashSpec,
   killProcessTree,
@@ -50,7 +50,8 @@ const PREAMBLE_PATH = path.join(PREAMBLE_DIR, "lane-preamble.md");
 const REPORT_PREAMBLE_PATH = path.join(PREAMBLE_DIR, "lane-preamble-report.md");
 const ROUTING_PROFILE_PATH = path.join(PREAMBLE_DIR, "routing-profile.md");
 const SPEC_KEYS = new Set([
-  "coverage_snapshot",
+  "dispatch_id", "plan_id", "unit_names", "no_diff",
+  "review_files", "review_sha256", "review_frozen_at",
   "scene",
   "mode",
   "objective",
@@ -152,7 +153,12 @@ function normalizeSpec(value) {
   const mode = expectedMode;
 
   requireString(value.objective, "objective", { nonEmpty: true });
-  requireStringArray(value.files, "files");
+  requireStringArray(value.files, "files", { nonEmptyItems: true });
+  if (value.dispatch_id !== undefined) requireString(value.dispatch_id, "dispatch_id", { nonEmpty: true });
+  if (value.plan_id != null) requireString(value.plan_id, "plan_id", { nonEmpty: true });
+  if (value.unit_names != null) requireStringArray(value.unit_names, "unit_names", { nonEmptyItems: true });
+  if (value.review_files != null) requireStringArray(value.review_files, "review_files", { nonEmptyItems: true });
+  if (value.no_diff !== undefined && typeof value.no_diff !== "boolean") throw new Error("no_diff must be boolean");
   requireString(value.interfaces, "interfaces");
   requireString(value.constraints, "constraints");
   requireStringArray(value.verification, "verification", {
@@ -190,7 +196,13 @@ function normalizeSpec(value) {
 
   return {
     scene: value.scene,
-    coverage_snapshot: value.coverage_snapshot,
+    dispatch_id: value.dispatch_id,
+    plan_id: value.plan_id,
+    unit_names: value.unit_names,
+    no_diff: Boolean(value.no_diff),
+    review_files: value.review_files,
+    review_sha256: value.review_sha256,
+    review_frozen_at: value.review_frozen_at,
     mode,
     objective: value.objective,
     files: value.files,
@@ -515,7 +527,7 @@ function buildDiagnostics(state) {
       break;
     case "interrupted":
       reason ??= "run interrupted by signal";
-      nextAction ??= "Resume with `resume_session_id` on an updated spec, or delete the pending spec if abandoned.";
+      nextAction ??= "Resume with `resume_session_id` on an updated spec.";
       break;
     case "codex_failed":
       reason ??= `codex CLI exited with status ${state.childExitCode ?? "null"}`;
@@ -534,12 +546,12 @@ function buildDiagnostics(state) {
       nextAction ??= "Resume with `resume_session_id` or re-run asking explicitly for a structured report.";
       break;
     case "git_status_failed":
-      reason ??= "git status failed after implement run";
-      nextAction ??= "Confirm working directory is a readable git repository and re-run.";
+      reason ??= "could not read scoped files";
+      nextAction ??= "Check scoped paths and read permissions before retrying.";
       break;
     case "no_diff":
-      reason ??= "implement run with non-empty files produced no repository diff";
-      nextAction ??= "If reworking a non-reproducing defect, delete the pending spec and report; otherwise clarify the contract and re-run.";
+      reason ??= "implement run changed no scoped files";
+      nextAction ??= "Check the requested scope and report any non-reproducing defect before retrying.";
       break;
     default:
       reason ??= `run ended with ${state.errorClass}`;
@@ -584,7 +596,7 @@ function initialState(startedAt) {
     errorClass: null,
     errorReason: null,
     errorNextAction: null,
-    dirtyBaseline: null,
+    spec: null,
     specFiles: [],
     changedFiles: [],
     verification: [],
@@ -635,11 +647,16 @@ function buildReceipt(state) {
     error_class: state.errorClass,
     reason,
     next_action,
-    dirty_baseline: state.dirtyBaseline,
+    dirty_baseline: null,
     spec_files: state.specFiles,
     changed_files: state.changedFiles,
-    coverage_snapshot: state.coverageSnapshot,
-    work_snapshot: state.workSnapshot,
+    dispatch_id: state.spec?.dispatch_id ?? null,
+    plan_id: state.spec?.plan_id ?? null,
+    unit_names: state.spec?.unit_names ?? null,
+    no_diff: Boolean(state.spec?.no_diff),
+    review_files: state.scene === "review" ? state.spec?.review_files ?? null : null,
+    review_sha256: state.scene === "review" ? state.spec?.review_sha256 ?? null : null,
+    review_frozen_at: state.scene === "review" ? state.spec?.review_frozen_at ?? null : null,
     verification: state.verification,
     codex_final_message: state.codexFinalMessage,
   };
@@ -657,6 +674,7 @@ async function emitReceipt(state) {
       await writeFile(receiptPath, json, "utf8");
     } catch (error) {
       runtime.diagnostic(`could not write receipt ${receiptPath}: ${errorMessage(error)}`);
+      return 1;
     }
   }
 
@@ -725,7 +743,7 @@ async function runMainWithArgs(state, parsedArguments) {
     try {
       spec = await loadSpec(parsedArguments.specPath, state);
       state.scene = spec.scene;
-      if (spec.scene === "review") state.coverageSnapshot = spec.coverage_snapshot;
+      state.spec = spec;
       state.mode = spec.mode;
       state.allowStaleReuseReason = spec.allow_stale_reuse_reason;
       state.service_tier = spec.service_tier;
@@ -834,8 +852,14 @@ async function runMainWithArgs(state, parsedArguments) {
     return emitReceipt(state);
   }
 
-  const baseline = await collectChangedFiles(runtime, state.cwd);
-  state.dirtyBaseline = baseline.failed ? null : baseline.files.length > 0;
+  let before;
+  try {
+    before = await digestFiles(state.cwd, spec.files);
+  } catch (error) {
+    state.errorClass = "git_status_failed";
+    state.errorReason = errorMessage(error);
+    return emitReceipt(state);
+  }
 
   try {
     const slug = path.basename(parsedArguments.specPath, ".json");
@@ -858,33 +882,23 @@ async function runMainWithArgs(state, parsedArguments) {
     state.errorClass = "codex_failed";
   }
 
-  if (spec.mode === "report" || state.errorClass !== null || interruption.signal.aborted) {
-    state.changedFiles = (await collectChangedFiles(runtime, state.cwd)).files;
-  }
   if (interruption.signal.aborted) state.errorClass = "interrupted";
-  if (state.errorClass !== "preparation_stalled"
-    && state.errorClass !== "timeout"
-    && state.errorClass !== "idle_timeout"
-    && state.errorClass !== "interrupted") {
+  const shouldVerify = !["preparation_stalled", "timeout", "idle_timeout", "interrupted"].includes(state.errorClass);
+  if (shouldVerify) {
     progress.phase = "verifying";
     refreshRunningMarker();
     state.verification = await runVerification(runtime, spec.verification, state.cwd, state.specHash);
+  }
+  try {
+    state.changedFiles = compareFileDigests(before, await digestFiles(state.cwd, spec.files));
+  } catch (error) {
+    state.errorClass = "git_status_failed";
+    state.errorReason = errorMessage(error);
+    return emitReceipt(state);
+  }
+  if (shouldVerify) {
     const verified = state.verification.every((result) => result.exit_code === 0);
-    if ((spec.mode === "report" && spec.verification.length > 0)
-      || (spec.scene === "work" && state.errorClass === null && !verified)) {
-      state.changedFiles = (await collectChangedFiles(runtime, state.cwd)).files;
-    } else if (spec.scene === "work" && state.errorClass === null) {
-      try {
-        const work = await collectWorkSnapshot(runtime, state.cwd);
-        state.changedFiles = work.files;
-        if (work.files.length || !spec.files.length) state.workSnapshot = work.snapshot;
-      } catch (error) {
-        runtime.diagnostic(`work snapshot failed: ${errorMessage(error)}`);
-        state.errorClass = "git_status_failed";
-      }
-    }
-    // shortcut: report mode skips unexpected_diff when the tree was dirty at start, and never raises git_status_failed; ceiling: a lane write on an already-dirty or non-git tree goes undetected (the read-only sandbox is the only guard); replace when: a report-mode lane writes under dirty_baseline true or when git is unavailable, or implement mode misreports because of pre-existing dirt twice.
-    if (spec.mode === "report" && state.changedFiles.length > 0 && state.dirtyBaseline !== true) {
+    if (spec.mode === "report" && state.changedFiles.length > 0) {
       state.errorClass = "unexpected_diff";
     }
     if (state.errorClass === null) {
@@ -913,7 +927,7 @@ async function runMainWithArgs(state, parsedArguments) {
   }
 
   const exitCode = await emitReceipt(state);
-  if (state.errorClass === "complete") {
+  if (exitCode === 0) {
     const resolvedSpecPath = path.resolve(parsedArguments.specPath);
     const pendingDirectory = path.resolve(state.cwd, STATE_DIR_NAME, "pending");
     const relativeSpecPath = path.relative(pendingDirectory, resolvedSpecPath);

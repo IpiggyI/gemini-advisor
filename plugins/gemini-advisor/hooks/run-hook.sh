@@ -4,7 +4,6 @@ case "$hook" in
   session-start) label="session start"; fail_open="{}" ;;
   plan-gate) label="plan gate"; fail_open='{"decision":"allow"}' ;;
   edit-gate) label="edit gate"; fail_open='{"decision":"allow"}' ;;
-  read-gate) label="read gate"; fail_open='{"decision":"allow"}' ;;
   command-gate) label="command gate"; fail_open='{"decision":"allow"}' ;;
   receipt-gate) label="receipt gate"; fail_open='{"decision":"allow"}' ;;
   *)
@@ -21,14 +20,7 @@ fi
 script="$script_dir/$hook.py"
 
 find_python() {
-  if python3 -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)' </dev/null >/dev/null 2>&1; then
-    printf '%s' python3
-    return 0
-  elif python -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)' </dev/null >/dev/null 2>&1; then
-    printf '%s' python
-    return 0
-  fi
-  return 1
+  command -v python3 || command -v python
 }
 
 if [ "$hook" = "command-gate" ]; then
@@ -42,7 +34,7 @@ if [ "$hook" = "command-gate" ]; then
     payload="${payload}${line}"
   fi
   case "$payload" in
-    *run-codex.mjs*|*dispatch.mjs*|*wait-receipt.mjs*|*[Cc][Oo][Mm][Mm][Ii][Tt]*|*[Pp][Uu][Ss][Hh]*)
+    *advisor_review*|*run-codex.mjs*|*dispatch.mjs*|*wait-receipt.mjs*|*[Cc][Oo][Mm][Mm][Ii][Tt]*|*[Pp][Uu][Ss][Hh]*)
       ;;
     *)
       printf '%s\n' '{"decision":"allow"}'

@@ -69,6 +69,8 @@ def case_injection_and_skip():
         msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
         assert str(plugin.resolve()) in msg and "{plugin_root}" not in msg, out
 
+        assert not (cwd / ".gemini-advisor").exists()
+
         # Subagent is skipped.
         sub_out = run_hook(
             plugin,
@@ -146,7 +148,7 @@ def case_fail_open_and_cleanup():
         assert fresh_receipt.exists(), "fresh receipt removed"
         assert not stale_receipt.exists(), "stale receipt kept"
         assert not stale_running.exists(), "stale running marker kept"
-        assert not stale_lock.exists(), "stale lock kept"
+        assert stale_lock.exists(), "unrelated file removed"
         assert symlink_in_receipts.is_symlink() and outside_file.exists(), "symlink followed or unlinked"
 
         # If pending/ cannot be scanned safely (e.g. symlink inside pending/ or dangling pending dir link), skip deleting expired receipts.
@@ -169,49 +171,10 @@ def case_fail_open_and_cleanup():
     print("PASS session-start fail-open and 7-day cleanup with symlink & pending protection")
 
 
-def case_compaction_and_retention():
-    with tempfile.TemporaryDirectory() as tmp:
-        plugin = setup_plugin(tmp)
-        root = Path(tmp) / "repo"
-        subprocess.run(["git", "init", "-q", str(root)], check=True)
-        (root / "existing").write_text("old")
-        payload = {"conversationId": "same", "cwd": str(root)}
-        home = Path(tmp) / "home"
-        first = run_hook(plugin, payload, home)
-        directory = root / ".gemini-advisor/state"
-        pointer = directory / "current-baseline.json"
-        active = directory / json.loads(pointer.read_text())["state_file"]
-        original = active.read_bytes()
-        state = json.loads(original)
-        key = os.path.normcase(os.path.realpath(root)).replace("\\", "/")
-        assert state["baseline_source"] == "session_start"
-        assert state["repos"][key]["dirty"] == {"existing": subprocess.check_output(
-            ["git", "hash-object", "existing"], cwd=root).decode().strip()}
-        (root / "existing").write_text("new")
-        run_hook(plugin, dict(payload, conversationId="other"), home)
-        other = directory / json.loads(pointer.read_text())["state_file"]
-        budget = directory / "read-budget"
-        budget.mkdir()
-        keep = budget / "recent.jsonl"
-        stale = budget / "stale.jsonl"
-        keep.touch()
-        stale.touch()
-        for path, days in ((active, 8), (other, 8), (keep, 29), (stale, 31)):
-            timestamp = time.time() - days * 86400
-            os.utime(path, (timestamp, timestamp))
-        before = active.stat().st_mtime_ns
-        assert run_hook(plugin, payload, home) == first
-        assert active.read_bytes() == original and active.stat().st_mtime_ns == before
-        assert directory / json.loads(pointer.read_text())["state_file"] == active
-        assert not other.exists() and keep.exists() and not stale.exists()
-    print("PASS session-start compaction, active baseline and 30-day read budget")
-
-
 def main():
     case_injection_and_skip()
     case_fail_open_and_cleanup()
-    case_compaction_and_retention()
-    print("3/3 passed, 0 failed")
+    print("2/2 passed, 0 failed")
 
 
 if __name__ == "__main__":

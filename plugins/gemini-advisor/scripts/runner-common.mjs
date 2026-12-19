@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 // Cooldown, long-prompt temp-file fallback, and review auto-diff patterns follow agent-cast (MIT).
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, readlink, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { constants, createWriteStream } from "node:fs";
+import { access, lstat, mkdir, open, readFile, readdir, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
@@ -18,7 +18,7 @@ export const MARKER_STALE_MS = 180_000;
 export const COOLDOWN_MS = 300_000;
 export const MAX_BRIEF_CHARS = 8_000;
 export const INLINE_DIFF_LIMIT_BYTES = 60 * 1024;
-export const SAFE_SPEC_HASH_RE = /^[A-Za-z0-9_-]{4,128}$/;
+export const SAFE_SPEC_HASH_RE = /^(?:[a-f0-9]{8,12}|[a-f0-9]{64})$/i;
 export const TEMP_DIFF_NAME_RE = /^gemini-advisor-diff-\d+-[0-9a-f]{16}\.diff$/;
 
 export const STATE_DIR_NAME = ".gemini-advisor";
@@ -144,7 +144,7 @@ export function monitorProcess(runtime, child, onExit = () => {}) {
 }
 
 export async function captureProcess(runtime, command, args, options = {}, timeoutMs = null) {
-  const { input, ...spawnOptions } = options;
+  const { input, rawOutput, ...spawnOptions } = options;
   let child;
   try {
     child = spawn(command, args, { windowsHide: true, ...spawnOptions, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
@@ -165,13 +165,17 @@ export async function captureProcess(runtime, command, args, options = {}, timeo
     lifecycle.stop();
     child.kill("SIGKILL");
   }, timeoutMs);
-  child.stdout.setEncoding("utf8");
+  const buffers = [];
+  if (!rawOutput) child.stdout.setEncoding("utf8");
   child.stderr.setEncoding("utf8");
-  child.stdout.on("data", (chunk) => { stdout += chunk; });
+  child.stdout.on("data", (chunk) => {
+    if (rawOutput) buffers.push(chunk);
+    else stdout += chunk;
+  });
   child.stderr.on("data", (chunk) => { stderr += chunk; });
   const result = await lifecycle.done;
   clearTimeout(timer);
-  return { code: result.code, stdout, stderr, error: processError ?? result.spawnError };
+  return { code: result.code, stdout: rawOutput ? Buffer.concat(buffers) : stdout, stderr, error: processError ?? result.spawnError };
 }
 
 export async function killProcessTree(runtime, child) {
@@ -225,28 +229,98 @@ export async function processGroupExits(pid, waitMs) {
   }
 }
 
-export function parseChangedFiles(output) {
-  return output.split(/\r?\n/u).flatMap((line) => {
-    if (line.length < 4) return [];
-    const status = line.slice(0, 2);
-    let file = line.slice(3);
-    if (status.includes("R") || status.includes("C")) {
-      const renameSeparator = file.lastIndexOf(" -> ");
-      if (renameSeparator !== -1) {
-        file = file.slice(renameSeparator + 4);
-      }
-    }
-    return file === "" ? [] : [file];
-  });
+function relativePath(root, file) {
+  const rel = path.relative(root, file);
+  if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new Error(`Path escapes workspace: ${file}`);
+  }
+  return rel.split(path.sep).join("/");
 }
 
-export async function collectChangedFiles(runtime, cwd) {
-  const result = await captureProcess(runtime, "git", ["-C", cwd, "status", "--porcelain"]);
-  if (result.error || result.code !== 0) {
-    runtime.diagnostic(`git status unavailable: ${errorMessage(result.error ?? result.stderr.trim())}`);
-    return { files: [], failed: true };
+async function inspectPath(root, rel) {
+  let file = root;
+  for (const part of rel.split("/")) {
+    file = path.join(file, part);
+    const info = await lstat(file).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (!info) return null;
+    if (info.isSymbolicLink()) relativePath(root, await realpath(file));
   }
-  return { files: parseChangedFiles(result.stdout), failed: false };
+  const info = await stat(file);
+  if (!(info.mode & 0o444) || (!info.isDirectory() && !info.isFile())) {
+    throw new Error(`Cannot read scoped path: ${file}`);
+  }
+  await access(file, constants.R_OK);
+  return info;
+}
+
+export async function expandScopedFiles(cwd, entries) {
+  requireStringArray(entries, "files", { nonEmptyItems: true });
+  const root = await realpath(cwd);
+  const paths = new Set();
+  const ancestors = new Set();
+  async function visit(rel) {
+    if (rel.split("/").some((part) => part === ".git" || part === STATE_DIR_NAME)) return;
+    const info = await inspectPath(root, rel);
+    if (!info?.isDirectory()) {
+      paths.add(rel);
+      return;
+    }
+    const dir = await realpath(path.join(root, rel));
+    if (ancestors.has(dir)) throw new Error(`Directory cycle: ${rel}`);
+    ancestors.add(dir);
+    for (const name of await readdir(dir)) await visit(path.posix.join(rel, name));
+    ancestors.delete(dir);
+  }
+  for (const entry of entries) await visit(relativePath(cwd, path.resolve(cwd, entry)));
+  return [...paths].sort();
+}
+
+async function readScopedFile(cwd, file) {
+  try {
+    return await readFile(path.join(cwd, file));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+export async function digestFiles(cwd, files) {
+  const digests = [];
+  for (const file of await expandScopedFiles(cwd, files)) {
+    const bytes = await readScopedFile(cwd, file);
+    digests.push([file, bytes === null ? "<deleted>" : hashSpec(bytes)]);
+  }
+  return Object.fromEntries(digests);
+}
+
+export function compareFileDigests(before, after) {
+  const files = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...files].filter((file) => before[file] !== after[file]).sort();
+}
+
+export async function resolveSpecHash(cwd, input) {
+  if (typeof input !== "string" || !SAFE_SPEC_HASH_RE.test(input)) {
+    throw new Error("spec_hash must match 8–12 or 64 hexadecimal digits");
+  }
+  const prefix = input.toLowerCase();
+  if (prefix.length === 64) return prefix;
+  const matches = new Set();
+  for (const dir of ["running", "receipts"]) {
+    const entries = await readdir(path.join(cwd, STATE_DIR_NAME, dir), { withFileTypes: true }).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return [];
+    });
+    for (const entry of entries) {
+      if (entry.isFile() && /^[a-f0-9]{64}\.json$/.test(entry.name) && entry.name.startsWith(prefix)) {
+        matches.add(entry.name.slice(0, -5));
+      }
+    }
+  }
+  if (matches.size > 1) throw new Error(`Ambiguous spec_hash ${prefix}: ${[...matches].sort().join(", ")}`);
+  return [...matches][0] ?? null;
 }
 
 function formatUntrackedDiff(relPath, contentBuffer) {
@@ -254,7 +328,7 @@ function formatUntrackedDiff(relPath, contentBuffer) {
   if (contentBuffer.includes(0)) {
     return `${header}Binary files /dev/null and b/${relPath} differ\n`;
   }
-  const text = contentBuffer.toString("utf8");
+  const text = decodeDiff(relPath, contentBuffer);
   const lines = text.split("\n");
   if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
   if (lines.length === 0) return `${header}@@ -0,0 +0,0 @@\n`;
@@ -262,204 +336,62 @@ function formatUntrackedDiff(relPath, contentBuffer) {
   return `${header}@@ -0,0 +1,${lines.length} @@\n${body}\n`;
 }
 
-async function git(runtime, root, args, input) {
+function decodeDiff(file, bytes) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return `${file}: invalid UTF-8 encoding. Inspect the original bytes.`;
+  }
+}
+
+async function nearestRepository(dir) {
+  for (;;) {
+    try {
+      const info = await stat(path.join(dir, ".git"));
+      if (info.isDirectory() || info.isFile()) return dir;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    if (path.dirname(dir) === dir) return null;
+    dir = path.dirname(dir);
+  }
+}
+
+async function git(runtime, root, args, allowMissing = false) {
   const result = await captureProcess(runtime, "git", [
     "--no-optional-locks", "--literal-pathspecs", "-C", root, "-c", "core.quotePath=false", ...args,
-  ], { input }, 15_000);
+  ], { rawOutput: true }, 15_000);
+  if (!result.error && allowMissing && result.code === 1) return null;
   if (result.error || result.code !== 0) {
     const detail = result.error ? errorMessage(result.error) : (result.stderr.trim() || `exit ${result.code}`);
-    throw new Error(`git ${args[0]} failed: ${detail}`);
+    throw new Error(`git ${args[0]} failed in ${root}: ${detail}`);
   }
   return result.stdout;
 }
 
-async function repoKey(dir) {
-  const key = (await realpath(dir)).replaceAll("\\", "/");
-  return process.platform === "win32" ? key.toLowerCase() : key;
-}
-
-async function repositoryRoot(runtime, cwd) {
-  const result = await captureProcess(runtime, "git", ["-C", cwd, "rev-parse", "--show-toplevel"]);
-  if (result.error) throw result.error;
-  return repoKey(result.code === 0 && path.isAbsolute(result.stdout.trimEnd()) ? result.stdout.trimEnd() : cwd);
-}
-
-async function sessionRepos(runtime, cwd, root) {
-  const directories = new Set([path.join(cwd, STATE_DIR_NAME, "state"), path.join(root, STATE_DIR_NAME, "state"),
-    path.join(tmpdir(), "gemini-advisor-state")]);
-  for (const dir of directories) {
-    try {
-      const pointer = JSON.parse(await readFile(path.join(dir, "current-baseline.json"), "utf8"));
-      const { repos } = JSON.parse(await readFile(path.resolve(dir, pointer.state_file), "utf8"));
-      if (!Object.keys(repos).some((key) => key === root || key.startsWith(`${root}/`))) continue;
-      for (const [key, { head_oid: oid, dirty }] of Object.entries(repos)) {
-        if (!path.isAbsolute(key) || (oid !== null && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(oid))
-          || !dirty || typeof dirty !== "object" || Array.isArray(dirty)) {
-          throw new Error("Invalid repository baseline");
-        }
-      }
-      return repos;
-    } catch (error) {
-      if (error.code !== "ENOENT") runtime.diagnostic(`cannot read session baseline: ${errorMessage(error)}`);
-    }
-  }
-  return null;
-}
-
-const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "__pycache__", STATE_DIR_NAME]);
-
-async function discoverRepos(root) {
-  const roots = new Set();
-  async function visit(dir, depth) {
-    const entries = await readdir(dir, { withFileTypes: true });
-    if (entries.some((entry) => entry.name === ".git" && (entry.isFile() || entry.isDirectory()))) {
-      roots.add(await repoKey(dir));
-    }
-    if (depth === 2) return;
-    for (const entry of entries) {
-      if (entry.isDirectory() && !entry.isSymbolicLink() && !SKIP_DIRS.has(entry.name)) {
-        await visit(path.join(dir, entry.name), depth + 1);
-      }
-    }
-  }
-  await visit(root, 0);
-  return roots.size ? [...roots] : [root];
-}
-
-function pathsForRepo(paths, root, roots) {
-  const nested = roots.filter((key) => key.startsWith(`${root}/`)).map((key) => key.slice(root.length + 1));
-  return paths.filter((rel) => rel && !rel.endsWith("/") && !rel.startsWith(`${STATE_DIR_NAME}/`)
-    && !nested.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`)));
-}
-
-async function worktreeVersions(runtime, root, paths, untracked = new Set()) {
-  const versions = new Map();
-  const regular = [];
-  for (const rel of paths) {
-    const file = path.join(root, rel);
-    try {
-      const info = await lstat(file);
-      if (info.isSymbolicLink()) {
-        if (!untracked.has(rel)) versions.set(rel, (await git(runtime, root, ["hash-object", "--stdin"], await readlink(file))).trim());
-      } else if (info.isFile() && (await repoKey(file)).startsWith(`${root}/`)) {
-        regular.push(rel);
-      } else if (info.isDirectory() && !untracked.has(rel)) {
-        versions.set(rel, "<deleted>");
-      }
-    } catch (error) {
-      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") {
-        throw new Error(`cannot inspect ${untracked.has(rel) ? "untracked " : ""}file ${rel}: ${errorMessage(error)}`);
-      }
-      if (!untracked.has(rel)) versions.set(rel, "<deleted>");
-    }
-  }
-  if (regular.length) {
-    const input = regular.map((rel) => JSON.stringify(rel)).join("\n") + "\n";
-    const hashes = (await git(runtime, root, ["hash-object", "--stdin-paths"], input)).trim().split("\n");
-    if (hashes.length !== regular.length || hashes.some((oid) => !oid)) throw new Error("Missing worktree blob id");
-    regular.forEach((rel, i) => versions.set(rel, hashes[i]));
-  }
-  return versions;
-}
-
-export async function collectWorkSnapshot(runtime, cwd) {
-  const root = await repositoryRoot(runtime, cwd);
-  const roots = await discoverRepos(root);
-  const repos = {};
-  const files = [];
-  for (const key of roots) {
-    const output = await git(runtime, key, ["status", "--porcelain", "-z", "--no-renames", "-uall"]);
-    const names = output.includes("\0") ? output.split("\0").map((line) => line.slice(3)) : parseChangedFiles(output);
-    const paths = pathsForRepo(names, key, roots);
-    const versions = await worktreeVersions(runtime, key, paths);
-    repos[key] = { files: Object.fromEntries(versions) };
-    for (const rel of versions.keys()) files.push(path.relative(root, path.join(key, rel)).replaceAll("\\", "/"));
-  }
-  return { files, snapshot: { repos } };
-}
-
-function objectIds(output, field) {
-  const ids = new Map();
-  for (const entry of output.split("\0")) {
-    const tab = entry.indexOf("\t");
-    if (tab < 0) continue;
-    const fields = entry.slice(0, tab).split(" ");
-    ids.set(entry.slice(tab + 1), fields[field]);
-  }
-  return ids;
-}
-
-async function reviewCandidates(runtime, root, roots, baseline) {
-  const { head_oid: base, dirty } = baseline;
-  const run = (...args) => git(runtime, root, args);
-  const tree = base ?? (await git(runtime, root, ["hash-object", "-t", "tree", "--stdin"], "")).trim();
-  const names = ["--no-renames", "--name-only", "-z", tree, "--"];
-  const tracked = await run("diff", ...names);
-  const staged = await run("diff", "--cached", ...names);
-  const untracked = new Set((await run("ls-files", "--others", "--exclude-standard", "-z")).split("\0"));
-  const candidates = new Set([...tracked.split("\0"), ...staged.split("\0"), ...untracked]);
-  const paths = pathsForRepo([...candidates], root, roots).filter((rel) =>
-    !/^(?:\.(?:scratch|memory|trellis|gemini-advisor)\/|docs\/(?:adr|agents)\/|(?:context|agents|gemini)\.md$)/iu.test(rel));
-  const versions = await worktreeVersions(runtime, root, paths, untracked);
-  const indexIds = objectIds(await run("ls-files", "-s", "-z"), 1);
-  const treeIds = objectIds(await run("ls-tree", "-r", "-z", tree), 2);
-  const files = Object.create(null);
-  const partial = [];
-  for (const [rel, worktree] of versions) {
-    const original = treeIds.get(rel) ?? "<absent>";
-    const before = Object.hasOwn(dirty, rel) ? dirty[rel] : original;
-    const index = indexIds.get(rel) ?? null;
-    const stagedVersion = index ?? (treeIds.has(rel) ? "<deleted>" : "<absent>");
-    const stagedChange = stagedVersion !== original && stagedVersion !== before && stagedVersion !== worktree;
-    if (worktree === before && !stagedChange) continue;
-    files[rel] = { worktree, index };
-    if (stagedChange) partial.push(rel);
-  }
-  return { files, partial, tree, untracked };
-}
-
-async function repoDiff(runtime, root, candidates) {
-  const { files, partial, tree, untracked } = candidates;
+export async function collectReviewDiff(runtime, cwd, baseRef, files) {
   const chunks = [];
-  const paths = Object.keys(files);
-  for (const [names, flags] of [[paths, []], [partial, ["--cached"]]]) {
-    for (let i = 0; i < names.length; i += 100) {
-      const diff = await git(runtime, root, ["diff", "--no-renames", "--no-ext-diff", ...flags, tree, "--", ...names.slice(i, i + 100)]);
-      if (diff) chunks.push((flags.length ? "Staged changes:\n" : "") + diff.trimEnd());
+  const refs = new Map();
+  const ref = baseRef || "HEAD";
+  for (const file of await expandScopedFiles(cwd, files)) {
+    const absolute = path.resolve(cwd, file);
+    const root = await nearestRepository(path.dirname(absolute));
+    if (root && !refs.has(root)) {
+      const oid = await git(runtime, root, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{tree}`], !baseRef);
+      refs.set(root, oid?.toString().trim());
+    }
+    const tree = refs.get(root);
+    const rel = root && relativePath(root, absolute);
+    if (tree && (await git(runtime, root, ["ls-tree", "-z", tree, "--", rel])).length) {
+      const diff = await git(runtime, root, ["diff", "--no-renames", "--no-ext-diff", "--end-of-options", ref, "--", rel]);
+      if (diff.length) chunks.push(`Repository: ${root}\n${decodeDiff(file, diff)}`);
+    } else {
+      const bytes = await readScopedFile(cwd, file);
+      chunks.push(bytes === null ? `${file}: <deleted>` : formatUntrackedDiff(file, bytes));
     }
   }
-  for (const rel of paths) {
-    if (untracked.has(rel)) chunks.push(formatUntrackedDiff(rel, await readFile(path.join(root, rel))).trimEnd());
-  }
-  return chunks.join("\n\n");
-}
-
-async function refBaseline(runtime, root, ref) {
-  try {
-    const oid = await git(runtime, root, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]);
-    return { head_oid: oid.trim(), dirty: {} };
-  } catch (error) {
-    if (ref !== "HEAD" || (await git(runtime, root, ["rev-list", "--all", "--max-count=1"])).trim()) throw error;
-    return { head_oid: null, dirty: {} };
-  }
-}
-
-export async function collectReviewDiff(runtime, cwd, baseRef) {
-  const root = await repositoryRoot(runtime, cwd);
-  const session = baseRef ? null : await sessionRepos(runtime, cwd, root);
-  const roots = session ? Object.keys(session) : baseRef ? [root] : await discoverRepos(root);
-  const chunks = [];
-  const snapshot = { collected_at: new Date().toISOString(), repos: {} };
-  for (const key of roots) {
-    const baseline = session?.[key] ?? await refBaseline(runtime, key, baseRef || "HEAD");
-    const candidates = await reviewCandidates(runtime, key, roots, baseline);
-    if (!Object.keys(candidates.files).length) continue;
-    const diff = await repoDiff(runtime, key, candidates);
-    if (!diff) continue;
-    snapshot.repos[key] = { base: baseline.head_oid, files: candidates.files };
-    chunks.push(`Repository: ${key} (base: ${baseline.head_oid ?? "<absent>"})\n${diff}`);
-  }
-  const attachment = { snapshot, fallback: !session && !baseRef, baseRef: baseRef || (session ? "session" : "HEAD") };
+  const attachment = { baseRef: ref };
 
   const fullDiff = chunks.join("\n\n");
   const byteLength = Buffer.byteLength(fullDiff, "utf8");

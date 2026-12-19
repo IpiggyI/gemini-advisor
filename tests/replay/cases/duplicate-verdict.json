@@ -1,0 +1,129 @@
+{
+  "id": "duplicate-verdict",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "session": {
+    "timeline": [],
+    "receipts": [],
+    "pending": [],
+    "subreviews": [],
+    "in_flight": [],
+    "scope_versions": {},
+    "evidence_errors": [],
+    "cwd": "/ws"
+  },
+  "steps": [
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      },
+      "timeline": [
+        {
+          "kind": "assistant",
+          "step_index": 1,
+          "created_at": "2026-12-19T10:00:01Z",
+          "text": "Plan-ID: P1\n| 单元 | 执行方 | 依据 | 范围 |\n| --- | --- | --- | --- |\n| fix | 主会话 | 修改 | a.py |"
+        },
+        {
+          "kind": "user",
+          "step_index": 2,
+          "created_at": "2026-12-19T10:00:02Z",
+          "text": "批准 P1"
+        }
+      ],
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "REJECT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "ccb56e3b63cb3b86d0796c08ec2012fc184f8e20519b7e69a270988ab894ae0d",
+          "dispatch_id": "ccb56e3b63cb"
+        },
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "REJECT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "ccb56e3b63cb3b86d0796c08ec2012fc184f8e20519b7e69a270988ab894ae0d",
+          "dispatch_id": "ccb56e3b63cb"
+        }
+      ],
+      "context": {
+        "failed_reviews": 1
+      }
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "review_limit"
+      },
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "REJECT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "ccb56e3b63cb3b86d0796c08ec2012fc184f8e20519b7e69a270988ab894ae0d",
+          "dispatch_id": "ccb56e3b63cb"
+        },
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:07Z",
+          "verdict": "REJECT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "65b11f5855bdb7b09d84b9c1f00eedfef9680e1c5b9bf5b0ab7519df4273bc34",
+          "dispatch_id": "65b11f5855bd"
+        }
+      ]
+    }
+  ]
+}

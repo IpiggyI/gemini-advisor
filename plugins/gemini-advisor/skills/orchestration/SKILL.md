@@ -8,35 +8,35 @@ The main agent owns requirements, unit boundaries, approvals and acceptance.
 
 ## 1. Frame and decide
 
-Read bounded targets directly. For routine broad reads and checks call `invoke_subagent(TypeName="research")` with explicit `Model="flash"` and a `Role` stating the specific task. Use `pro` or `inherit` only for deep cross-module analysis. Avoid `flash_lite`.
+Read bounded targets directly. Run independent broad reads in parallel via `invoke_subagent(TypeName="research")` with `Model="flash"` and a task `Role`. Use `pro`/`inherit` only for deep cross-module analysis. Avoid `flash_lite`.
 
-Apply the five decision gates and `Unit:` syntax in `delegation-card.md`. Follow `plan-gate.md` for phase boundaries and `Plan: complex`. The override `orchestrate throughout` delegates all deliverable edits. `do it yourself this time` keeps edits inline. Decision gates still apply.
+Apply the five decision gates and table format in `delegation-card.md`. Follow `plan-gate.md` for phase boundaries, cross-vendor closure and `Plan: complex`. The override `orchestrate throughout` delegates all deliverable edits. `do it yourself this time` keeps edits inline. Decision gates still apply.
 
 ## 2. Plan and approve
 
-Before deliverable edits show the numbered `Unit:` table and wait for `批准 P<n>`; `exit_plan_mode` does not approve. During Orchestrator planning use only read-only `plan`, `check` or native research.
+Before deliverable edits show `Plan-ID: P<n>` with a 3-column table (`| 单元 | 执行方 | 依据 |` or `| Unit | Who | Basis |`) and wait for `批准 P<n>`; `exit_plan_mode` does not approve. Keep declarations outside fences. Planning allows only `plan`, `check` or `research`. Closed tables allow commit-handoff plans only.
 
 ## 3. Execute by unit
 
-Edit directly only under an approved `who=self` coding unit, never delegated `files=`. While the table is open you may patch files a lane returned. Follow `lanes-swarm.md` before isolating parallel writes.
+Edit directly only under an approved `self` coding unit. Do not modify paths locked by active `work` contracts or delegated table ranges; after a `work` receipt completes while the table is open, patch its returned `spec_files` as needed. Read `lanes-swarm.md` before parallel writes.
 
-Send independent backend or fixed-contract multi-file work to `advisor_dispatch` (`scene=work`). See `runners.md` for CLI fallback, waiting and reuse, and `routing-profile.md` for dials. Give each Codex scene a contract:
+Dispatch independent backend or fixed-contract multi-file work concurrently with `advisor_dispatch` (`scene=work`, `async=true`). See `runners.md` for CLI fallback, 12-hex short-hash waiting and reuse, and `routing-profile.md` for dials. Give each Codex scene a contract:
 - **Objective** names the change or decision.
-- **Files** bounds writes for work and guides inspection for reports.
+- **Files** bounds writes for `work` and scoped diffs for `review`.
 - **Interfaces** names contracts to preserve.
 - **Constraints** sets invariants and environment limits.
-- **Verification** lists exact commands, at least one for work.
+- **Verification** lists exact commands, at least one for `work`.
 
-Delivery allows 3 attempts per contract in one session (initial plus two reworks). At the limit or on capability failure, escalate to a fresh session or the user. Review allows at most 2 rounds per session.
+Delivery allows 3 attempts per contract in one session (initial plus two reworks). At the limit or on capability failure, escalate to a fresh session or the user.
 
 ## 4. Verify and close
 
-1. **Tier 1.** Read the runner receipt and logs for contract checks. Reuse passes while relevant inputs remain unchanged.
-2. **Tier 2.** Inspect changes, interface compatibility and test intent. In a dirty tree compare `git diff HEAD -- <Files>` and `git status --porcelain -- <Files>` with the starting state. Inspect new files directly. Workspace-wide `changed_files` and `no_diff` cannot establish ownership.
-3. **Tier 3.** Run shared expensive checks once after integration. Use `advisor_review` to cover session changes before a commit or turn end (`plan-gate.md`). Report evidence and gaps.
+1. **Tier 1.** Read receipt JSON and verification logs; reuse passes while inputs stay unchanged.
+2. **Tier 2.** Inspect changes, interface compatibility and test intent. Scope ownership to each contract's `spec_files` and `changed_files` digests.
+3. **Tier 3.** Run expensive checks once after integration. Close every coding table via opposite-vendor review (`plan-gate.md`), scoped per carrier: `self`/`swarm` and R3 patches go to Codex `advisor_review` (non-empty `Files` for GBK/command edits); `work` units go to readonly Gemini `invoke_subagent`. Merge concurrent `work` reviews over their unit file union.
 
 ### Main-agent review triage
 
-Treat verdicts and labels as claims. Reclassify each finding as blocking, suggestion or rare using `scenes/review.md`. Before any fix or rework ticket write one sentence stating the real user consequence and frequency. Fix or explain suggestions at your discretion. Leave rare items alone. Only confirmed blockers trigger rework and another round. Dispute a blocker with evidence in the round 2 objective. Accept and stop when no blockers remain.
+Treat verdicts as claims. Reclassify findings as blocking, suggestion or rare using `scenes/review.md`. Before any fix or rework write one sentence stating user consequence and frequency. Only confirmed blockers trigger rework. Dispute a blocker with evidence in round 2. Accept when zero blockers remain.
 
-If the same code or mechanism blocks in both rounds, stop patching. Remove or revert it, simplify once only if complexity falls, or ask the user. Always ask before changing approved behavior. After round 2 stop and give the user remaining blockers and three choices: accept known issues (`豁免验收`), authorize further rework or change the design.
+Stop patching if the same mechanism blocks twice: remove/revert, simplify once, or ask the user. Two non-`ACCEPT` verdicts on either carrier in one approval cycle stop further edits and reviews; ask the user to accept (`豁免验收`), authorize rework, or change design.

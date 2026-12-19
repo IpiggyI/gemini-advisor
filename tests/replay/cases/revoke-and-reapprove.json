@@ -1,0 +1,311 @@
+{
+  "id": "revoke-and-reapprove",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "session": {
+    "timeline": [],
+    "receipts": [],
+    "pending": [],
+    "subreviews": [],
+    "in_flight": [],
+    "scope_versions": {},
+    "evidence_errors": [],
+    "cwd": "/ws"
+  },
+  "steps": [
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "timeline": [
+        {
+          "kind": "assistant",
+          "step_index": 1,
+          "created_at": "2026-12-19T10:00:01Z",
+          "text": "Plan-ID: P2\nUnit: fix who=self basis=edit files=a.py"
+        },
+        {
+          "kind": "user",
+          "step_index": 2,
+          "created_at": "2026-12-19T10:00:02Z",
+          "text": "批准 P2"
+        },
+        {
+          "kind": "user",
+          "step_index": 3,
+          "created_at": "2026-12-19T10:00:03Z",
+          "text": "撤销 P2"
+        }
+      ],
+      "context": {
+        "open_count": 0
+      }
+    },
+    {
+      "gate": "command",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "args": {
+        "command": "git commit"
+      }
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      },
+      "timeline": [
+        {
+          "kind": "user",
+          "step_index": 4,
+          "created_at": "2026-12-19T10:00:04Z",
+          "text": "批准 P2"
+        },
+        {
+          "kind": "write",
+          "step_index": 5,
+          "created_at": "2026-12-19T10:00:05Z",
+          "path": "b.py"
+        },
+        {
+          "kind": "user",
+          "step_index": 6,
+          "created_at": "2026-12-19T10:00:06Z",
+          "text": "撤销 P2"
+        }
+      ],
+      "context": {
+        "open_count": 1
+      }
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      },
+      "timeline": [
+        {
+          "kind": "user",
+          "step_index": 7,
+          "created_at": "2026-12-19T10:00:07Z",
+          "text": "批准 P2"
+        }
+      ],
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P2",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:09Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:08Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "7274fe71c930ee26201a42ceb196529575e5666e965585a8aa233235934907f4",
+          "dispatch_id": "7274fe71c930"
+        }
+      ],
+      "scope_versions": {
+        "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "b.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "context": {
+        "open_count": 1,
+        "required_paths": [
+          "a.py",
+          "b.py"
+        ]
+      }
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P2",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:09Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:08Z",
+          "review_files": [
+            "a.py",
+            "b.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "b.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "ba9ab3ec5ed77159cbfb20737861d37eae44f4b7a693c89645e613965ce67be2",
+          "dispatch_id": "ba9ab3ec5ed7"
+        }
+      ],
+      "context": {
+        "open_count": 0
+      }
+    },
+    {
+      "gate": "command",
+      "expect": {
+        "decision": "deny",
+        "reason_code": "unreviewed_changes"
+      },
+      "args": {
+        "command": "git commit"
+      },
+      "timeline": [
+        {
+          "kind": "assistant",
+          "step_index": 11,
+          "created_at": "2026-12-19T10:00:11Z",
+          "text": "Plan-ID: P1\nUnit: ui who=codex scene=work basis=edit"
+        },
+        {
+          "kind": "user",
+          "step_index": 12,
+          "created_at": "2026-12-19T10:00:12Z",
+          "text": "批准 P1"
+        },
+        {
+          "kind": "dispatch",
+          "step_index": 13,
+          "created_at": "2026-12-19T10:00:13Z",
+          "scene": "work",
+          "spec_hash": "4a5b41e3baadee0baf005de03d6147999639b53fe6da1820bf453dbebf686c95",
+          "cwd": "/ws",
+          "files": [
+            "b.py"
+          ]
+        },
+        {
+          "kind": "user",
+          "step_index": 14,
+          "created_at": "2026-12-19T10:00:14Z",
+          "text": "撤销 P1"
+        }
+      ],
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P2",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:09Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:08Z",
+          "review_files": [
+            "a.py",
+            "b.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "b.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "ba9ab3ec5ed77159cbfb20737861d37eae44f4b7a693c89645e613965ce67be2",
+          "dispatch_id": "ba9ab3ec5ed7"
+        },
+        {
+          "scene": "work",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:15Z",
+          "spec_files": [
+            "b.py"
+          ],
+          "changed_files": [
+            "b.py"
+          ],
+          "spec_hash": "4a5b41e3baadee0baf005de03d6147999639b53fe6da1820bf453dbebf686c95",
+          "dispatch_id": "4a5b41e3baad"
+        }
+      ],
+      "context": {
+        "open_count": 1,
+        "required_paths": [
+          "b.py"
+        ]
+      }
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      }
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      },
+      "timeline": [
+        {
+          "kind": "user",
+          "step_index": 16,
+          "created_at": "2026-12-19T10:00:16Z",
+          "text": "批准 P1"
+        }
+      ],
+      "context": {
+        "open_count": 1,
+        "r3": [
+          "b.py"
+        ]
+      }
+    },
+    {
+      "gate": "command",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "args": {
+        "command": "git commit"
+      },
+      "subreviews": [
+        {
+          "subagent_id": "s17",
+          "created_at": "2026-12-19T10:00:17Z",
+          "finished": true,
+          "active": false,
+          "plan_id": "P1",
+          "unit_names": [
+            "all"
+          ],
+          "files": [
+            "b.py"
+          ],
+          "verdict": "ACCEPT",
+          "blocking_count": 0
+        }
+      ],
+      "context": {
+        "open_count": 0
+      }
+    }
+  ]
+}

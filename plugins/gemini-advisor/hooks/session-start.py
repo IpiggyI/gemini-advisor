@@ -1,10 +1,8 @@
-"""SessionStart hook: inject delegation card on parent sessions and prune aged state."""
+"""SessionStart hook: inject delegation card on parent sessions and prune expired runner files."""
 import hashlib
-import json
 import os
 from pathlib import Path
 import stat
-import subprocess
 import sys
 import time
 
@@ -12,7 +10,7 @@ HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
 if HOOK_DIR not in sys.path:
     sys.path.insert(0, HOOK_DIR)
 
-from gemini_adapter import emit as _emit, is_subagent, load_state, read_input, state_dir  # noqa: E402
+from gemini_adapter import emit as _emit, is_subagent, read_input  # noqa: E402
 from unit_rules import resolve_cwd  # noqa: E402
 
 RETENTION_SEC = 7 * 86400
@@ -66,40 +64,21 @@ def _is_protected_receipt_file(name, protected_digests):
     return False
 
 
-def _state_subdirs(directory):
-    pointer = directory / "current-baseline.json"
-    if _is_link_or_reparse(directory.parent) or _is_link_or_reparse(directory):
-        return [], set()
-    subdirs = [directory, directory / "read-budget"]
-    keep = {pointer}
-    if pointer.is_file():
-        try:
-            keep.add(directory / json.loads(pointer.read_text(encoding="utf-8"))["state_file"])
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            print(f"Cannot read baseline pointer: {error}", file=sys.stderr)
-            return subdirs, keep
-    subdirs.append(directory / "sessions")
-    return subdirs, keep
-
-
-def cleanup_old_state(cwd, directory):
-    subdirs, keep = _state_subdirs(directory)
-    state_root = Path(cwd) / ".gemini-advisor"
-    if not _is_link_or_reparse(state_root) and state_root.is_dir():
-        protected = _protected_pending_digests(state_root / "pending")
-        subdirs.append(state_root / "running")
-        if protected is not None:
-            subdirs.append(state_root / "receipts")
-    for subdir in subdirs:
-        cutoff = time.time() - (30 * 86400 if subdir.name == "read-budget" else RETENTION_SEC)
+def cleanup_expired(cwd):
+    root = Path(cwd) / ".gemini-advisor"
+    if _is_link_or_reparse(root) or not root.is_dir():
+        return
+    protected = _protected_pending_digests(root / "pending")
+    cutoff = time.time() - RETENTION_SEC
+    for subdir in (root / "running", root / "receipts"):
+        if subdir.name == "receipts" and protected is None:
+            continue
         if _is_link_or_reparse(str(subdir)) or not subdir.is_dir():
             continue
         try:
             with os.scandir(subdir) as entries:
                 for entry in entries:
                     if _is_link_or_reparse(entry.path) or not entry.is_file(follow_symlinks=False):
-                        continue
-                    if Path(entry.path) in keep:
                         continue
                     if subdir.name == "receipts" and _is_protected_receipt_file(entry.name, protected):
                         continue
@@ -120,12 +99,9 @@ def main():
         return
 
     try:
-        directory = state_dir(data)
-        if isinstance(data.get("conversationId"), str) and data["conversationId"]:
-            load_state(data, session_start=True, directory=directory)
-        cleanup_old_state(resolve_cwd(data), directory)
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f"Cannot initialize session state: {error}", file=sys.stderr)
+        cleanup_expired(resolve_cwd(data))
+    except (OSError, ValueError) as error:
+        print(f"Cannot prune runner files: {error}", file=sys.stderr)
 
     if os.environ.get("GEMINI_ADVISOR_SKIP_CARD") == "1":
         _emit({})

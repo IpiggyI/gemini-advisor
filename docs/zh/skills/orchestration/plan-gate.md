@@ -1,30 +1,37 @@
 # 规划与决策门
 
-按 `delegation-card.md` 的编号执行。琐碎常量调整、文案润色和单行配置改值不受这些编号约束，但仍须有已获批的分工表。
+按 `delegation-card.md` 编号执行。琐碎常量调整、文案润色和单行配置改值免过决策门，但仍须有已获批的分工表。
 
 **规划阶段（第 1 至 3 项）**
 
-用 `codex` 的 `scene=plan` 进行盲双轨规划，请用户批准。规划期间只用只读 `plan`、`check` 和原生 `research`。批准后才能派 `scene=work`。
+用 `codex` `scene=plan` 盲双轨规划并请用户批准。规划期只用只读 `plan`、`check` 和原生 `research`。批准后再派 `scene=work`。
 
 **执行阶段（第 4 至 5 项）**
 
 4. 降低标准前直接请用户批准。
-5. 仅实现或检查失败时派 `codex` 的 `scene=check`，第三次尝试前核实根因。审查同处连续两轮阻断不适用本项，按 `SKILL.md` 停补。
+5. 仅实现或检查失败派 `codex` `scene=check`，第三次尝试前核实根因。审查同处两轮阻断按 `SKILL.md` 停补。
 
-## 覆盖
+## 闭环
 
-提交和结束回合前，每个会话改动的当前版本都须有覆盖：`ACCEPT` 审查回执；分工表唯一的编程单元是 `scene=work` 时，它的回执与当前版本一致；或用户回复 `豁免验收`。覆盖后这张分工表即关闭，之后的编辑需要新表。
+每张编程表均须非空范围的对面厂商 `ACCEPT`（`Blocking: 0`）或用户 `豁免验收`，状态由轨迹、回执和子代理日志无状态推导：
+- `self`/`swarm`（含 GBK/命令写盘）：Codex `advisor_review` 冻结 `Files` 原始字节 SHA-256。
+- `work`：只读 Gemini `invoke_subagent`，分三行写：
+  1. `Review: P<n> unit=<u1[,u2]|all>`
+  2. `Files: [...]`（独占一行纯 JSON 数组）
+  3. 只读声明；回报前两行 `Verdict: ACCEPT|REJECT` 与 `Blocking: <n>`。
+
+两次非 `ACCEPT` 停手。已闭环表只放行提交交接方案。
 
 ## 通过 `exit_plan_mode` 提交
 
-它会按已获批的分工表核对方案。列出文件与验证命令，至少提供一条独占一行的分工声明。例如：
+声明置于代码块外：
 
-`Unit: parser who=self basis=局部修正解析器`
+Plan-ID: P1
+| 单元 | 执行方 | 依据 |
+| --- | --- | --- |
+| 解析器 | 主会话 | 局部修正 |
 
-涉及高风险架构、迁移或跨模块改动时，独立起草，只向 Codex 提供目标、文件与约束，不透露结论。用 `file:line` 证据核验分歧。
-
-写入 `Plan: complex` 和 `Codex: <hash>`，哈希取自已完成的 `scene=plan` 回执的 64 位十六进制 `spec_hash`。按四个标题合并。
-
+声明 `Plan: complex` 时引用已完成 `scene=plan` 回执的 `Codex: <12-hex>`，按四个标题合并：
 - **一致结论**
 - **采纳增量**
 - **代码核验排除项**

@@ -1,5 +1,5 @@
 # Gemini Advisor orchestration
 
-1. Before deliverable edits, show a `Plan-ID: P<n>` table of `Unit:` lines, end the turn and wait for the user's `批准 P<n>`. Commits and turn ends need review coverage (`plan-gate.md`).
-2. Use `delegation-card.md` for decisions. Assign broad reads to native `research`, isolated implementation to `advisor_dispatch` (`scene=work`) and critical review to `advisor_review`. Use `scripts/dispatch.mjs` without MCP.
-3. Use `swarm` (`workspace: "share"`) only for concurrent writes to disjoint modules. Check `lanes-swarm.md` before isolating work.
+1. Before edits, show `Plan-ID: P<n>` with `| 单元 | 执行方 | 依据 |` (complex plans cite `Codex: <12-hex>`), end the turn, wait for `批准 P<n>`. Close via cross-vendor review (`skills/orchestration/plan-gate.md`).
+2. Follow `skills/orchestration/delegation-card.md`. Parallelize independent `research` and disjoint async `scene=work`. Use `scripts/dispatch.mjs` without MCP.
+3. Check `skills/orchestration/lanes-swarm.md` before `swarm` writes (`share` in Git; `inherit` only for disjoint non-Git writes without shared locks).

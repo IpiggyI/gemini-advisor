@@ -1,18 +1,20 @@
 # Delegation card
 
-Before editing deliverables show a `Plan-ID: P<n>` line, one line per unit, and end the turn:
+Before editing deliverables show `Plan-ID: P<n>` and a table, then end the turn:
 
-`Unit: <name> who=<self|research|swarm|codex> [scene=<plan|check|work|review>] [files=<paths>] basis=<reason>`
+Plan-ID: P1
+| Unit | Who | Basis |
+| --- | --- | --- |
+| fix | self | label fix |
+| api | work | backend |
 
-Include `scene=` if and only if `who=codex`. `scene=work` and `swarm` units list workspace-relative `files=` (`dir/` for a folder). Read-only reasons (`investigate`) authorize no edits. Edit after the user replies `批准 P<n>`. Renumber changed tables.
-- `Unit: typo who=self basis=fix label`
-- `Unit: api who=codex scene=work files=src/api/,api.md basis=backend`
+Add an optional 4th `Files` column (`dir/` for folders). Chinese headers (`单元 | 执行方 | 依据`) and roles (`主会话`, `Codex 执行`, `蜂群`, `调研`, `交叉审查`) map identically. Edit after `批准 P<n>`. Renumber changed tables. Close coding tables via opposite-vendor review: `self`/`swarm` via Codex `advisor_review`, `work` via readonly Gemini `invoke_subagent`.
 
 ## Routing
 
-- Send isolated backend or fixed-contract multi-file work to `advisor_dispatch` (`scene=work`) or `node "{plugin_root}/scripts/dispatch.mjs" --scene work ...`. See `routing-profile.md`. Non-default dials need an `escalate_reason`.
-- For broad reads and checks use `invoke_subagent(TypeName="research")` with explicit `Model="flash"`. Reserve `pro` or `inherit` for deep cross-module analysis. Avoid `flash_lite`. Name the specific task in `Role`.
-- Allow worktrees or `swarm` (`workspace: "share"`) only for parallel disjoint writes. See `lanes-swarm.md`.
+- Run independent `research` (`Model="flash"`, specific `Role`; `pro`/`inherit` for deep analysis; avoid `flash_lite`) in parallel.
+- Run disjoint async `scene=work` in parallel via `advisor_dispatch` or `node "{plugin_root}/scripts/dispatch.mjs" --scene work ...`. See `routing-profile.md`. Non-default dials need `escalate_reason`.
+- `swarm` allows `share`/`branch` in Git repos, and `inherit` for disjoint non-Git writes without shared locks (`lanes-swarm.md`).
 
 ## Decision gate
 

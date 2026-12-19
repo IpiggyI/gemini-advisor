@@ -1,26 +1,26 @@
 ## Scene: `review` (Tier 3)
 
-Inspect the diff, callers, contract and check evidence independently. On the first non-empty line put only `ACCEPT`, `ACCEPT-WITH-REWORK` or `REJECT`. Use all three standalone headings below. Write `None` alone for an empty section. Give each finding one top-level bullet with `file:line`, trigger path, real user consequence and frequency (`common` or `rare`) with reasons. Never nest standalone findings.
+Inspect the diff, callers, contract and check evidence independently. Codex puts only `ACCEPT`, `ACCEPT-WITH-REWORK` or `REJECT` on line 1; readonly Gemini subagents put `Verdict: ACCEPT|REJECT` and `Blocking: <n>` on lines 1-2. Use all three standalone headings below; write `None` alone when empty. Give each finding one top-level bullet with `file:line`, trigger path, user consequence and frequency (`common` or `rare`). Never nest standalone findings.
 
 **Blocking**
 
-An unexecuted contract verification command blocks directly. Five harms always block regardless of frequency:
+Missing contract verification commands block directly. Five harms always block:
 - Unauthorized access or authentication bypass
 - Exposure of credentials or another user's data
 - Irrecoverable loss or corruption of user data
 - Incorrect billing
 - Unapproved irreversible external writes, including sent messages
 
-Otherwise check frequency. Count contract-named scenarios as common. Block common violations of acceptance criteria or preserved constraints, inadequate test coverage, wrong results, crashes and release failures.
+Otherwise count contract-named scenarios as common and block common violations of acceptance criteria, preserved constraints, tests, crashes, wrong results or release failures.
 
 **Suggestion**
 
-Report structural or quality improvements; they need no re-review.
+Structural or quality improvements; no re-review required.
 
 **Rare**
 
-List without repair defects needing exotic settings, extreme timing, mid-run environment damage or unsupported platforms.
+Defects needing exotic settings, extreme timing, mid-run damage or unsupported platforms; list without repair.
 
 **=== Round 2 ===**
 
-When the task objective starts with this marker, check only prior blocking fixes, their side effects and disputed blockers against given evidence. Keep accepted items closed. Report zero new Rare items.
+When the objective starts with this marker, check only prior blocking fixes, side effects and disputed blockers with evidence. Keep accepted items closed. Report zero new Rare items.

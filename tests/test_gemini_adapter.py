@@ -1,212 +1,162 @@
 #!/usr/bin/env python3
-"""Exercise the host adapter against real repositories and hook records."""
-from contextlib import redirect_stderr
+"""Exercise AGY transcript, runner and byte evidence without a repository."""
 from datetime import datetime, timezone
 import hashlib
-import io
 import json
-import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
+import time
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins/gemini-advisor/hooks"))
-import gate_core as core
+from test_edit_gate import APPROVE, HOOKS, SELF, setup, transcript
+
+sys.path.insert(0, str(HOOKS))
 import gemini_adapter as adapter
 
 
-def git(root, *args):
-    return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                                    "-c", "commit.gpgsign=false", *args], cwd=root).decode().strip()
+def append(path, kind, content='', **fields):
+    row = dict(type=kind, content=content, created_at=datetime.now(timezone.utc).isoformat(), **fields)
+    with path.open('a', encoding='utf-8') as stream:
+        stream.write('\n' + json.dumps(row) + '\n')
 
 
-def init(root):
-    root.mkdir(parents=True, exist_ok=True)
-    git(root, "init", "-q")
-    return root
+def create_agent(root, prompt='Review: P1 unit=后端 模块, web ui\nFiles: ["a.py"]\n只读', agent='child'):
+    parent = root.parent / 'transcript_full.jsonl'
+    child = root / (agent + ' 日志') / 'transcript.jsonl'
+    child.parent.mkdir()
+    append(parent, 'PLANNER_RESPONSE', tool_calls=[dict(name='invoke_subagent', args=dict(Role='review', Prompt=prompt))])
+    info = dict(conversationId=agent, logAbsoluteUri=child.as_uri())
+    append(parent, 'GENERIC', 'Created At: today\nCreated the following subagent:\n' + json.dumps(info, indent=2))
+    return child
 
 
-def case_discovery(root):
-    one = init(root / "one")
-    two = init(one / "two")
-    three = init(two / "three")
-    for skip in ("node_modules", ".venv", "__pycache__", ".gemini-advisor"):
-        init(root / skip)
-    (root / "link").symlink_to(three, target_is_directory=True)
-    other = root.parent / "other"
-    (other / "linked").mkdir(parents=True)
-    git(other / "linked", "init", "-q", "--separate-git-dir", str(root.parent / "meta"))
-    keys = {core.repo_key(p) for p in (root, one, two, other / "linked")}
-    repos = core.discover_repos([root, other, root])
-    assert set(repos) == keys, repos
-    for repo in repos:
-        (Path(repo) / "file").write_text("ok")
-    (root / ".scratch").mkdir()
-    (root / ".scratch/note").write_text("skip")
-    (root / "extra").touch()
-    baseline = core.collect_baseline(repos, lambda p: core.is_coordination_relpath(p) or p == "extra")
-    assert all(b["head_oid"] is None for b in baseline.values())
-    assert all(set(b["dirty"]) == {"file", "link"} if r == core.repo_key(root)
-               else set(b["dirty"]) == {"file"} for r, b in baseline.items()), baseline
-    assert core.discover_repos([three]) == [core.repo_key(three)]
-    print("PASS discovery, nested roots, skips, exclusions and unborn HEAD")
-
-
-def case_versions(root):
-    key = core.repo_key(root)
-    for name in ("partial", "dirty", "remove", "gone", "committed", "staged"):
-        (root / name).write_text("base")
-    git(root, "add", ".")
-    git(root, "commit", "-qm", "base")
-    head = git(root, "rev-parse", "HEAD")
-    original = git(root, "rev-parse", "HEAD:partial")
-    (root / "dirty").write_text("initial")
-    (root / "staged").write_text("initial")
-    git(root, "add", "staged")
-    (root / "gone").unlink()
-    unusual = '空 格\n".txt' if os.name != "nt" else "空 格.txt"
-    (root / unusual).write_text("initial")
-    initial = git(root, "hash-object", "dirty")
-    baseline = core.collect_baseline([key])
-    assert baseline[key] == {"head_oid": head, "dirty": {"dirty": initial, "staged": initial,
-                                                        unusual: initial, "gone": "<deleted>"}}, baseline
-    assert not core.session_changes(core.collect_repo_state(baseline)[0])
-    (root / "committed").write_text("initial")
-    git(root, "commit", "-qm", "next", "--", "committed")
-    (root / "partial").write_text("initial")
-    git(root, "add", "partial")
-    (root / "partial").write_text("base")
-    (root / "remove").unlink()
-    (root / "dirty").write_text("new")
-    (root / "added").write_text("new")
-    (root / "AGENTS.md").touch()
-    repos, times = core.collect_repo_state(baseline)
-    changes = core.session_changes(repos)
-    assert {p for _, p in changes} == {"committed", "partial", "remove", "dirty", "added"}, changes
-    assert changes[key, "partial"] == dict(base=original, worktree=original, index=initial)
-    assert changes[key, "dirty"]["base"] == initial
-    assert changes[key, "committed"]["worktree"] == initial
-    assert changes[key, "added"]["base"] == "<absent>"
-    assert changes[key, "remove"]["worktree"] == "<deleted>" and "remove" not in times[key]
-    assert datetime.fromisoformat(times[key]["partial"]) == datetime.fromtimestamp(
-        (root / "partial").stat().st_mtime, timezone.utc)
-    print("PASS initial dirt, committed changes, partial staging, blob IDs and UTC mtimes")
-
-
-def write_rows(path, rows):
-    path.write_text("".join(json.dumps(dict(row, step_index=i, created_at="2020-01-01T00:00:00Z"))
-                            + "\n" for i, row in enumerate(rows)), encoding="utf-8")
-
-
-def case_session(root):
-    data = {"conversationId": "test", "workspacePaths": [str(root)], "cwd": str(root / "src"),
-            "transcriptPath": str(root / "transcript.jsonl")}
-    (root / "src").mkdir()
-    assert adapter.workspace_root({"cwd": data["cwd"]}) == root.resolve()
-    file = adapter.session_file(data)
-    assert file == root / ".gemini-advisor/state/sessions" / (hashlib.sha256(b"test").hexdigest() + ".json")
-    user = dict(type="USER_INPUT", source="USER_EXPLICIT", content="raw")
-    plan = "Plan-ID: P3\nUnit: a who=codex scene=work files=src/ basis=fix\n" \
-           "Unit: b who=codex scene=work files=b basis=fix"
-    tool = {"name": "edit_file", "args": {"path": "b"}}
-    write_rows(Path(data["transcriptPath"]), [user])
-    assert adapter.load_timeline(data["transcriptPath"])[0]["text"] == "raw"
-    write_rows(root / "transcript_full.jsonl", [dict(user, source="AUTO"),
-               dict(user, content="# Resuming from a compaction\n批准P3"),
-               dict(type="PLANNER_RESPONSE", thinking="hidden", content=plan, tool_calls=[tool]),
-               dict(user, content="<USER_REQUEST>\n批准P3\n</USER_REQUEST>撤销P3")])
-    receipts = root / ".gemini-advisor/receipts"
-    receipts.mkdir()
-    for name, files in (("a", ["./src/a"]), ("both", ["src/", "b"]), ("none", ["c"])):
-        (receipts / f"{name}.json").write_text(json.dumps(dict(scene="work", spec_hash=name,
-                                                           spec_files=files, extra=True)))
+def discovery(root, data):
+    parent = root.parent / 'transcript_full.jsonl'
+    append(parent, 'USER_INPUT', '<USER_REQUEST>批准 P1</USER_REQUEST>', source='USER_EXPLICIT')
+    append(parent, 'USER_INPUT', '# Resuming from a compaction', source='USER_EXPLICIT')
+    append(parent, 'USER_INPUT', '撤销 P1', source='OTHER')
+    child = root / 'Repo B'
+    calls = [dict(name='write_file', args=dict(Path=str(root / p))) for p in (
+        'Src/Foo', '../outside', '.scratch/log', '.other-advisor/running/' + 'b' * 64 + '.json')]
+    calls.append(dict(name='edit_file', args='{"path":"b"}'))
+    calls.append(dict(name='call_mcp_tool', args=dict(ServerName='gemini-advisor_codex', ToolName='advisor_review',
+                                                     Arguments=json.dumps(dict(cwd=str(child), files=['A'])))))
+    calls.append(dict(name='run_command', args=dict(CommandLine='node /p/dispatch.mjs --scene work --cwd "dir c" --files X,Y')))
+    append(parent, 'PLANNER_RESPONSE', 'hello', tool_calls=calls)
+    for folder in (child, root / 'dir c', root / 'undiscovered'):
+        directory = folder / '.gemini-advisor/receipts'
+        directory.mkdir(parents=True)
+        receipt = dict(spec_hash=('f' if folder.name == 'undiscovered' else 'a') * 64, scene='review',
+                       cwd=str(child), spec_files=['A'], review_files=['A'], changed_files=['d\\A'],
+                       review_sha256={'A': 'b' * 64}, error_class='complete')
+        (directory / 'review.json').write_text(json.dumps(receipt))
+    pending = root / 'dir c/.gemini-advisor/pending'
+    pending.mkdir()
+    (pending / 'job.json').write_bytes(b'{"scene":"work","files":["X"]}\n')
     session = adapter.load_session(data)
-    timeline = session["timeline"]
-    assert [e["kind"] for e in timeline] == ["assistant", "tool_call", "user"]
-    assert timeline[1]["tool"] == tool and timeline[2]["text"] == "批准P3" and timeline[2]["step_index"] == 3
-    assert "hidden" not in str(timeline) and session["work_units"] == {"a": "a", "both": "", "none": ""}
-    assert all(r["coverage_snapshot"] is None and "extra" not in r for r in session["receipts"])
-    assert session["state"]["baseline_source"] == "lazy"
-    assert core.evaluate(session)["plan"]["approval"] is None
-    # A lazy baseline trusts only HEAD, so files already present count as session changes.
-    assert {path for _, path in core.evaluate(session)["changes"]} == {"transcript.jsonl", "transcript_full.jsonl"}
-    local = root / "src/.gemini-advisor/receipts"
-    local.mkdir(parents=True)
-    (local / "a.json").write_bytes((receipts / "a.json").read_bytes())
-    (local / "local.json").write_text('{"spec_hash":"local","scene":"review"}')
-    with patch.object(core, "collect_repo_state", side_effect=FileNotFoundError("git")), redirect_stderr(io.StringIO()) as log:
-        assert adapter.load_session(data) is None
-        degraded = adapter.load_session(data, require_git=False)
-    assert "git" in log.getvalue() and degraded["timeline"] == timeline
-    assert sorted(r["spec_hash"] for r in degraded["receipts"]) == ["a", "both", "local", "none"]
-    late = receipts / "late.json"
-    def collect(*args, **kwargs):
-        late.write_text('{"spec_hash":"late","scene":"review"}')
-        return {}, {}
-    with patch.object(core, "collect_repo_state", side_effect=collect):
-        assert "late" in {r["spec_hash"] for r in adapter.load_session(data)["receipts"]}
-    late.unlink()
-    (root / "src/a").touch()
-    assert (core.repo_key(root), "src/a") in core.evaluate(adapter.load_session(data))["changes"]
-    adapter.apply_state_patch(data, {"closed_plans": ["P3"], "waiver": {"old": True}})
-    adapter.apply_state_patch(data, {"waiver": None})
-    state = adapter.load_state(data)
-    assert state["closed_plans"] == ["P3"] and state["waiver"] is None and state["repos"] == session["baseline"]
-    file.write_text("{")
-    warnings = io.StringIO()
-    with redirect_stderr(warnings):
-        recovered = adapter.load_state(data, session_start=True)
-    assert "corrupt" in warnings.getvalue() and recovered["baseline_source"] == "lazy"
-    assert next(file.parent.glob(file.name + ".corrupt.*")).read_text() == "{"
-    assert recovered["repos"][core.repo_key(root)]["dirty"] == {}
-    real_replace = os.replace
-    def retry(source, target):
-        if replace.call_count == 1:
-            raise PermissionError()
-        return real_replace(source, target)
-
-    with patch.object(os, "replace", side_effect=retry) as replace:
-        adapter.atomic_write(file, state)
-        assert replace.call_count == 2 and Path(replace.call_args.args[0]).parent == file.parent
-    assert json.loads(file.read_text()) == state
-    assert not Path(replace.call_args.args[0]).exists()
-    with patch.object(os, "access", return_value=False), patch.object(tempfile, "gettempdir", return_value=str(root)), redirect_stderr(io.StringIO()):
-        assert adapter.state_dir(data) == root / "gemini-advisor-state"
-    print("PASS timeline, receipts, work units, lazy baseline, patch, recovery, retry and fallback")
+    user, assistant, write, edit, mcp, cli = session['timeline']
+    assert user['text'] == APPROVE and assistant['text'] == 'hello'
+    assert write['path'] == 'Src/Foo' and edit['path'] == 'b'
+    with patch.object(tempfile, 'tempdir', str(root)):
+        temp_session = adapter.load_session(data)
+        assert not any(event['kind'] == 'write' for event in temp_session['timeline'])
+    assert mcp['scene'] == 'review' and mcp['cwd'] == str(child)
+    assert cli['scene'] == 'work' and cli['files'] == ['X', 'Y']
+    receipt, = session['receipts']
+    assert receipt['spec_files'] == receipt['review_files'] == ['Repo B/A']
+    assert receipt['changed_files'] == ['Repo B/d/A'] and receipt['review_sha256'] == {'Repo B/A': 'b' * 64}
+    job, = session['pending']
+    assert job['spec_files'] == ['dir c/X'] and job['stale_or_orphaned']
+    running = pending.parent / 'running'
+    running.mkdir()
+    digest = hashlib.sha256((pending / 'job.json').read_bytes()).hexdigest()
+    (running / (digest + '.json')).touch()
+    live, = adapter.load_session(data)['in_flight']
+    assert live == dict(kind='codex', scene='work', id=digest, plan_id=None, spec_files=['dir c/X'])
+    (child / '.gemini-advisor/receipts/job.json').write_text(json.dumps(
+        dict(spec_hash=digest, scene='work', error_class='complete')))
+    assert not adapter.load_session(data)['pending']
 
 
-def case_budget(root):
-    data = dict(conversationId="budget", workspacePaths=[str(root)], cwd=str(root),
-                transcriptPath=str(root.parent / "transcript.jsonl"))
-    child = init(root / "nested")
-    (root / "file").touch()
-    write_rows(Path(data["transcriptPath"]), [dict(type="USER_INPUT", source="USER_EXPLICIT", content="start")])
-    adapter.load_state(data, session_start=True)
-    (child / "file").write_bytes(b"changed")
-    session = adapter.load_session(data)
-    context = core.evaluate(session)
-    log = adapter.budget_file(data)
-    log.parent.mkdir()
-    log.write_text("broken\n")
-    with redirect_stderr(io.StringIO()) as warnings:
-        for path in ("nested/file", "file"):
-            adapter.record_read(dict(data, toolCall=dict(id="call", args={"Path": path})),
-                                context, session["timeline"])
-    assert "Cannot parse read history" in warnings.getvalue()
-    nested, other = map(json.loads, log.read_text().splitlines()[1:])
-    assert nested["exempt"] and nested["path"] == "nested/file" and not other["exempt"]
-    assert nested["step_index"] == 0
-    print("PASS nested read exemptions and recovery from malformed history")
+def reviews(root, data):
+    transcript(root)
+    files = json.dumps(['./a.py', str(root / 'b.py')])
+    child = create_agent(root, f'Review: P1 unit=后端 模块, web ui  \t\nFiles: {files}\n只读')
+    data = dict(data, cwd=str(root / 'src'))
+    (root / 'src').mkdir()
+    create_agent(root, 'Research this problem', 'research')
+
+    def review():
+        result, = adapter.load_session(data)['subreviews']
+        return result
+
+    initial = review()
+    assert initial['active'] and not initial['finished'] and not initial['parse_error']
+    assert initial['unit_names'] == ['后端 模块', 'web ui'] and initial['readonly_declared']
+    assert initial['files'] == ['src/a.py', 'b.py']
+    event = dict(subagent_id='child', created_at=initial['created_at'],
+                 prompt='Review: P1 unit=api  \nFiles: ["./src/app.py"]\nread-only')
+    assert adapter._prompt(event)['files'] == ['src/app.py']
+    assert adapter.load_session(data)['in_flight'][0]['id'] == 'child'
+    full = child.with_name('transcript_full.jsonl')
+    full.write_text('{')
+    assert review()['active'] and not review()['parse_error']
+    assert not adapter.load_session(data)['evidence_errors']
+    parent = root.parent / 'transcript_full.jsonl'
+    append(parent, 'SYSTEM_MESSAGE', '[Message] timestamp=t sender=child')
+    result = review()
+    assert result['finished'] and not result['active'] and result['parse_error']
+    assert adapter.load_session(data)['evidence_errors'] == [f"subagent child: {result['parse_error']}"]
+    full.unlink()
+    assert str(child) in adapter.load_session(data)['evidence_errors'][0]
+    full.touch()
+    assert review()['parse_error']
+    for message, expected in [('Verdict: REJECT\nBlocking: 1', 'REJECT'), ('bad', None),
+                              ('Verdict: ACCEPT\nBlocking: x', None), ('\nVerdict: ACCEPT\n\nBlocking: 0', 'ACCEPT')]:
+        append(full, 'PLANNER_RESPONSE', tool_calls=[dict(name='send_message', args=json.dumps(dict(Message=message)))])
+        result = review()
+        assert result['verdict'] == expected and bool(result['parse_error']) == (expected is None)
+    assert result['blocking_count'] == 0
+    transcript(root)
+    child = create_agent(root, 'Review: P1 unit=all\nFiles: broken', 'other')
+    append(child, 'PLANNER_RESPONSE', tool_calls=[dict(name='send_message', args=dict(Message='Verdict: ACCEPT-WITH-REWORK\nBlocking: 2'))])
+    result = review()
+    assert result['finished'] and not result['readonly_declared'] and result['parse_error']
+    assert result['verdict'] == 'ACCEPT-WITH-REWORK' and result['blocking_count'] == 2
+    child.write_text('')
+    with patch.object(adapter.time, 'time', return_value=time.time() + 181):
+        assert not review()['active']
+        assert adapter.load_session(data)['evidence_errors'] == ['subagent other: Missing send_message']
+
+
+def versions(root, data):
+    transcript(root, 'Plan-ID: P1\n' + SELF, APPROVE, stamp='2026-01-01T00:00:00Z')
+    raw = '文件'.encode('gbk')
+    (root / 'a').write_bytes(raw)
+    hashes = {'a': hashlib.sha256(raw).hexdigest(), 'gone': '<deleted>', 'a/sub': '<deleted>'}
+    receipt = dict(scene='review', producer='codex', spec_hash='a' * 64, error_class='complete',
+                   verdict='ACCEPT', blocking_count=0, review_files=list(hashes), review_sha256=hashes,
+                   review_frozen_at='2026-01-02T00:00:00Z', finished_at='2026-01-03T00:00:00Z')
+    (root / '.gemini-advisor/receipts/a.json').write_text(json.dumps(receipt))
+    assert adapter.load_session(data)['scope_versions'] == {}
+    assert adapter.evaluate_session(data)['status'] == 'closed'
+    (root / 'a').write_bytes(b'changed')
+    assert adapter.evaluate_session(data)['status'] == 'open'
+    (root / 'gone').symlink_to(root.parent / 'outside')
+    assert 'gone' in adapter.evaluate_session(data)['evidence_errors'][0]
+    (root / 'gone').unlink()
+    (root / 'gone').mkdir()
+    assert 'gone' in adapter.evaluate_session(data)['evidence_errors'][0]
 
 
 def main():
-    for case in (case_discovery, case_versions, case_session, case_budget):
+    for case in (discovery, reviews, versions):
         with tempfile.TemporaryDirectory() as tmp:
-            case(init(Path(tmp) / "repo"))
-    print("PASS gemini adapter")
+            root = setup(tmp)
+            case(root, dict(cwd=str(root), workspacePaths=[str(root)], transcriptPath=str(root.parent / 'transcript.jsonl')))
+    print('PASS transcript discovery, subagent evidence, GBK versions, deletion and symlink escape')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

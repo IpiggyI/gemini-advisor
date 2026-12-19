@@ -76,11 +76,19 @@ def check_phases(card, plan):
 
 
 def check_examples(path):
-    examples = _extract_concrete_unit_examples(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    plans = unit_rules.parse_plans(text)
     if path.name in ("delegation-card.md", "plan-gate.md"):
-        assert examples, f"{path} missing concrete Unit: example"
-    parsed = unit_rules.parse_unit_lines("\n".join(examples))
-    assert not parsed["invalid"] and len(parsed["valid"]) == len(examples), (path, parsed)
+        assert plans, f"{path} missing concrete Plan-ID Markdown table example"
+        for plan in plans:
+            assert plan["id"] and plan["valid"] and not plan["invalid"], (path, plan)
+    elif plans:
+        for plan in plans:
+            assert not plan["invalid"], (path, plan)
+    examples = _extract_concrete_unit_examples(text)
+    if examples:
+        parsed = unit_rules.parse_unit_lines("\n".join(examples))
+        assert not parsed["invalid"] and len(parsed["valid"]) == len(examples), (path, parsed)
 
 
 def check_references(root, gate):
@@ -95,7 +103,7 @@ def check_references(root, gate):
     assert "plan-gate.md" in skill and "scenes/review.md" in skill, root
     for phrase in OVERRIDE_PHRASES:
         assert phrase in card and phrase in skill, (root, phrase)
-    assert "Plan: complex" in plan and "Codex: <hash>" in plan, root
+    assert "Plan: complex" in plan and "Codex: <12-hex>" in plan, root
     headings = re.findall(r"^- \*\*(.+?)\*\*$", plan, re.MULTILINE)
     for label, pattern in gate.COMPLEX_SECTIONS:
         assert any(pattern.fullmatch(h) for h in headings), (root, label)
@@ -108,10 +116,41 @@ def check_references(root, gate):
     print(f"PASS  {root.relative_to(REPO_ROOT)} pointers, overrides, merge and review headings, Unit examples")
 
 
+def check_profile_and_prompt(root):
+    profile = (root / "routing-profile.md").read_text(encoding="utf-8")
+    sections = {}
+    current = None
+    for line in profile.splitlines():
+        if line.startswith("## "):
+            current = line.strip()
+            sections[current] = []
+        elif current is not None:
+            sections[current].append(line)
+    codex_body = "\n".join(sections.get("## Codex scenes", []))
+    gemini_body = "\n".join(sections.get("## Gemini review", []))
+    assert "gemini-4-hydrogen[high*, xhigh]" not in codex_body, root
+    assert "gemini-4-hydrogen[high*, xhigh]" in gemini_body, root
+    import gemini_adapter
+    good = gemini_adapter._prompt({
+        "subagent_id": "s1",
+        "created_at": "2026-12-19T10:00:00Z",
+        "prompt": "Review: P1 unit=api\nFiles: [\"src/app.py\"]\nRead-only review.",
+    })
+    assert good and good["readonly_declared"] is True and good["parse_error"] is None, good
+    bad = gemini_adapter._prompt({
+        "subagent_id": "s2",
+        "created_at": "2026-12-19T10:00:00Z",
+        "prompt": "Review: P1 unit=api\nFiles: [\"src/app.py\"] 只读",
+    })
+    assert bad and bad["readonly_declared"] is False and bad["parse_error"] is not None, bad
+    print(f"PASS  {root.relative_to(REPO_ROOT)} routing-profile section separation and 3-line subagent prompt")
+
+
 def main():
     gate = _load_plan_gate_module()
     for root in (ORCH_EN, ORCH_ZH):
         check_references(root, gate)
+        check_profile_and_prompt(root)
 
 
 if __name__ == "__main__":

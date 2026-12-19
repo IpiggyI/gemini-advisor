@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from test_runner_contract import (
-    base_spec, copy_runner, fake_git, fake_report_cli, process_is_running, run_runner,
+    NODE, base_spec, copy_runner, fake_git, fake_report_cli, process_is_running, run_runner,
     write_executable,
 )
 
@@ -166,15 +166,15 @@ if (os.environ["STAGE"] == "preflight" and preflight) or name == os.environ["STA
         handle.write(str(child.pid) + "\\n")
 if preflight:
     pass
-elif name == "verify":
+elif name in ("verify", "verify_ok"):
     print("verification output")
-    raise SystemExit(17)
+    raise SystemExit(17 if name == "verify" else 0)
 elif name == "codex":
     sys.stdin.read()
     print(json.dumps({"type": "thread.started", "thread_id": "aux-session"}))
     print(json.dumps({"type": "turn.completed"}))
 '''
-        for name in ("codex", "git", "verify"):
+        for name in ("codex", "verify_ok", "verify"):
             write_executable(bin_dir, name, fixture)
         runner = copy_runner(tmp, "run-codex.mjs")
         cwd = Path(tmp) / "work"
@@ -183,7 +183,7 @@ elif name == "codex":
         try:
             result, receipt = run_runner(
                 runner, cwd,
-                base_spec(verification=["verify"] if stage == "verify" else ["true"]),
+                base_spec(verification=[stage] if stage.startswith("verify") else ["true"]),
                 bin_dir, {"PIDS": str(pids_path), "STAGE": stage},
                 pending=True, timeout=8,
             )
@@ -191,8 +191,8 @@ elif name == "codex":
             assert receipt["error_class"] == expected, (receipt, result.stderr)
             assert (result.returncode == 0) == (expected == "complete")
             assert "cleanup deadline reached" in result.stderr, result.stderr
-            if stage == "verify":
-                assert receipt["verification"][0]["exit_code"] == 17, receipt
+            if stage.startswith("verify"):
+                assert receipt["verification"][0]["exit_code"] == (17 if stage == "verify" else 0), receipt
                 assert "verification output" in receipt["verification"][0]["output_tail"]
             assert pids_path.exists()
             assert all(process_is_running(int(pid)) for pid in pids_path.read_text().split())
@@ -279,7 +279,32 @@ time.sleep(60)
                         os.kill(pid, signal.SIGKILL)
 
 
+def case_concurrent_work():
+    with tempfile.TemporaryDirectory() as tmp:
+        runner = copy_runner(tmp)
+        cwd = Path(tmp) / "work"
+        pending = cwd / ".gemini-advisor/pending"
+        pending.mkdir(parents=True)
+        fake_report_cli(Path(tmp))
+        jobs = {}
+        for name in ("one", "two"):
+            spec = pending / (name + ".json")
+            spec.write_text(json.dumps(base_spec(files=[name], verification=[
+                "for i in 1 2 3 4 5; do test -f one && test -f two && exit 0; sleep 0.2; done; exit 1"
+            ])))
+            env = dict(os.environ, HOME=tmp, PATH=tmp + os.pathsep + os.environ["PATH"], WRITE_FILE=name,
+                       CALL_LOG=str(cwd / "calls"), PROMPT_LOG=str(cwd / (name + ".prompt")))
+            jobs[name] = subprocess.Popen([NODE, str(runner), "--cwd", str(cwd), "--spec", str(spec)],
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        for name, job in jobs.items():
+            out, err = job.communicate(timeout=8)
+            assert job.returncode == 0 and json.loads(out)["changed_files"] == [name], (out, err)
+        assert not list(pending.iterdir())
+    print("PASS concurrent non-Git work: disjoint changes and pending cleanup")
+
+
 def main():
+    case_concurrent_work()
     case_direct_prompt()
     failed = 0
     for mode in ("redirected", "inherited", "nonzero", "drain", "timeout", "idle",
@@ -296,7 +321,7 @@ def main():
         except Exception as error:
             failed += 1
             print("FAIL sigint grace: codex %s %s: %s: %s" % (path, behaviour, type(error).__name__, error))
-    for stage in ("preflight", "git", "verify"):
+    for stage in ("preflight", "verify_ok", "verify"):
         try:
             case_auxiliary_pipes(stage)
         except Exception as error:

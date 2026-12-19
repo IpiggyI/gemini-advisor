@@ -7,6 +7,8 @@ def __getattr__(name):
     if name in (
         "UNIT_LINE_PREFIX_RE", "UNIT_FIELD_RE", "UNIT_WHO_VALUES", "UNIT_SCENE_VALUES",
         "READONLY_BASIS_RE", "EXEMPT_DIR_PREFIXES", "EXEMPT_ROOT_FILES",
+        "EXTERNAL_RUNNING_MARKER_RE", "parse_unit_lines", "parse_plans",
+        "is_coordination_relpath", "is_external_running_marker",
     ):
         import gate_core
         return getattr(gate_core, name)
@@ -52,16 +54,6 @@ def collect_workspace_roots(data):
         if isinstance(cwd, str) and cwd.strip() and cwd not in roots:
             roots.append(cwd)
     return roots
-
-
-def parse_unit_lines(text):
-    import gate_core
-    return gate_core.parse_unit_lines(text)
-
-
-def is_coordination_relpath(rel_posix):
-    import gate_core
-    return gate_core.is_coordination_relpath(rel_posix)
 
 
 def _norm_slash_lower(path_str):

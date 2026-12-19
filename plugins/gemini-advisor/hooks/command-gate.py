@@ -1,4 +1,4 @@
-"""PreToolUse(run_command) hook: check runner polling and Git acceptance."""
+"""Check runner polling, commit acceptance and review attempts."""
 import re
 
 import gate_core
@@ -168,30 +168,26 @@ def _handle_run_command(data, args):
         )
         return
     if gate_core.is_commit_attempt(cmd):
-        session = adapter.load_session(data)
-        if session is not None:
-            result = gate_core.command_gate(gate_core.evaluate(session), cmd)
-            adapter.apply_state_patch(data, result["state_patch"])
-            if result["decision"] == "deny":
-                _deny(result["reason"])
-                return
+        result = gate_core.command_gate(adapter.evaluate_session(data), cmd)
+        if result["decision"] == "deny":
+            _deny(result["reason"])
+            return
     _allow()
 
 
 def main():
-    data = adapter.read_input()
-    if not isinstance(data, dict):
-        _allow()
-        return
-
-    tool_call = data.get("toolCall") if isinstance(data.get("toolCall"), dict) else {}
-    tool_name = tool_call.get("name")
-    args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
-
-    if tool_name == "run_command":
-        _handle_run_command(data, args)
-    else:
-        _allow()
+    data = adapter.read_input() or {}
+    call = adapter.as_dict(data.get("toolCall"))
+    args = adapter.as_dict(call.get("args"))
+    if call.get("name") == "run_command":
+        return _handle_run_command(data, args)
+    if call.get("name") == "call_mcp_tool":
+        server, tool = args.get("ServerName"), args.get("ToolName")
+        if server == "gemini-advisor_codex" and tool == "advisor_review":
+            result = gate_core.command_gate(adapter.evaluate_session(data), mcp_server=server, mcp_tool=tool)
+            if result["decision"] == "deny":
+                return _deny(result["reason"])
+    _allow()
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ if (cmd === 'taskkill') {
   fs.appendFileSync(process.env.PIDS, process.pid + '\\n');
   setInterval(() => {}, 1000);
 } else {
+  if (!process.env.KILL_MODE) fs.writeFileSync('scope/file.txt', 'changed');
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
     detached: true, stdio: ['ignore', process.stdout, process.stderr],
     env: {...process.env, NODE_OPTIONS: ''},
@@ -74,9 +75,10 @@ async function run(killMode) {
   fs.writeFileSync(path.join(preambles, 'lane-preamble-report.md'), 'Fixture report preamble');
   const specPath = path.join(cwd, '.gemini-advisor', 'pending', 'job.json');
   fs.mkdirSync(path.dirname(specPath), {recursive:true});
+  fs.mkdirSync(path.join(cwd, 'scope'));
   fs.writeFileSync(specPath, JSON.stringify({
-    scene:'check', mode:'report', objective:'native pipes', files:[], interfaces:'none', constraints:'none',
-    verification:[], model:'gpt-6.3-astra', effort:'medium',
+    scene:killMode ? 'check' : 'work', objective:'native pipes', files:['scope\\file.txt'], interfaces:'none', constraints:'none',
+    verification:killMode ? [] : ['echo verified'], model:'gpt-6.3-astra', effort:'medium',
     ...(killMode ? {timeout_sec:0.3} : {}),
   }));
   const pids = path.join(dir, 'pids');
@@ -99,9 +101,17 @@ async function run(killMode) {
     assert.equal(receipt.error_class, killMode ? 'timeout' : 'complete', stderr);
     assert.equal(receipt.model_used, 'gpt-6.3-astra');
     assert(elapsed < 6500, elapsed);
-    assert.equal(receipt.report, 'x'.repeat(262144));
+    assert.equal(receipt.codex_final_message, 'x'.repeat(262144));
+    assert.deepEqual(receipt.changed_files, killMode ? [] : ['scope/file.txt']);
+    assert.equal(receipt.dirty_baseline, null);
     const receiptDir = path.join(cwd, '.gemini-advisor', 'receipts');
-    const receipts = fs.readdirSync(receiptDir);
+    const receipts = fs.readdirSync(receiptDir).filter(name => name.endsWith('.json'));
+    if (killMode) {
+      assert.equal(receipt.report, receipt.codex_final_message);
+    } else {
+      const log = path.join(cwd, receipt.verification[0].output_log);
+      assert.match(fs.readFileSync(log, 'utf8'), /verified/);
+    }
     assert.equal(receipts.length, 1);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(receiptDir, receipts[0]), 'utf8')), receipt);
     assert.equal(fs.existsSync(specPath), Boolean(killMode));

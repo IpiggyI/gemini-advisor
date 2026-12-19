@@ -1,45 +1,18 @@
 """Check direct deliverable writes against the approved assignment table."""
-import os
-from pathlib import Path
-
 import gate_core
 import gemini_adapter
-from unit_rules import (collect_workspace_roots, find_workspace_relpath, is_bare_temp_root,
-                        is_coordination_relpath, is_temp_path)
-
-
-def _target(data):
-    call = data.get("toolCall") if isinstance(data.get("toolCall"), dict) else {}
-    args = call.get("args") if isinstance(call.get("args"), dict) else {}
-    target = args.get("Path") or args.get("path")
-    root, relative = find_workspace_relpath(target, collect_workspace_roots(data))
-    if root is None or is_coordination_relpath(relative):
-        return None
-    if is_bare_temp_root(root) or (is_temp_path(target) and not is_temp_path(root)):
-        return None
-
-    # The closest root can be a nested cwd. Assignment paths start at the workspace root.
-    path = Path(target).resolve()
-    try:
-        return Path(os.path.relpath(path, gemini_adapter.workspace_root(data))).as_posix()
-    except ValueError:
-        # A workspace on another Windows drive has no relative path to the first root.
-        return path.as_posix()
 
 
 def main():
-    data = gemini_adapter.read_input()
-    target = _target(data) if data and not gemini_adapter.is_subagent(data) else None
+    data = gemini_adapter.read_input() or {}
+    call = gemini_adapter.as_dict(data.get("toolCall"))
+    args = gemini_adapter.as_dict(call.get("args"))
+    target = None if gemini_adapter.is_subagent(data) else gemini_adapter.write_target(data, args, skip_temp=True)
     if not target:
         gemini_adapter.emit({"decision": "allow", "reason": ""})
         return
-    session = gemini_adapter.load_session(data, require_git=False)
-    if session is None:
-        gemini_adapter.emit({"decision": "allow", "reason": "Transcript unavailable."})
-        return
-
-    result = gate_core.edit_gate(gate_core.evaluate(session), target)
-    gemini_adapter.apply_state_patch(data, result["state_patch"])
+    context = gemini_adapter.evaluate_session(data)
+    result = gate_core.edit_gate(context, target)
     gemini_adapter.emit({"decision": result["decision"], "reason": result["reason"]})
 
 

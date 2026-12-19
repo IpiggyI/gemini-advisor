@@ -1,4 +1,5 @@
 // Run with native Windows Node: node tests/test_hooks_windows.cjs
+const { pathToFileURL } = require('node:url');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -14,12 +15,14 @@ if (process.platform !== 'win32') {
 const repoRoot = path.resolve(__dirname, '..');
 const srcPlugin = path.join(repoRoot, 'plugins', 'gemini-advisor');
 const hooksJson = JSON.parse(fs.readFileSync(path.join(srcPlugin, 'hooks.json'), 'utf8'));
+assert(!JSON.stringify(hooksJson).includes('read-gate'));
+const matcher = new RegExp(hooksJson['command-gate'].PreToolUse[0].matcher);
+assert(matcher.test('run_command') && matcher.test('call_mcp_tool'));
 const cmds = {
   sessionStart: hooksJson['session-start'].SessionStart[0].command,
   planGate: hooksJson['plan-gate'].PreToolUse[0].hooks[0].command,
   editGate: hooksJson['edit-gate'].PreToolUse[0].hooks[0].command,
   commandGate: hooksJson['command-gate'].PreToolUse[0].hooks[0].command,
-  readGate: hooksJson['read-gate'].PreToolUse[0].hooks[0].command,
   receiptGate: hooksJson['receipt-gate'].Stop[0].command,
 };
 
@@ -72,7 +75,7 @@ function runGoCmdHook(command, payload, extraEnv = {}) {
       if (key.toLowerCase() === 'path' && key !== 'PATH') delete env[key];
     }
   }
-  const input = Buffer.from(JSON.stringify(payload), 'utf8');
+  const input = Buffer.from(JSON.stringify(payload, null, 2), 'utf8');
   return spawnSync('cmd.exe', ['/c', escapeGoWinArg(command)], {
     cwd: pluginDir,
     env,
@@ -104,8 +107,6 @@ try {
     JSON.stringify({ task: 'win-test' }),
   );
   const transcriptPath = path.join(tmpRoot, 'transcript_full.jsonl');
-  const init = spawnSync('git', ['init', '-q'], { cwd: workDir, encoding: 'utf8' });
-  assert.equal(init.status, 0, init.stderr || String(init.error));
   const session = {
     conversationId: 'win-conv-1', rootConversationId: 'win-conv-1',
     cwd: workDir, workspacePaths: [workDir], transcriptPath,
@@ -183,9 +184,9 @@ try {
   assert.equal(rStop.stderr, '', rStop.stderr);
   const stopJson = JSON.parse(rStop.stdout);
   assert.equal(stopJson.decision, 'continue', rStop.stdout);
-  assert(stopJson.reason.includes('win-job.json'), stopJson.reason);
-  assert(stopJson.reason.includes(pluginDir), stopJson.reason);
-  console.log('PASS 5: Windows cmd /c receipt-gate continue (UTF-8 cwd + expanded path)');
+  assert.match(stopJson.reason, /pending contracts/);
+  fs.unlinkSync(path.join(workDir, '.gemini-advisor', 'pending', 'win-job.json'));
+  console.log('PASS 5: Windows cmd /c receipt-gate continue (UTF-8 cwd)');
 
   // 6. Fail-open when PATH has no Python runtime
   const rNoPyStart = parseOut(runGoCmdHook(cmds.sessionStart, {
@@ -202,24 +203,107 @@ try {
   assert.equal(rNoPyGate.status, 0, rNoPyGate.stderr);
   assert.deepEqual(JSON.parse(rNoPyGate.stdout), { decision: 'allow' });
   assert(rNoPyGate.stderr.includes('plan gate skipped: python runtime missing'), rNoPyGate.stderr);
+  const noPyCommand = parseOut(runGoCmdHook(cmds.commandGate, {
+    toolCall: { name: 'run_command', args: { CommandLine: 'git commit' } },
+  }, { PATH: 'C:\\Windows\\System32', TEMP: tmpRoot }));
+  assert.equal(noPyCommand.status, 0);
+  assert.match(noPyCommand.stderr, /command gate skipped: python runtime missing/);
+  assert.deepEqual(JSON.parse(noPyCommand.stdout), { decision: 'allow' });
   console.log('PASS 6: Windows cmd /c fail-open without Python');
 
   fs.mkdirSync(path.dirname(targetFile));
   fs.writeFileSync(targetFile, '中文');
+  append(3, { type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'write_file', args: { Path: targetFile } }] });
   const commit = preTool(cmds.commandGate, 'run_command', { CommandLine: 'git commit -m test' });
   assert.equal(commit.decision, 'deny');
   assert.match(commit.reason, /src\/app.js/);
   console.log('PASS 7: Windows cmd /c uncovered commit denied');
 
-  assert.equal(preTool(cmds.readGate, 'view_file', { AbsolutePath: targetFile }).decision, 'allow');
-  const digest = createHash('sha256').update(session.conversationId).digest('hex');
-  const log = path.join(workDir, '.gemini-advisor', 'state', 'read-budget', digest + '.jsonl');
-  const read = JSON.parse(fs.readFileSync(log, 'utf8'));
-  assert.equal(read.path, 'src/app.js');
-  assert.equal(read.tool_call_id, 'win-tool');
-  assert.equal(read.read_bytes, 6);
-  assert.equal(read.bucket, 2);
-  console.log('PASS 8: Windows cmd /c read-gate log');
+  const longText = '中文 %PATH% & | ^ ! < >\n'.repeat(1200);
+  const fast = parseOut(runGoCmdHook(cmds.commandGate, {
+    toolCall: { name: 'run_command', args: { CommandLine: longText } },
+  }, { PATH: 'C:\\Windows\\System32', TEMP: tmpRoot }));
+  assert.equal(fast.status, 0);
+  assert.equal(fast.stderr, '');
+  assert.deepEqual(JSON.parse(fast.stdout), { decision: 'allow' });
+  assert(!fs.readdirSync(tmpRoot).some(name => name.startsWith('gemini-advisor-')));
+  assert.equal(preTool(cmds.commandGate, 'run_command', { CommandLine: longText + 'git push' }).decision, 'deny');
+  console.log('PASS 8: Windows long UTF-8 and batch metacharacters with and without Python');
+
+  const review = () => preTool(cmds.commandGate, 'call_mcp_tool', {
+    ServerName: 'gemini-advisor_codex', ToolName: 'advisor_review',
+  });
+  for (let i = 0; i < 2; i++) {
+    assert.equal(review().decision, 'allow');
+    const log = path.join(tmpRoot, `审查 ${i}`, 'transcript.jsonl');
+    fs.mkdirSync(path.dirname(log));
+    fs.writeFileSync(path.join(path.dirname(log), 'transcript_full.jsonl'), JSON.stringify({
+      type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'send_message', args: { Message: 'Verdict: REJECT\nBlocking: 1' } }],
+    }));
+    append(4 + 2 * i, { type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'invoke_subagent', args: {
+      Prompt: 'Review: P1 unit=all\nFiles: ["src/app.js"]\nread-only', Role: 'review',
+    } }] });
+    append(5 + 2 * i, { type: 'GENERIC', content: {
+      conversationId: `child-${i}`, logAbsoluteUri: pathToFileURL(log).href,
+    } });
+  }
+  const third = review();
+  assert.equal(third.decision, 'deny');
+  assert.match(third.reason, /Stop patching/);
+  assert(!fs.existsSync(path.join(workDir, '.gemini-advisor', 'state')));
+  console.log('PASS 9: Windows subagent file URIs and third review denied');
+
+  fs.writeFileSync(transcriptPath, '');
+  append(0, { type: 'PLANNER_RESPONSE', content: [
+    'Plan-ID: P3',
+    '| Unit | Who | Basis | Files |',
+    '| --- | --- | --- | --- |',
+    '| api | work | backend | src/Api/App.js |',
+    '| docs | self | documentation | README.md |',
+  ].join('\n') });
+  append(1, { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '批准 P3' });
+  const api = path.join(workDir, 'src', 'api', 'app.js');
+  const editApi = () => preTool(cmds.editGate, 'edit_file', { Path: api });
+  const locked = editApi();
+  assert.equal(locked.decision, 'deny');
+  assert.match(locked.reason, /delegated unit/);
+  const receipts = path.join(workDir, '.gemini-advisor', 'receipts');
+  fs.mkdirSync(receipts);
+  function complete(key, fields) {
+    const spec_hash = key.repeat(64);
+    fs.writeFileSync(path.join(receipts, spec_hash + '.json'), JSON.stringify({
+      spec_hash, plan_id: 'P3', producer: 'codex', error_class: 'complete',
+      finished_at: new Date().toISOString(), cwd: workDir, ...fields,
+    }));
+  }
+  complete('a', { scene: 'work', unit_names: ['api'], spec_files: ['src/api/app.js'] });
+  assert.equal(editApi().decision, 'allow');
+  const readme = path.join(workDir, 'readme.md');
+  fs.writeFileSync(readme, 'Windows');
+  append(2, { type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'write_file', args: { Path: readme } }] });
+  const log = path.join(tmpRoot, 'api-review.jsonl');
+  fs.writeFileSync(log, JSON.stringify({
+    type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'send_message', args: { Message: 'Verdict: ACCEPT\nBlocking: 0' } }],
+  }));
+  append(3, { type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'invoke_subagent', args: {
+    Prompt: `Review: P3 unit=api  \nFiles: ${JSON.stringify([api])}\nread-only`, Role: 'review',
+  } }] });
+  append(4, { type: 'GENERIC', content: { conversationId: 'api-review', logAbsoluteUri: pathToFileURL(log).href } });
+  function stop() {
+    const result = parseOut(runGoCmdHook(cmds.receiptGate, { ...session, hookEventName: 'Stop' }));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    return JSON.parse(result.stdout);
+  }
+  assert.equal(stop().decision, 'continue');
+  complete('b', {
+    scene: 'review', verdict: 'ACCEPT', blocking_count: 0, review_frozen_at: new Date().toISOString(),
+    review_files: ['readme.md'], review_sha256: { 'readme.md': createHash('sha256').update(fs.readFileSync(readme)).digest('hex') },
+  });
+  assert.deepEqual(stop(), { decision: 'allow' });
+  fs.appendFileSync(readme, ' changed');
+  assert.equal(stop().decision, 'continue');
+  console.log('PASS 10: Windows mixed-case delegation, R3 release, review closure and changed bytes');
 
   assert.equal(fs.existsSync(path.join(homeDir, '.gemini-advisor', 'telemetry.jsonl')), false);
   assert.equal(fs.existsSync(path.join(pluginDir, 'NUL')), false, 'stray NUL file created');

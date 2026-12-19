@@ -8,6 +8,7 @@ import {
   HEARTBEAT_MS,
   MARKER_STALE_MS,
   SAFE_SPEC_HASH_RE,
+  resolveSpecHash,
   STATE_DIR_NAME,
   errorMessage,
   requirePositiveNumber,
@@ -78,18 +79,28 @@ export async function waitForReceipt({
 }) {
   requireString(specHash, "spec_hash", { nonEmpty: true });
   if (!SAFE_SPEC_HASH_RE.test(specHash)) {
-    throw new Error("spec_hash must match ^[A-Za-z0-9_-]{4,128}$");
+    throw new Error("spec_hash must match 8–12 or 64 hexadecimal digits");
   }
   const resolvedCwd = path.resolve(cwd ?? process.cwd());
   const receiptsDir = path.resolve(resolvedCwd, STATE_DIR_NAME, "receipts");
   const runningDir = path.resolve(resolvedCwd, STATE_DIR_NAME, "running");
-  const receiptPath = path.resolve(receiptsDir, `${specHash}.json`);
-  const markerPath = path.resolve(runningDir, `${specHash}.json`);
-  if (path.dirname(receiptPath) !== receiptsDir || path.dirname(markerPath) !== runningDir) {
-    throw new Error("invalid spec_hash path");
-  }
-
   const startedAt = Date.now();
+  let resolved = await resolveSpecHash(resolvedCwd, specHash);
+  while (!resolved) {
+    const elapsed = Date.now() - startedAt;
+    if (signal?.aborted) return { status: "aborted", exitCode: 1, error: `wait aborted for ${specHash}` };
+    if (timeoutMs !== null && elapsed >= timeoutMs) {
+      return { status: "timed_out", exitCode: 124, error: `timed out waiting for ${specHash}` };
+    }
+    if (elapsed >= startGraceMs) {
+      return { status: "missing", exitCode: 1, error: `neither receipt nor running marker exists for ${specHash} under ${resolvedCwd}` };
+    }
+    await sleep(Math.min(pollMs, startGraceMs - elapsed, (timeoutMs ?? Infinity) - elapsed), signal);
+    resolved = await resolveSpecHash(resolvedCwd, specHash);
+  }
+  specHash = resolved;
+  const receiptPath = path.join(receiptsDir, `${specHash}.json`);
+  const markerPath = path.join(runningDir, `${specHash}.json`);
   let lastHeartbeatAt = startedAt;
   let sawMarker = false;
   let lastParseError = null;
@@ -265,7 +276,7 @@ function parseCliArgs(argv) {
   try {
     requireString(specHash, "--spec-hash", { nonEmpty: true });
     if (!SAFE_SPEC_HASH_RE.test(specHash)) {
-      throw new Error("--spec-hash must match ^[A-Za-z0-9_-]{4,128}$");
+      throw new Error("--spec-hash must match 8–12 or 64 hexadecimal digits");
     }
     if (timeoutSec !== null) requirePositiveNumber(timeoutSec, "--timeout-sec");
     requirePositiveNumber(pollMs, "--poll-ms");

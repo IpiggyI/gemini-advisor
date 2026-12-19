@@ -1,18 +1,20 @@
 # 编排判断卡
 
-改交付物前，先展示一行 `Plan-ID: P<n>`，再每个单元写一行，然后结束回合：
+改交付物前，展示 `Plan-ID: P<n>` 与分工表，然后结束回合：
 
-`Unit: <name> who=<self|research|swarm|codex> [scene=<plan|check|work|review>] [files=<paths>] basis=<reason>`
+Plan-ID: P1
+| 单元 | 执行方 | 依据 |
+| --- | --- | --- |
+| 修正 | 主会话 | 修正标签 |
+| 接口 | Codex 执行 | 后端 |
 
-仅 `who=codex` 必填 `scene=`，其余禁填。`scene=work` 与 `swarm` 单元在 `files=` 里写相对工作区根的路径，多个路径用逗号分隔，目录写成 `dir/`。`investigate` 等只读理由不能授权编辑。用户回复 `批准 P<n>` 后再编辑。分工表有改动时换新编号。
-- `Unit: typo who=self basis=修正标签`
-- `Unit: api who=codex scene=work files=src/api/,api.md basis=后端`
+可选第 4 列 `范围`（目录写成 `dir/`）。也接受英文表头（`Unit | Who | Basis`）和角色别名（`self`、`work`、`swarm`、`research`、`review`）。回复 `批准 P<n>` 后再改。改表须换新编号。编程表须经对面厂商审查闭环：`主会话`/`蜂群` 交 Codex `advisor_review`，`Codex 执行` 交只读 Gemini `invoke_subagent`。
 
 ## 委派
 
-- 独立后端或契约已定的多文件工作交 `advisor_dispatch`（`scene=work`），或用 `node "{plugin_root}/scripts/dispatch.mjs" --scene work ...`。查阅 `routing-profile.md`。非默认拨盘须给出 `escalate_reason`。
-- 常规宽读取与核对用 `invoke_subagent(TypeName="research")`，显式传 `Model="flash"`。仅深度跨模块分析用 `pro` 或 `inherit`。避免 `flash_lite`。用 `Role` 写明具体任务意图。
-- 仅在并行写入互不重叠的文件时允许工作树或 `swarm`（`workspace: "share"`）。见 `lanes-swarm.md`。
+- 无依赖的常规宽读取默认同回合并发 `research`（`Model="flash"`，`Role` 写明意图；深度分析才用 `pro`/`inherit`；避免 `flash_lite`）。
+- 文件不相交且无共享锁的后端工作默认同回合并发异步 `scene=work`（`advisor_dispatch` 或 `node "{plugin_root}/scripts/dispatch.mjs" --scene work ...`）。查 `routing-profile.md`，非默认拨盘须填 `escalate_reason`。
+- `swarm` 在 Git 仓用 `share`/`branch`；非 Git 无共享锁的不相交写可用 `inherit`（见 `lanes-swarm.md`）。
 
 ## 决策门
 

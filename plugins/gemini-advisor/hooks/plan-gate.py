@@ -18,15 +18,10 @@ def main():
     if not data or gemini_adapter.is_subagent(data):
         gemini_adapter.emit({"decision": "allow", "reason": ""})
         return
-    session = gemini_adapter.load_session(data, require_git=False)
-    if session is None:
-        gemini_adapter.emit({"decision": "allow", "reason": "Transcript unavailable."})
-        return
-
-    call = data.get("toolCall") if isinstance(data.get("toolCall"), dict) else {}
-    args = call.get("args") if isinstance(call.get("args"), dict) else {}
-    result = gate_core.plan_gate(gate_core.evaluate(session), args.get("plan"))
-    gemini_adapter.apply_state_patch(data, result["state_patch"])
+    call = gemini_adapter.as_dict(data.get("toolCall"))
+    args = gemini_adapter.as_dict(call.get("args"))
+    context = gemini_adapter.evaluate_session(data)
+    result = gate_core.plan_gate(context, args.get("plan"))
     gemini_adapter.emit({"decision": result["decision"], "reason": result["reason"]})
 
 

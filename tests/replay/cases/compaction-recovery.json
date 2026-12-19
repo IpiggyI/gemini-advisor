@@ -1,0 +1,141 @@
+{
+  "id": "compaction-recovery",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "session": {
+    "timeline": [],
+    "receipts": [],
+    "pending": [],
+    "subreviews": [],
+    "in_flight": [],
+    "scope_versions": {},
+    "evidence_errors": [],
+    "cwd": "/ws"
+  },
+  "steps": [
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "timeline": [
+        {
+          "kind": "assistant",
+          "step_index": 1,
+          "created_at": "2026-12-19T10:00:01Z",
+          "text": "Plan-ID: P1\n| 单元 | 执行方 | 依据 | 范围 |\n| --- | --- | --- | --- |\n| fix | 主会话 | 修改 | a.py |"
+        },
+        {
+          "kind": "user",
+          "step_index": 2,
+          "created_at": "2026-12-19T10:00:02Z",
+          "text": "批准 P1"
+        },
+        {
+          "kind": "write",
+          "step_index": 3,
+          "created_at": "2026-12-19T10:00:03Z",
+          "path": "a.py"
+        },
+        {
+          "kind": "assistant",
+          "step_index": 8,
+          "created_at": "2026-12-19T10:00:08Z",
+          "text": "Plan-ID: P2\n| 单元 | 执行方 | 依据 | 范围 |\n| --- | --- | --- | --- |\n| fix | 主会话 | 修改 | a.py |"
+        },
+        {
+          "kind": "user",
+          "step_index": 9,
+          "created_at": "2026-12-19T10:00:09Z",
+          "text": "批准 P2"
+        },
+        {
+          "kind": "write",
+          "step_index": 10,
+          "created_at": "2026-12-19T10:00:10Z",
+          "path": "a.py"
+        }
+      ],
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "0b0d7a196e24c1b171b43b931ca7a693659e2cac7a854067aed418aba3cf0c18",
+          "dispatch_id": "0b0d7a196e24"
+        },
+        {
+          "scene": "review",
+          "plan_id": "P2",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:12Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:11Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "5b14f25ba6ab06dec4ce0b39b7e83be1618c44519d27d7e26697ecce01af0f26",
+          "dispatch_id": "5b14f25ba6ab"
+        }
+      ],
+      "scope_versions": {
+        "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "continue",
+        "reason_code": "unreviewed_changes"
+      },
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "0b0d7a196e24c1b171b43b931ca7a693659e2cac7a854067aed418aba3cf0c18",
+          "dispatch_id": "0b0d7a196e24"
+        }
+      ],
+      "scope_versions": {
+        "a.py": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "context": {
+        "open_count": 1
+      },
+      "hash_paths": []
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "id": "fenced-complex-marker",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "session": {
+    "timeline": [],
+    "receipts": [],
+    "pending": [],
+    "subreviews": [],
+    "in_flight": [],
+    "scope_versions": {},
+    "evidence_errors": [],
+    "cwd": "/ws"
+  },
+  "steps": [
+    {
+      "gate": "plan",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "args": {
+        "text": "```md\nPlan: complex\n复杂方案\nPlan-ID: P1\n| 单元 | 执行方 | 依据 | 范围 |\n| --- | --- | --- | --- |\n| 接口 开发 | Codex 执行 | 修改 | b.py |\n```\nPlan-ID: P1\n| 单元 | 执行方 | 依据 |\n| --- | --- | --- |\n| 调查 | 调研 | 只读 |"
+      }
+    }
+  ]
+}

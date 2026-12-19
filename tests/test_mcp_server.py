@@ -201,6 +201,23 @@ def case_protocol_tools_doctor_and_dispatch():
             assert "verification" not in tools["advisor_review"]["inputSchema"]["properties"]
             assert "default" not in tools["advisor_review"]["inputSchema"]["properties"]["base_ref"]
 
+            assert tools["advisor_status"]["inputSchema"]["required"] == ["cwd"]
+            valid = {"cwd": str(cwd), "objective": "Inspect", "no_diff": True}
+            for tool, args, hint in (
+                ("advisor_dispatch", {**valid, "scene": "check", "session_id": "s"}, "resume_session_id"),
+                ("advisor_dispatch", {**valid, "scene": "other"}, "scene"),
+                ("advisor_dispatch", valid, "scene"),
+                ("advisor_review", {**valid, "unknown": 1}, "unknown"),
+                ("advisor_review", {**valid, "unit_names": [1]}, "unit_names"),
+                ("advisor_review", {**valid, "async": 1}, "async"),
+                ("advisor_doctor", {"unknown": True}, "unknown"),
+                ("advisor_status", {}, "cwd"), ("advisor_status", {"cwd": " "}, "cwd"),
+                ("advisor_status", {"cwd": str(cwd), "spec_hash": "../abcde"}, "spec_hash"),
+            ):
+                bad = client.request(40, "tools/call", {"name": tool, "arguments": args})["result"]
+                assert bad["isError"] and hint in bad["content"][0]["text"], bad
+            assert not call_log.exists() and not (cwd / ".gemini-advisor/pending").exists()
+
             # advisor_doctor: read-only, runs ONLY `codex --version`, never leaks env canary.
             doc_resp = client.request(4, "tools/call", {"name": "advisor_doctor", "arguments": {"cwd": str(cwd)}})
             assert doc_resp["result"]["isError"] is False, doc_resp
@@ -224,7 +241,7 @@ def case_protocol_tools_doctor_and_dispatch():
                 "arguments": {
                     "scene": "work",
                     "cwd": str(cwd),
-                    "objective": "Apply change",
+                    "objective": "Apply change", "plan_id": "P1", "unit_names": ["one"],
                     "verification": ["true"],
                 },
             })
@@ -238,17 +255,21 @@ def case_protocol_tools_doctor_and_dispatch():
                 capture_output=True, text=True, env=env, timeout=8,
             )
             assert wait_res.returncode == 0, wait_res.stderr
+            work = json.loads(Path(disp["receipt_path"]).read_text())
+            assert work["plan_id"] == "P1" and work["unit_names"] == ["one"]
 
             assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
 
             # advisor_review auto-collects diff by default and skips when no_diff=true.
             rev1 = client.request(6, "tools/call", {
                 "name": "advisor_review",
-                "arguments": {"cwd": str(cwd), "objective": "Review changes", "async": False},
+                "arguments": {"cwd": str(cwd), "objective": "Review changes", "async": False, "files": ["app.py"],
+                              "plan_id": "P1", "unit_names": ["one"]},
             })
             assert rev1["result"]["isError"] is False, rev1
             assert "diff --git a/app.py" in prompt_log.read_text(encoding="utf-8")
-            assert "Session baseline unavailable. Review uses HEAD." in prompt_log.read_text()
+            reviewed = json.loads(Path(json.loads(rev1["result"]["content"][0]["text"])["receipt_path"]).read_text())
+            assert reviewed["plan_id"] == "P1" and reviewed["unit_names"] == ["one"]
             assert prompt_log.read_text().startswith("[车道] Review changes\n")
 
             rev2 = client.request(7, "tools/call", {
@@ -262,9 +283,9 @@ def case_protocol_tools_doctor_and_dispatch():
             assert prompt_log.read_text().count("=== Round 2 ===") == 1
             rev3 = client.request(72, "tools/call", {
                 "name": "advisor_review",
-                "arguments": {"cwd": str(cwd), "objective": "Again", "resume_session_id": "mcp-codex-sess-1"},
+                "arguments": {"cwd": str(cwd), "objective": "Again", "no_diff": True, "async": False, "resume_session_id": "mcp-codex-sess-1"},
             })
-            assert rev3["result"]["isError"] and "2-round" in rev3["result"]["content"][0]["text"], rev3
+            assert not rev3["result"]["isError"] and prompt_log.read_text().count("=== Round 2 ===") == 1, rev3
 
             state = cwd / ".gemini-advisor" / "state"
             session = state / "sessions" / "test.json"
@@ -281,10 +302,10 @@ def case_protocol_tools_doctor_and_dispatch():
             for request_id, overrides in ((73, {}), (74, {"base_ref": "HEAD"})):
                 review = client.request(request_id, "tools/call", {
                     "name": "advisor_review",
-                    "arguments": {"cwd": str(cwd), "objective": "Check baseline", "async": False, **overrides},
+                    "arguments": {"cwd": str(cwd), "objective": "Check baseline", "files": ["app.py"], "async": False, **overrides},
                 })
                 assert not review["result"]["isError"], review
-                assert ("diff --git a/app.py" in prompt_log.read_text()) == bool(overrides)
+                assert "diff --git a/app.py" in prompt_log.read_text()
 
             # advisor_review rejects verification commands (must stay read-only).
             rev_bad = client.request(71, "tools/call", {
@@ -296,7 +317,17 @@ def case_protocol_tools_doctor_and_dispatch():
             # advisor_status single-spec completed + not_found + workspace overview.
             st1 = json.loads(client.request(8, "tools/call", {"name": "advisor_status", "arguments": {"cwd": str(cwd), "spec_hash": spec_hash}})["result"]["content"][0]["text"])
             assert st1["status"] == "completed" and st1["spec_hash"] == spec_hash, st1
-            st2 = json.loads(client.request(9, "tools/call", {"name": "advisor_status", "arguments": {"cwd": str(cwd), "spec_hash": "absent00"}})["result"]["content"][0]["text"])
+            marker = cwd / ".gemini-advisor/running" / f"{spec_hash}.json"
+            marker.write_text("{}")
+            lookup = {"name": "advisor_status", "arguments": {"cwd": str(cwd), "spec_hash": spec_hash[:12].upper()}}
+            unique = client.request(80, "tools/call", lookup)["result"]
+            assert json.loads(unique["content"][0]["text"])["spec_hash"] == spec_hash
+            other = spec_hash[:12] + "f" * 52
+            marker.rename(marker.with_name(other + ".json"))
+            ambiguous = client.request(81, "tools/call", lookup)["result"]
+            assert ambiguous["isError"] and all(h in ambiguous["content"][0]["text"] for h in (other, spec_hash))
+            marker.with_name(other + ".json").unlink()
+            st2 = json.loads(client.request(9, "tools/call", {"name": "advisor_status", "arguments": {"cwd": str(cwd), "spec_hash": "abcdef00"}})["result"]["content"][0]["text"])
             assert st2["status"] == "not_found", st2
             st3 = json.loads(client.request(10, "tools/call", {"name": "advisor_status", "arguments": {"cwd": str(cwd)}})["result"]["content"][0]["text"])
             assert st3["recent_receipts"] and "running" in st3 and "pending" in st3, st3
@@ -414,7 +445,7 @@ def case_routing():
         client = McpClient(server, env)
         try:
             def invoke(overrides):
-                args = {"cwd": str(cwd), "objective": "Review", "async": False, **overrides}
+                args = {"cwd": str(cwd), "objective": "Review", "no_diff": True, "async": False, **overrides}
                 name = "advisor_review"
                 if "model" in overrides:
                     name = "advisor_dispatch"
@@ -425,7 +456,7 @@ def case_routing():
                     return payload["error"]
                 return json.loads(Path(payload["receipt_path"]).read_text())
 
-            check_routing(invoke, env)
+            check_routing(invoke, env, schema=True)
         finally:
             client.close()
 

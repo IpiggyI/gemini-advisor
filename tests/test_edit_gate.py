@@ -17,7 +17,6 @@ APPROVE = "批准 P1"
 
 def setup(tmp):
     repo = Path(tmp).resolve() / "repo"
-    subprocess.run(["git", "init", "-q", repo], check=True)
     (repo / ".gemini-advisor" / "receipts").mkdir(parents=True)
     (repo.parent / "transcript.jsonl").write_text("", encoding="utf-8")
     return repo
@@ -69,10 +68,11 @@ def exemptions(repo):
                  ".gemini-advisor/pending/p.json", "AGENTS.md", "CONTEXT.md", "GEMINI.md"):
         check(edit(repo, path))
     check(edit(repo, conversationId="child"))
+    check(edit(repo, ".other-advisor/running/" + "a" * 64 + ".json"))
     check(edit(repo, str(Path(tempfile.gettempdir()) / "scratch-probe.txt"),
                workspacePaths=[tempfile.gettempdir()]))
     check(edit(repo, "src/temp/helper.py"), "Plan-ID:")
-    check(edit(repo, transcriptPath=str(repo.parent / "missing"), warning="Cannot read transcript"))
+    check(edit(repo, transcriptPath=str(repo.parent / "missing"), warning="Cannot read transcript"), "Plan-ID:")
 
 
 def approvals(repo):
@@ -85,16 +85,16 @@ def approvals(repo):
     check(edit(repo), "Plan-ID:")
     transcript(repo, TABLE, APPROVE)
     check(edit(repo, tool="edit_file"))
-    check(edit(repo, git=False, warning="Cannot collect session changes"))
+    check(edit(repo, git=False))
     transcript(repo, TABLE, APPROVE, "撤销 P1")
-    check(edit(repo, git=False, warning="Cannot collect session changes"), "Plan-ID:")
+    check(edit(repo, git=False), "Plan-ID:")
     transcript(repo, TABLE, APPROVE, "Plan-ID: P1\n" + SELF, APPROVE)
     check(edit(repo), "new Plan-ID")
     transcript(repo, TABLE, APPROVE, "Plan-ID: P2\n" + SELF)
     check(edit(repo), "Plan-ID:")
     for unit in ("Unit: api who=codex scene=work basis=backend", "Unit: ui who=swarm basis=ui"):
         transcript(repo, "Plan-ID: P1\n" + SELF + "\n" + unit, APPROVE)
-        check(edit(repo), "Plan-ID:")
+        check(edit(repo))
 
 
 def delegation(repo):
@@ -104,82 +104,51 @@ def delegation(repo):
     check(edit(repo, "src/api/x.py", cwd=str(repo / "src")), "src/api/x.py belongs to a delegated unit")
     check(edit(repo, "src/api2/x.py"))
     transcript(repo, "Plan-ID: P1\nUnit: survey who=self basis=readonly", APPROVE)
-    check(edit(repo), "no coding unit")
+    check(edit(repo), "no main-session coding unit")
     transcript(repo, "Plan-ID: P1\n" + WORK + "\nUnit: ui who=swarm files=ui/ basis=ui", APPROVE)
-    check(edit(repo), "no coding unit")
+    check(edit(repo), "no main-session coding unit")
     check(edit(repo, "src/api/x.py"), "delegated unit")
     receipt = {"scene": "work", "error_class": "complete", "finished_at": "2099-01-01T00:00:00Z",
-               "spec_hash": "work", "spec_files": ["src/api/"],
+               "spec_hash": "a" * 64, "spec_files": ["src/api/x.py"],
                "changed_files": ["src/api/x.py", "ui/y.py", "app.py"]}
     (repo / ".gemini-advisor/receipts/work.json").write_text(json.dumps(receipt), encoding="utf-8")
     check(edit(repo, "src/api/x.py"))
     check(edit(repo, "src/api/z.py"), "delegated unit")
     # Receipts whose declared files miss the unit, or declare none, belong to other tasks.
     for name, files in (("other", ["other/"]), ("blank", [])):
-        other = dict(receipt, spec_hash=name, spec_files=files, changed_files=["src/api/z.py"])
+        other = dict(receipt, spec_hash=("b" if files else "c") * 64, spec_files=files, changed_files=["src/api/z.py"])
         (repo / f".gemini-advisor/receipts/{name}.json").write_text(json.dumps(other), encoding="utf-8")
         check(edit(repo, "src/api/z.py"), "delegated unit")
     check(edit(repo, "ui/y.py"), "delegated unit")
-    check(edit(repo), "no coding unit")
+    check(edit(repo), "no main-session coding unit")
+
+
+def reject(repo, key):
+    receipt = dict(scene="review", producer="codex", error_class="complete", verdict="REJECT",
+                   blocking_count=1, finished_at="2099-01-02T00:00:00Z", spec_hash=key * 64, plan_id="P1")
+    (repo / f".gemini-advisor/receipts/{key}.json").write_text(json.dumps(receipt))
 
 
 def closure(repo):
-    transcript(repo, TABLE, APPROVE, "next task")
-    check(edit(repo))
-    (repo / "app.py").write_bytes(b"change")
-    oid = subprocess.check_output(["git", "hash-object", "app.py"], cwd=repo, text=True).strip()
-    key = os.path.normcase(str(repo)).replace("\\", "/")
-    entry = {"base": None, "files": {"app.py": {"worktree": oid, "index": None}}}
-    receipt = {"scene": "review", "error_class": "complete", "verdict": "ACCEPT", "blocking_count": 0,
-               "finished_at": "2099-01-01T00:00:00Z", "coverage_snapshot": {"repos": {key: entry}}}
-    path = repo / ".gemini-advisor/receipts/review.json"
-    path.write_text(json.dumps(receipt), encoding="utf-8")
-    check(edit(repo, "next.py"), "run git commit directly")
-    path.unlink()
-    check(edit(repo, "next.py"), "run git commit directly")
-    state, = (repo / ".gemini-advisor/state/sessions").glob("*.json")
-    assert json.loads(state.read_text(encoding="utf-8"))["closed_plans"] == ["P1"]
-    state.write_text("{", encoding="utf-8")
-    check(edit(repo, warning="Moved corrupt session state"), "Plan-ID:")
-    transcript(repo, "Plan-ID: P2\n" + SELF, "批准 P2")
-    check(edit(repo))
-
-
-def rebuilt_at_session_start(repo):
-    transcript(repo, TABLE, APPROVE, stamp="2000-01-01T00:00:00Z")
-    payload = {"hookEventName": "SessionStart", "conversationId": "c1", "rootConversationId": "c1",
-               "cwd": str(repo), "workspacePaths": [str(repo)],
-               "transcriptPath": str(repo.parent / "transcript.jsonl")}
-    env = dict(os.environ, HOME=str(repo.parent), USERPROFILE=str(repo.parent), GEMINI_ADVISOR_SKIP_CARD="1")
-    subprocess.run([sys.executable, "-X", "utf8", HOOKS / "session-start.py"], input=json.dumps(payload),
-                   env=env, cwd=repo, capture_output=True, encoding="utf-8", check=True)
-    state, = (repo / ".gemini-advisor/state/sessions").glob("*.json")
-    assert json.loads(state.read_text(encoding="utf-8"))["baseline_source"] == "session_start"
-    # A lost state rebuilt by SessionStart after compaction voids earlier approvals.
-    check(edit(repo), "Plan-ID:")
-
-
-def without_git(repo):
-    transcript(repo, TABLE, APPROVE)
-    check(edit(repo, git=False, warning="Cannot collect session changes"))
     transcript(repo, TABLE, APPROVE, "豁免验收")
-    check(edit(repo, git=False, warning="Cannot save session state"), "run git commit directly")
-    assert not list((repo / ".gemini-advisor/state").rglob("*.json"))
+    check(edit(repo), "run git commit directly")
+    transcript(repo, TABLE, APPROVE)
+    reject(repo, "d")
+    check(edit(repo))
+    reject(repo, "e")
+    check(edit(repo), "Stop patching")
+    check(edit(repo, "src/api/x.py"), "Stop patching")
+    assert not (repo / ".gemini-advisor/state").exists()
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
-        without_git(setup(tmp))
-    with tempfile.TemporaryDirectory() as tmp:
-        rebuilt_at_session_start(setup(tmp))
-    with tempfile.TemporaryDirectory() as tmp:
         repo = setup(tmp)
-        transcript(repo, TABLE, APPROVE, stamp="2000-01-01T00:00:00Z")
         exemptions(repo)
         approvals(repo)
         delegation(repo)
         closure(repo)
-    print("PASS edit-gate exemptions, approval order, retries, delegation, returned files, closure and recovery")
+    print("PASS edit-gate exemptions, approval, delegated files, R3, closure and review cap")
 
 
 if __name__ == "__main__":

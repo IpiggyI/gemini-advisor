@@ -39,7 +39,7 @@
   "command-gate": {
     "PreToolUse": [
       {
-        "matcher": "^run_command$",
+        "matcher": "^(?:run_command|call_mcp_tool)$",
         "hooks": [
           {
             "type": "command",
@@ -56,20 +56,6 @@
         "type": "command",
         "command": "set _='& hooks\\run-hook.cmd receipt-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh receipt-gate",
         "timeout": 20
-      }
-    ]
-  },
-  "read-gate": {
-    "PreToolUse": [
-      {
-        "matcher": "^(?:read_file|view_file)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "set _='& hooks\\run-hook.cmd read-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh read-gate",
-            "timeout": 10
-          }
-        ]
       }
     ]
   }

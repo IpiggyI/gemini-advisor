@@ -1,57 +1,10 @@
-"""Assignment, approval and acceptance rules and Git collection.
+"""Pure assignment, approval and cross-vendor acceptance rules.
 
-parse_unit_lines(text) returns {valid: [{name, who, scene, basis, readonly,
-files}], invalid: [{line, reason}]}. parse_plans(text) returns visible tables
-as {id, valid, invalid}. parse_commands(text) returns (verb, id or None) pairs.
-current_plan(timeline, state) returns the latest table or None. Its approval
-is the authorizing user event or None, and duplicate flags conflicting IDs.
-is_coordination_relpath(path) classifies a repository-relative path.
-
-evaluate(session) takes timeline, state, baseline (defaults to state.repos),
-repo_state and receipts. A timeline contains ordered {kind, step_index,
-created_at, text} events: explicit user requests, visible assistant replies
-and tool_call events with tool: {name, args}. Times are UTC ISO-8601.
-Repository keys are real paths with forward slashes, lowercased on Windows.
-File keys are relative with forward slashes. Versions are Git blob IDs,
-<deleted> or <absent>. Baseline entries are {head_oid, dirty: {path: version}}.
-session_changes(repo_state) filters {repo: {head_oid, candidates: {path:
-{base, worktree, index}}}} to {(repo, path): candidate}. Null index means
-no staged version. For waivers, supply mtimes[repo][path] in UTC. Files
-without a known modification time are excluded unless deleted.
-
-Receipts have spec_hash, scene, error_class, verdict, blocking_count,
-finished_at, changed_files, coverage_snapshot and work_snapshot. Missing
-fields are null. A coverage_snapshot has collected_at and repos keyed by
-repository with {base, files: {path: {worktree, index}}}. A work_snapshot
-has repos with {files: {path: version}}. Supply work_units[spec_hash] as
-the unit name when multiple work units are present. An unassigned receipt
-in that case grants no repair paths.
-
-evaluate returns a context with the plan, delegated paths, R3 repair paths,
-session changes, uncovered files, review count, read budget bucket, receipts
-and state_patch. Apply the patch as top-level replacements in session state.
-closed_plans lists IDs. waiver stores the user event time and step plus a
-per-repository snapshot of waived versions.
-
-edit_gate(context, path, *, subagent, temporary) takes a relative path or
-None outside the workspace. plan_gate(context, text, *, subagent) checks
-the proposed plan. is_commit_attempt(command) recognizes Git commit or push.
-command_gate(context, command) checks acceptance after polling checks.
-stop_gate(context, *, continuation_active, pending_reason) takes the pending
-contract diagnostic or an empty string. read_gate(context) always allows.
-All gates return {decision, reason_code, reason, state_patch}.
-
-classify_read(context, read, history) returns the bucket, exemption and
-r1_gemini, r1_gpt, r2_gemini, r2_gpt flags for a log row. Reads have path,
-file_size, read_bytes and optional repo, line_count and host_output. History
-contains previous reads with their flags and bucket, keyed by the latest
-explicit user step. Command output rows have no path.
+prepare lists the files whose byte digests the host must supply in scope_versions.
+evaluate rebuilds approval cycles from the same timeline and normalized evidence.
 """
-from datetime import datetime, timezone
-import os
-from pathlib import Path
-import stat
-import subprocess
+from datetime import datetime
+from fnmatch import fnmatchcase
 import posixpath
 import re
 
@@ -61,7 +14,7 @@ UNIT_FIELD_RE = re.compile(r"(?<!\S)(who|scene|files|basis)=")
 UNIT_WHO_VALUES = ("self", "research", "swarm", "codex")
 UNIT_SCENE_VALUES = ("plan", "check", "work", "review")
 READONLY_BASIS_RE = re.compile(
-    r"(?:只读|不改动|排查|诊断|澄清|探查|\breadonly\b|\bread-only\b|\binvestigate\b|\bdiagnose\b)",
+    r"(?:只读|仅提交|提交交接|不改动|\bcommit-only\b|\bno edits?\b|排查|诊断|澄清|探查|\breadonly\b|\bread-only\b|\binvestigate\b|\bdiagnose\b)",
     re.IGNORECASE,
 )
 EXEMPT_DIR_PREFIXES = (
@@ -91,7 +44,7 @@ def _visible_lines(text):
         if marker:
             fence = marker.group()
             continue
-        line = line.replace("`", "").replace("**", "").strip()
+        line = re.sub(r"(?<![/\w])\*\*([^|]+?)\*\*(?!/)", r"\1", line.replace("`", "")).strip()
         yield raw.strip(), re.sub(r"^__(Plan-ID:|Unit:)(.*?)__(?=\s|$)", r"\1\2", line)
 
 
@@ -136,6 +89,8 @@ def _unit(rest):
         raise ValueError("who=codex requires scene=plan|check|work|review")
     if who != "codex" and scene is not None:
         raise ValueError("scene= is only valid with who=codex")
+    if "files" in fields and not fields["files"]:
+        raise ValueError("Empty files field")
     return {
         "name": name, "who": who, "scene": scene, "basis": basis,
         "readonly": bool(READONLY_BASIS_RE.search(basis)), "files": _files(fields.get("files")),
@@ -150,16 +105,81 @@ def _self(unit):
     return unit["who"] == "self" and not unit["readonly"]
 
 
-def _parse(lines, require_files):
-    valid, invalid = [], []
+EXTERNAL_RUNNING_MARKER_RE = re.compile(r"^\.[a-z0-9-]+-advisor/running/[0-9a-f]{64}\.json$")
+_PLAN_ID = re.compile(r"^Plan-ID:\s*(P[0-9]+)\b")
+_ROLES = {
+    label: (who, scene)
+    for who, scene, labels in (
+        ("self", None, ("主会话", "主控", "self")),
+        ("swarm", None, ("蜂群", "swarm")),
+        ("research", None, ("调研", "研究", "research")),
+        ("codex", "work", ("codex 执行", "codex/work", "codex work", "work")),
+        ("codex", "review", ("交叉审查", "codex 审查", "gemini 审查", "审查", "codex/review", "review")),
+        ("codex", "plan", ("codex 规划", "规划", "plan")),
+        ("codex", "check", ("codex 核查", "核查", "check")),
+    ) for label in labels
+}
+
+
+def is_external_running_marker(path):
+    return bool(EXTERNAL_RUNNING_MARKER_RE.fullmatch(path))
+
+
+def _deliverable(path):
+    return path and not is_coordination_relpath(path) and not is_external_running_marker(path)
+
+
+def _row(cells, width):
+    if len(cells) != width or not all(cells[:3]) or cells[1].lower() not in _ROLES:
+        raise ValueError("Invalid assignment row")
+    who, scene = _ROLES[cells[1].lower()]
+    return dict(name=cells[0], who=who, scene=scene, basis=cells[2],
+                readonly=bool(READONLY_BASIS_RE.search(cells[2])),
+                files=_files(cells[3] if width == 4 else None))
+
+
+def _declarations(lines):
+    width = 0
+    separator = block = False
     for raw, line in lines:
-        match = UNIT_LINE_PREFIX_RE.match(line)
-        if not match:
-            continue
+        if line.startswith("Plan-ID:"):
+            block = True
+            if not _PLAN_ID.match(line):
+                yield raw, None, "Invalid Plan-ID"
+        cells = [c.strip() for c in line.strip('|').split('|')]
+        header = [c.lower() for c in cells]
+        if header[:3] in (["单元", "执行方", "依据"], ["unit", "who", "basis"]):
+            if header[3:] not in ([], ["范围"], ["files"]):
+                yield raw, None, "Invalid assignment columns"
+                width, separator = 0, False
+                continue
+            width, separator = len(cells), True
+        elif width and '|' in line:
+            if separator:
+                separator = False
+                if len(cells) != width or not all(re.fullmatch(r":?-+:?", c) for c in cells):
+                    yield raw, None, "Invalid table separator"
+            else:
+                yield raw, (cells, width), None
+        else:
+            width = 0
+            match = UNIT_LINE_PREFIX_RE.match(line)
+            if match and (block or 'who=' in line):
+                yield raw, match[2], None
+
+
+def _parse(lines):
+    valid, invalid, names = [], [], set()
+    for raw, declaration, error in _declarations(lines):
         try:
-            unit = _unit(match[2])
-            if require_files and _delegated(unit) and not unit["files"]:
-                raise ValueError("delegated work requires files=")
+            if error:
+                raise ValueError(error)
+            unit = _unit(declaration) if isinstance(declaration, str) else _row(*declaration)
+            if unit['name'] in names:
+                raise ValueError("Duplicate unit name")
+            names.add(unit['name'])
+            if unit['who'] == 'self' and unit['files'] and all(map(is_coordination_relpath, unit['files'])):
+                unit['readonly'] = True
             valid.append(unit)
         except ValueError as exc:
             invalid.append({"line": raw, "reason": str(exc)})
@@ -167,17 +187,18 @@ def _parse(lines, require_files):
 
 
 def parse_unit_lines(text):
-    return _parse(_visible_lines(text), False)
+    return _parse(_visible_lines(text))
 
 
 def parse_plans(text):
     tables = []
     for raw, line in _visible_lines(text):
+        match = _PLAN_ID.match(line)
         if line.startswith("Plan-ID:"):
-            tables.append((line[8:].strip(), []))
-        elif tables:
+            tables.append((match[1] if match else None, []))
+        if tables:
             tables[-1][1].append((raw, line))
-    return [{"id": key, **_parse(lines, True)} for key, lines in tables]
+    return [{"id": key, **_parse(lines)} for key, lines in tables]
 
 
 def parse_commands(text):
@@ -193,289 +214,423 @@ def _order(event):
 
 
 def _identity(table):
-    return [(u["name"], u["who"], u["scene"], sorted(u["files"])) for u in table["valid"]]
+    return [(u['name'], u['who'], u['scene'], _self(u), sorted(u['files'])) for u in table['valid']]
 
 
-def _latest_table(timeline):
-    seen = {}
-    current = None
-    for idx, event in enumerate(timeline):
-        if event["kind"] != "assistant":
+def _fold(path):
+    return path.replace("\\", "/").lower()
+
+
+def _windows_entry(entry):
+    result = entry.copy()
+    for field in ('files', 'spec_files', 'review_files'):
+        if entry.get(field):
+            result[field] = list(map(_fold, entry[field]))
+    if entry.get('review_sha256'):
+        result['review_sha256'] = {_fold(p): v for p, v in entry['review_sha256'].items()}
+    return result
+
+
+def _normalize(session):
+    cwd = session.get('cwd') or ''
+    if not (re.match(r'^[a-zA-Z]:/', cwd) or '\\' in cwd):
+        return session, False
+    normalized = session.copy()
+    for field in ('receipts', 'subreviews', 'pending', 'in_flight'):
+        normalized[field] = list(map(_windows_entry, session.get(field, [])))
+    normalized['scope_versions'] = {_fold(p): v for p, v in session.get('scope_versions', {}).items()}
+    normalized['timeline'] = [dict(e, path=_fold(e['path'])) if e['kind'] == 'write' else e
+                              for e in session['timeline']]
+    return normalized, True
+
+
+def _history(timeline, windows=False):
+    seen, conflicts, cycles = {}, set(), []
+    current = waiver = None
+    for event in timeline:
+        if event['kind'] == 'assistant':
+            for table in parse_plans(event['text']):
+                if windows:
+                    table['valid'] = list(map(_windows_entry, table['valid']))
+                key, identity = table['id'], _identity(table)
+                if seen.setdefault(key, identity) != identity:
+                    conflicts.add(key)
+                if current and current['id'] == key and key not in conflicts and not (
+                        current['invalid'] or table['invalid']):
+                    continue
+                current = dict(table, duplicate=key in conflicts, shown=event, approval=None)
+        if event['kind'] != 'user':
             continue
-        for table in parse_plans(event["text"]):
-            key = table["id"]
-            identity = _identity(table)
-            duplicate = seen.setdefault(key, identity) != identity
-            if (current and current["id"] == key and not duplicate and not current["duplicate"]
-                    and not table["invalid"] and not current["invalid"]):
-                continue
-            current = dict(table, duplicate=duplicate, shown=event, start=idx + 1, approval=None)
-    return current
+        for verb, key in parse_commands(event['text']):
+            if verb == '豁免验收':
+                waiver = event
+            elif verb == '撤销':
+                cycle = next((c for c in reversed(cycles) if c['id'] == key), None)
+                if cycle and 'revoked_event' not in cycle and _order(event) > _order(cycle['approval']):
+                    cycle['revoked_event'] = event
+                    if current['id'] == key:
+                        current['approval'] = None
+            elif (current and current['id'] == key and not current['duplicate'] and current['valid']
+                  and not current['invalid'] and not current['approval'] and _order(event) > _order(current['shown'])):
+                current['approval'] = event
+                cycles.append(current.copy())
+    return current, cycles, waiver
 
 
-def current_plan(timeline, state):
-    table = _latest_table(timeline)
-    if (not table or table["duplicate"] or not table["valid"] or table["invalid"]
-            or not re.fullmatch(r"P[0-9]+", table["id"])):
-        return table
-    # A SessionStart after compaction can also rebuild a lost state, so both sources cut off.
-    cutoff = state.get("created_at") if state.get("baseline_source") in ("lazy", "session_start") else None
-    for event in timeline[table["start"]:]:
-        if event["kind"] != "user" or _order(event) <= _order(table["shown"]):
-            continue
-        if cutoff and _time(event["created_at"]) < _time(cutoff):
-            continue
-        for verb, key in parse_commands(event["text"]):
-            if key == table["id"]:
-                table["approval"] = event if verb == "批准" else None
-    if table["id"] in state.get("closed_plans", []):
-        table["closed_approval"] = table["approval"]
-        table["approval"] = None
-    return table
-
-
-def _partial(file):
-    return file["index"] not in (None, file["base"], file["worktree"])
-
-
-def session_changes(repo_state):
-    return {
-        (repo, path): file
-        for repo, data in repo_state.items()
-        for path, file in data["candidates"].items()
-        if file["worktree"] != file["base"] or _partial(file)
-    }
+def current_plan(timeline):
+    return _history(timeline)[0]
 
 
 def _matches(path, patterns):
-    return any(path == p or (p.endswith("/") and path.startswith(p)) for p in patterns)
-
-
-def _later(receipt, approval):
-    return bool(approval and receipt.get("finished_at")
-                and _time(receipt["finished_at"]) > _time(approval["created_at"]))
-
-
-def _waiver_version(file):
-    return {"worktree": file["worktree"], "index": file["index"] if _partial(file) else None}
-
-
-def _unsaved_waiver(timeline, saved):
-    event = next((e for e in reversed(timeline) if e["kind"] == "user"
-                  and ("豁免验收", None) in parse_commands(e["text"])), None)
-    return None if not event or (saved and _order(saved) >= _order(event)) else event
-
-
-def _waiver(session, changes, patch):
-    saved = session["state"].get("waiver") or {}
-    event = _unsaved_waiver(session["timeline"], saved)
-    if not event:
-        return saved
-    repos = {}
-    for (repo, path), file in changes.items():
-        modified = session.get("mtimes", {}).get(repo, {}).get(path)
-        if file["worktree"] == "<deleted>" or (modified and _time(modified) <= _time(event["created_at"])):
-            repos.setdefault(repo, {"files": {}})["files"][path] = _waiver_version(file)
-    patch["waiver"] = {
-        "created_at": event["created_at"], "step_index": event["step_index"], "repos": repos,
-    }
-    return patch["waiver"]
-
-
-def _waived(waiver, key, file):
-    repo, path = key
-    saved = waiver.get("repos", {}).get(repo, {}).get("files", {}).get(path)
-    return saved == _waiver_version(file)
-
-
-def _accepted(receipt):
-    return (receipt.get("scene") == "review" and receipt.get("error_class") == "complete"
-            and receipt.get("verdict") == "ACCEPT" and receipt.get("blocking_count") == 0)
-
-
-def _reviewed(receipt, baseline, key, file):
-    repo, path = key
-    snapshot = receipt.get("coverage_snapshot") or {}
-    entry = snapshot.get("repos", {}).get(repo, {})
-    return (not _partial(file) and repo in baseline and "base" in entry
-            and entry["base"] == baseline[repo]["head_oid"]
-            and entry.get("files", {}).get(path, {}).get("worktree") == file["worktree"])
-
-
-def _work_matches(receipt, changes):
-    snapshot = receipt.get("work_snapshot") or {}
-    repos = snapshot.get("repos")
-    return bool(repos) and all(
-        not _partial(file) and repos.get(repo, {}).get("files", {}).get(path) == file["worktree"]
-        for (repo, path), file in changes.items()
-    )
+    return any(path == p or (p.endswith('/') and path.startswith(p)) or
+               ('*' in p or '?' in p) and fnmatchcase(path, p) for p in patterns)
 
 
 def _coding(plan):
-    return [u for u in plan["valid"] if _self(u) or _delegated(u)]
+    return [u for u in plan['valid'] if _self(u) or _delegated(u)]
 
 
-def _work(session, plan, changes):
+def _paths(entries, field):
+    return {p for entry in entries for p in entry.get(field) or [] if _deliverable(p)}
+
+
+def _unique(entries, field):
+    seen = set()
+    for entry in entries:
+        key = entry.get(field)
+        if not key or key not in seen:
+            yield entry
+            seen.add(key)
+
+
+def _belongs(entry, plan, end, field):
+    stamp = entry.get(field)
+    if not stamp or entry.get('plan_id') not in (None, plan['id']):
+        return False
+    when = _time(stamp)
+    return when > _time(plan['approval']['created_at']) and (not end or when < end)
+
+
+def _work_names(receipt, assignments):
+    names = set(receipt.get('unit_names') or [])
+    if names:
+        return names if names <= assignments.keys() else set()
+    if len(assignments) <= 1:
+        return set(assignments)
+    files = receipt.get('spec_files') or []
+    matched = {name for name, paths in assignments.items()
+               if any(_matches(p, [q]) or _matches(q, [p]) for p in files for q in paths)}
+    return matched or {name for name, paths in assignments.items() if not paths} or set(assignments)
+
+
+def _work_paths(assignments, work):
     repairs = set()
-    covered = False
-    if not plan:
-        return repairs, covered
-    approval = plan["approval"] or plan.get("closed_approval")
-    coding = _coding(plan)
-    units = {u["name"]: u for u in coding if u["scene"] == "work"}
-    for receipt in session["receipts"]:
-        if (receipt.get("scene") != "work" or receipt.get("error_class") != "complete"
-                or not _later(receipt, approval)):
-            continue
-        name = session.get("work_units", {}).get(receipt.get("spec_hash"))
-        if name is None and len(units) == 1:
-            name = next(iter(units))
-        if name not in units:
-            continue
-        for path in receipt.get("changed_files") or []:
-            if _matches(path, units[name]["files"]):
+    for receipt in work:
+        assigned = _work_names(receipt, assignments)
+        for path in _paths([receipt], 'spec_files'):
+            if any(not assignments[name] or _matches(path, assignments[name]) for name in assigned):
                 repairs.add(path)
-        if len(coding) == 1 and _work_matches(receipt, changes):
-            covered = True
-    return repairs, covered
+    return repairs
 
 
-def _coverage(session, plan, changes, patch):
-    waiver = _waiver(session, changes, patch)
-    repairs, work = _work(session, plan, changes)
-    accepted = [r for r in session["receipts"] if _accepted(r)]
-    baseline = session.get("baseline", session["state"].get("repos", {}))
-    uncovered = [
-        key for key, file in changes.items()
-        if not work and not _waived(waiver, key, file)
-        and not any(_reviewed(r, baseline, key, file) for r in accepted)
-    ]
-    approval = plan and plan["approval"]
-    if approval and not uncovered and (
-        work or (waiver and _order(waiver) > _order(approval))
-        or any(_later(r, approval) for r in accepted)
-    ):
-        patch["closed_plans"] = [*session["state"].get("closed_plans", []), plan["id"]]
-        plan["closed_approval"] = plan["approval"]
-        plan["approval"] = None
-    return uncovered, repairs
+def _cycle_evidence(session, plan, end_event, next_same):
+    cutoff = plan.get('revoked_event') or end_event
+    if end_event and _order(end_event) < _order(cutoff):
+        cutoff = end_event
+    end = _time(end_event['created_at']) if end_event else None
+    writes = [e for e in session['timeline'] if e['kind'] == 'write' and _deliverable(e['path'])
+              and _order(e) > _order(plan['approval']) and (not cutoff or _order(e) < _order(cutoff))]
+    receipts = [r for r in _unique(session.get('receipts', []), 'spec_hash')
+                if _belongs(r, plan, next_same if r.get('plan_id') else end, 'finished_at')]
+    work = [r for r in receipts if r['scene'] == 'work' and r.get('error_class') == 'complete']
+    codex = [r for r in receipts if r['scene'] == 'review' and r.get('producer') == 'codex']
+    subs = [s for s in _unique(session.get('subreviews', []), 'subagent_id') if s.get('finished')
+            and s.get('plan_id') == plan['id'] and _belongs(s, plan, next_same, 'created_at')]
+    return dict(plan=plan, end=end, writes=writes, work=work, codex_reviews=codex, subs=subs)
 
 
-def _bucket(timeline):
-    return next((e["step_index"] for e in reversed(timeline) if e["kind"] == "user"), None)
+def _coding_cycles(session, cycles, waiver):
+    # Walk backwards so a discarded approval never cuts off its predecessor.
+    records, following = [], {}
+    end_event = None
+    for cycle in reversed(cycles):
+        approval = cycle['approval']
+        if not _coding(cycle) or (waiver and _order(waiver) > _order(approval)):
+            continue
+        later = following.get(cycle['id'])
+        next_same = _time(later['plan']['approval']['created_at']) if later else None
+        record = _cycle_evidence(session, cycle, end_event, next_same)
+        if cycle.get('revoked_event'):
+            if not record['writes'] and not record['work']:
+                continue
+            if later:
+                later['writes'].extend(record['writes'])
+                later['work'].extend(record['work'])
+                end_event = approval
+                continue
+        records.append(record)
+        following[cycle['id']] = record
+        end_event = approval
+    return records
+
+
+def _cycle_scope(record):
+    plan, writes, work = record['plan'], record['writes'], record['work']
+    units = _coding(plan)
+    approved = _time(plan['approval']['created_at'])
+    main = [u for u in units if u['scene'] != 'work']
+    codex_required = _paths(main, 'files') | {w['path'] for w in writes}
+    assignments = {u['name']: u['files'] for u in units if u['scene'] == 'work'}
+    gemini_by_unit = {name: set(filter(_deliverable, paths)) for name, paths in assignments.items()}
+    needs_work = {name for name, paths in gemini_by_unit.items() if not paths}
+    latest_gemini = dict.fromkeys(gemini_by_unit, approved)
+    for receipt in work:
+        for name in _work_names(receipt, assignments):
+            gemini_by_unit[name].update(_paths([receipt], 'spec_files'))
+            latest_gemini[name] = max(latest_gemini[name], _time(receipt['finished_at']))
+            needs_work.discard(name)
+    gemini_required = set().union(*gemini_by_unit.values())
+    return dict(units=units, required=codex_required | gemini_required, r3=_work_paths(assignments, work),
+                codex=bool(writes or main), codex_required=codex_required,
+                latest_codex=max([approved] + [_time(w['created_at']) for w in writes]),
+                gemini_by_unit=gemini_by_unit, latest_gemini=latest_gemini, needs_work=needs_work)
+
+
+def _covers(files, required):
+    return bool(files) and all(any(_matches(f, [p]) for f in files) for p in required)
+
+
+def _accepted(review):
+    return review.get('verdict') == 'ACCEPT' and review.get('blocking_count') == 0
+
+
+def _failed(review):
+    return bool(review.get('verdict') and review['verdict'] != 'ACCEPT')
+
+
+def _candidate(receipt, scope):
+    stamp = receipt.get('review_frozen_at')
+    if not (scope['codex'] and receipt.get('error_class') == 'complete' and _accepted(receipt)
+            and stamp and scope['latest_codex'] < _time(stamp) <= _time(receipt['finished_at'])):
+        return False
+    files = _paths([receipt], 'review_files')
+    versions = receipt.get('review_sha256') or {}
+    if receipt.get('no_diff') and '<deleted>' in versions.values():
+        return False
+    return _covers(files, scope['codex_required']) and all(
+        re.fullmatch('[0-9a-fA-F]{64}|<deleted>', versions.get(p) or '') for p in files)
+
+
+def _sub_acceptance(reviews, scope):
+    covered = set()
+    assignments = scope['gemini_by_unit']
+    for review in sorted(reviews, key=lambda r: (_time(r['created_at']), _failed(r))):
+        names = set(review.get('unit_names') or [])
+        if names == {'all'}:
+            names = set(assignments)
+        if _failed(review):
+            covered.difference_update(names)
+            continue
+        if not names or not names <= assignments.keys() or names & scope['needs_work']:
+            continue
+        required = set().union(*(assignments[name] for name in names))
+        latest = max(scope['latest_gemini'][name] for name in names)
+        if (_accepted(review) and not review.get('parse_error') and review.get('readonly_declared') is not False
+                and _time(review['created_at']) > latest and _covers(_paths([review], 'files'), required)):
+            covered.update(names)
+    return covered
+
+
+def _prior_coverage(session, record, scope):
+    if not record['end'] or not scope['gemini_by_unit']:
+        return bool(record['end'])
+    finished = {e['subagent_id']: _time(e['created_at']) for e in session['timeline']
+                if e['kind'] == 'subagent_finished'}
+    prior = [s for s in record['subs'] if finished.get(s['subagent_id'], _time(s['created_at'])) < record['end']]
+    return scope['gemini_by_unit'].keys() <= _sub_acceptance(prior, scope)
+
+
+def _reviews(session, record):
+    scope = _cycle_scope(record)
+    codex, subs = record['codex_reviews'], record['subs']
+    failed = max(sum(map(_failed, codex)), sum(map(_failed, subs)))
+    last_failure = max((_time(r['finished_at']) for r in codex if _failed(r)), default=scope['latest_codex'])
+    candidates = [r for r in codex if _candidate(r, scope) and _time(r['review_frozen_at']) > last_failure]
+    if record['end'] and _prior_coverage(session, record, scope) and (
+            not scope['codex'] or any(_time(r['finished_at']) < record['end'] for r in candidates)):
+        return None
+    versions = session.get('scope_versions', {})
+    accepted = any(all(versions.get(p) == r['review_sha256'][p] for p in _paths([r], 'review_files'))
+                   for r in candidates)
+    missing = sorted(scope['gemini_by_unit'].keys() - _sub_acceptance(subs, scope))
+    if scope['codex'] and not accepted:
+        missing.append('advisor_review')
+    return dict(scope, missing=missing, failed=failed, candidates=candidates)
+
+
+def _cycles(session, windows):
+    plan, cycles, waiver = _history(session['timeline'], windows)
+    valid = [c for c in cycles if not _plan_error(c['shown']['text'], c, session.get('receipts', []))]
+    if plan and plan['approval'] and (not valid or valid[-1]['approval'] != plan['approval']):
+        plan['approval'] = None
+    opened, candidates, required = {}, [], set()
+    for record in _coding_cycles(session, valid, waiver):
+        cycle = record['plan']
+        result = _reviews(session, record)
+        if result is None:
+            continue
+        candidates.extend(result['candidates'])
+        pending = result['missing'] or result['failed'] >= 2
+        if not record['end'] or pending:
+            required.update(result['required'])
+        if pending:
+            opened[cycle['id'], cycle['approval']['step_index']] = result
+    if plan and plan['approval'] and _coding(plan) and (plan['id'], plan['approval']['step_index']) not in opened:
+        plan['closed_approval'] = plan['approval']
+        plan['approval'] = None
+    return plan, dict(reversed(opened.items())), candidates, sorted(required)
+
+
+def prepare(session):
+    session, windows = _normalize(session)
+    plan, opened, candidates, required = _cycles(session, windows)
+    return dict(plan=plan, approval=plan and plan['approval'], open_approvals=list(opened),
+                required_paths=required, candidate_codex_reviews=candidates,
+                scope_files_to_hash=sorted(_paths(candidates, 'review_files')))
+
+
+def _running(session, plan, opened):
+    ids = {key for key, _ in opened}
+    if plan and plan['approval']:
+        ids.add(plan['id'])
+    jobs = [r for r in session.get('in_flight', []) if r.get('plan_id') in ids | {None}]
+    jobs.extend(p for p in session.get('pending', []) if p.get('plan_id') in ids | {None}
+                and p.get('in_flight') and not p.get('stale_or_orphaned'))
+    active = any(r.get('active') and not r.get('finished') and r.get('plan_id') in ids
+                 for r in session.get('subreviews', []))
+    locks = _paths([r for r in jobs if r.get('scene') == 'work'], 'spec_files')
+    return locks, 'subagent' if active else 'runner' if jobs else ''
 
 
 def evaluate(session):
-    timeline = session["timeline"]
-    plan = current_plan(timeline, session["state"])
-    changes = session_changes(session["repo_state"])
-    patch = {}
-    uncovered, repairs = _coverage(session, plan, changes, patch)
-    approval = plan and plan["approval"]
-    units = plan["valid"] if approval else []
-    return {
-        "plan": plan, "changes": changes, "receipts": session["receipts"],
-        "delegated": [p for u in units if _delegated(u) for p in u["files"]],
-        "self": [u for u in units if _self(u)], "r3": repairs if approval else set(),
-        "uncovered": uncovered, "state_patch": patch,
-        "bucket": _bucket(timeline),
-        "failed_reviews": sum(
-            1 for r in session["receipts"]
-            if r.get("scene") == "review" and r.get("verdict") != "ACCEPT" and _later(r, approval)
-        ),
-    }
+    session, windows = _normalize(session)
+    plan, opened, _, required = _cycles(session, windows)
+    approval = plan and plan['approval']
+    current = opened.get((plan['id'], approval['step_index']), {}) if approval else {}
+    units, repairs = current.get('units', []), current.get('r3', set())
+    locks, reason = _running(session, plan, opened)
+    delegated = {p for u in units if _delegated(u) for p in u['files'] if p not in repairs}
+    context = {k: session.get(k, []) for k in ('receipts', 'pending', 'subreviews', 'evidence_errors')}
+    failures = max((r['failed'] for r in opened.values()), default=0)
+    context.update(plan=plan, approval=approval, open_approvals=list(opened), windows=windows,
+                   status='open' if opened else 'closed' if plan and plan.get('closed_approval') else 'idle',
+                   coding_units=units, delegated=sorted(delegated | locks), self_units=[u for u in units if _self(u)],
+                   r3=sorted(repairs), required_paths=required,
+                   missing_reviews=[m for r in opened.values() for m in r['missing']],
+                   failed_reviews=current.get('failed', 0) if approval else failures,
+                   review_in_flight=bool(reason), in_flight_reason=reason, active_locks=sorted(locks))
+    return context
 
 
-def _decision(context, decision="allow", code="allowed", reason=""):
-    return {"decision": decision, "reason_code": code, "reason": reason,
-            "state_patch": context["state_patch"]}
+def _decision(decision='allow', code='allowed', reason=''):
+    return {'decision': decision, 'reason_code': code, 'reason': reason}
+
+
+def _limit(decision='deny'):
+    return _decision(decision, 'review_limit', 'Stop patching. Ask the user to decide on rework or 豁免验收.')
 
 
 def _unapproved(context):
-    plan = context["plan"]
-    if plan and plan["duplicate"]:
-        return _decision(context, "deny", "duplicate_plan_id",
-                         "Use a new Plan-ID for a different assignment table and obtain approval.")
-    if plan and plan.get("closed_approval"):
-        return _decision(context, "deny", "no_approved_plan",
-                         f"{plan['id']} closed once its changes were covered. Committing needs no table, "
-                         "so run git commit directly. Before new edits, show a new Plan-ID table "
-                         "and wait for 批准 <编号>.")
-    return _decision(context, "deny", "no_approved_plan",
-                     "Show the assignment table with Plan-ID: P<number>, end the turn, "
-                     "and wait for the user to reply with 批准 <编号>.")
+    plan = context['plan']
+    if plan and plan['duplicate']:
+        return _decision('deny', 'duplicate_plan_id', 'Use a new Plan-ID for a different assignment table.')
+    if plan and plan.get('closed_approval'):
+        hint = '' if context['open_approvals'] else ' For a commit, run git commit directly.'
+        return _decision('deny', 'no_approved_plan',
+                         f"{plan['id']} closed.{hint} Obtain a new approval before edits.")
+    return _decision('deny', 'no_approved_plan', 'Show the assignment table with Plan-ID: P<number>, '
+                     'end the turn, and wait for the user to reply with 批准 <编号>.')
 
 
 def edit_gate(context, path, *, subagent=False, temporary=False):
-    if subagent or not path or temporary or is_coordination_relpath(path):
-        return _decision(context)
-    if not context["plan"] or not context["plan"]["approval"]:
+    if path and context.get('windows'):
+        path = _fold(path)
+    if subagent or temporary or not _deliverable(path):
+        return _decision()
+    if context['failed_reviews'] >= 2:
+        return _limit()
+    if not context['approval']:
         return _unapproved(context)
-    if path in context["r3"]:
-        return _decision(context, code="returned_file")
-    if _matches(path, context["delegated"]):
-        return _decision(context, "deny", "delegated_file", f"{path} belongs to a delegated unit.")
-    if not context["self"]:
-        return _decision(context, "deny", "no_self_unit",
-                         "The approved assignment table has no coding unit with who=self.")
-    return _decision(context)
+    if _matches(path, context['r3']) and not _matches(path, context['active_locks']):
+        return _decision(code='returned_file')
+    if _matches(path, context['delegated']):
+        return _decision('deny', 'delegated_file', f'{path} belongs to a delegated unit.')
+    if not context['self_units']:
+        return _decision('deny', 'no_self_unit', 'The approved table has no main-session coding unit.')
+    return _decision()
 
 
 _COMPLEX = re.compile(
-    r"(?im)^[ \t]*(?:[-*+][ \t]+|#{1,6}[ \t]+)?(?:\*\*|`)?Plan:(?:\*\*|`)?[ \t]*`?complex(?:\*\*|`)?(?:[ \t\r]|$)"
+    r'^(?:Plan:[ \t]*complex\b|Plan-ID:[ \t]*P[0-9]+\b[ \t]*[（(][^()（）\n]*复杂方案[^()（）\n]*[）)]'
+    r'|复杂方案[ \t]*[：:。.!！?？,，;；]?$)', re.IGNORECASE | re.MULTILINE,
 )
-_CODEX_HASH = re.compile(r"(?:^|[\s\-*+`])(?:\*\*)?Codex:(?:\*\*)?\s*`?([0-9a-fA-F]{64})\b")
+_CODEX_HASH = re.compile(r'\bCodex:\s*([0-9a-fA-F]{12,64})\b')
 _SECTIONS = (
     r"一致结论|agreed\s+conclusions", r"采纳增量|adopted\s+additions",
     r"代码核验排除项|excluded\s+after\s+code\s+check", r"待拍板分歧|open\s+disagreements",
 )
+_EXAMPLE = ('\nPlan-ID: P1\n| 单元 | 执行方 | 依据 |\n| --- | --- | --- |\n| fix | self | local edit |'
+            '\nSee skills/orchestration/plan-gate.md.')
 
 
 def _plan_error(text, parsed, receipts):
-    if parsed["invalid"]:
-        bad = parsed["invalid"][0]
-        return f"Invalid Unit line ({bad['reason']}): {bad['line']}"
-    if not parsed["valid"]:
-        return "Declare at least one Unit: line."
-    if not _COMPLEX.search(text):
+    visible = '\n'.join(line for _, line in _visible_lines(text))
+    if parsed['invalid']:
+        error = parsed['invalid'][0]['reason']
+    elif not parsed['valid']:
+        error = 'Declare at least one assignment.'
+    elif not _COMPLEX.search(visible):
         return None
-    if any(not re.search(pattern, text, re.IGNORECASE) for pattern in _SECTIONS):
-        return "Include the four merge sections for Plan: complex."
-    match = _CODEX_HASH.search(text)
-    if not match or not any(
-        r.get("spec_hash") == match[1].lower() and r.get("scene") == "plan"
-        and r.get("error_class") == "complete" for r in receipts
-    ):
-        return "Cite Codex: <64-hex spec_hash> from a complete scene=plan receipt."
-    return None
+    elif any(not re.search(pattern, visible, re.IGNORECASE) for pattern in _SECTIONS):
+        error = 'Include all four merge sections for Plan: complex.'
+    else:
+        match = _CODEX_HASH.search(visible)
+        hashes = {r.get('spec_hash') for r in receipts if r.get('scene') == 'plan'
+                  and r.get('error_class') == 'complete' and re.fullmatch('[a-fA-F0-9]{64}', r.get('spec_hash') or '')}
+        if match and sum(h.lower().startswith(match[1].lower()) for h in hashes) == 1:
+            return None
+        error = 'Cite a unique Codex: <12-64 hex> from a complete scene=plan receipt.'
+    if re.search(r'`{3,}|~{3,}', text or ''):
+        error += ' Keep declarations outside code fences.'
+    return error + _EXAMPLE
 
 
 def _conflict(context, unit):
-    if unit["who"] == "self":
-        if _self(unit) and not context["self"]:
-            return True
-        return any(_matches(p, [q]) or _matches(q, [p])
-                   for p in unit["files"] for q in context["delegated"])
-    if unit["scene"] == "work":
-        return not any(u["scene"] == "work" and u["name"] == unit["name"]
-                       for u in context["plan"]["valid"])
-    return False
+    if context.get('windows'):
+        unit = _windows_entry(unit)
+    if _self(unit):
+        return not context['self_units'] or any(_matches(p, [q]) or _matches(q, [p])
+                                                for p in unit['files'] for q in context['delegated'])
+    return _delegated(unit) and not any(
+        u['who'] == unit['who'] and u['scene'] == unit['scene'] and u['name'] == unit['name']
+        for u in context['coding_units'])
 
 
 def plan_gate(context, text, *, subagent=False):
     if subagent:
-        return _decision(context)
+        return _decision()
+    if context['failed_reviews'] >= 2:
+        return _limit()
     parsed = parse_unit_lines(text)
-    error = _plan_error(text, parsed, context["receipts"])
+    error = _plan_error(text, parsed, context['receipts'])
     if error:
-        return _decision(context, "deny", "invalid_plan", error)
-    if not context["plan"] or not context["plan"]["approval"]:
-        if any(_self(u) or _delegated(u) for u in parsed["valid"]):
+        return _decision('deny', 'invalid_plan', error)
+    if not context['approval']:
+        if _coding(parsed):
             return _unapproved(context)
-    elif any(_conflict(context, u) for u in parsed["valid"]):
-        return _decision(context, "deny", "plan_conflict",
-                         "Use the delegated files and work unit names in the approved table.")
-    return _decision(context)
+    elif any(_conflict(context, u) for u in parsed['valid']):
+        return _decision('deny', 'plan_conflict', 'Use the delegated files and unit names in the approved table.')
+    return _decision()
 
 
 _VALUE = r"""(?:[^\s"']*"[^"]*"|[^\s"']*'[^']*'|[^\s"']+)"""
@@ -491,256 +646,28 @@ def is_commit_attempt(command):
     return any(_GIT.search(part) for part in re.split(r"[\r\n;&|]", command))
 
 
-def _uncovered(context, decision):
-    paths = ", ".join(posixpath.join(*key) for key in context["uncovered"])
-    if context["failed_reviews"] >= 2:
-        action = ("Stop patching. Ask the user to decide the remaining blockers: "
-                  "authorize rework or reply with 豁免验收.")
-    else:
-        action = ("Obtain an ACCEPT review for these versions, provide a matching single "
-                  "work unit receipt, or ask the user for 豁免验收.")
-    if any(_partial(context["changes"][key]) for key in context["uncovered"]):
-        action += " Reviews and work receipts never cover partially staged files: stage them fully in a separate command first."
-    return _decision(context, decision, "unreviewed_changes", f"Uncovered files: {paths}. {action}")
+def _obligation(context, decision):
+    if context['failed_reviews'] >= 2:
+        return _limit(decision)
+    if context['evidence_errors']:
+        return _decision(decision, 'evidence_errors', 'Resolve unreadable review evidence before closing.')
+    if any(p.get('stale_or_orphaned') or not p.get('in_flight') for p in context['pending']):
+        return _decision(decision, 'pending_contracts', 'Resolve unfinished pending contracts before closing.')
+    if decision == 'continue' and context['review_in_flight']:
+        return _decision()
+    if context['open_approvals'] or context['review_in_flight']:
+        paths = context['required_paths']
+        suffix = f' ({len(paths)} total)' if len(paths) > 20 else ''
+        return _decision(decision, 'unreviewed_changes', 'Obtain the required cross-vendor ACCEPT review '
+                         'or ask the user for 豁免验收. Files: ' + ', '.join(paths[:20]) + suffix)
+    return _decision()
 
 
-def command_gate(context, command):
-    if is_commit_attempt(command) and context["uncovered"]:
-        return _uncovered(context, "deny")
-    return _decision(context)
+def command_gate(context, command='', *, mcp_server=None, mcp_tool=None):
+    if mcp_server == 'gemini-advisor_codex' and mcp_tool == 'advisor_review' and context['failed_reviews'] >= 2:
+        return _limit()
+    return _obligation(context, 'deny') if is_commit_attempt(command) else _decision()
 
 
-def stop_gate(context, *, continuation_active=False, pending_reason=""):
-    if continuation_active is True:
-        return _decision(context)
-    if pending_reason:
-        return _decision(context, "continue", "pending_contracts", pending_reason)
-    if context["uncovered"]:
-        return _uncovered(context, "continue")
-    return _decision(context)
-
-
-def may_change_state(timeline, state, plan, receipts):
-    """Tell whether evaluate can return a state patch, which needs the state of every repository."""
-    saved = state.get("waiver") or {}
-    if _unsaved_waiver(timeline, saved):
-        return True
-    approval = plan and plan["approval"]
-    if not approval:
-        return False
-    single = len(_coding(plan)) == 1
-    return bool(saved and _order(saved) > _order(approval)) or any(
-        _later(r, approval) and (_accepted(r) or (
-            single and r.get("scene") == "work" and r.get("error_class") == "complete"))
-        for r in receipts
-    )
-
-
-def read_context(session):
-    """Inputs for classifying a read whose session holds one repository, too few to judge coverage."""
-    plan = current_plan(session["timeline"], session["state"])
-    changes = session_changes(session["repo_state"])
-    approval = plan and plan["approval"]
-    units = plan["valid"] if approval else []
-    return {"plan": plan, "changes": changes, "self": [u for u in units if _self(u)],
-            "r3": _work(session, plan, changes)[0] if approval else set(), "bucket": _bucket(session["timeline"]),
-            "state_patch": {}}
-
-
-def read_gate(context):
-    return _decision(context)
-
-
-def _read_exempt(context, read):
-    path = read["path"]
-    changed = any(p == path and read.get("repo", repo) == repo for repo, p in context["changes"])
-    return (changed or is_coordination_relpath(path) or path in context["r3"]
-            or any(_matches(path, u["files"]) for u in context["self"]))
-
-
-def _read_key(read):
-    return read.get("repo"), read["path"]
-
-
-def classify_read(context, read, history):
-    bucket = context["bucket"]
-    rows = [r for r in history if r.get("bucket") == bucket and r.get("path")]
-    path = read["path"]
-    key = _read_key(read)
-    same = [r for r in rows if _read_key(r) == key]
-    output = read.get("host_output", False) or path.lower().split("/")[-1] == "output.txt"
-    log = path.lower().endswith(".log") or output
-    data = log or path.lower().endswith((".txt", ".jsonl", ".csv"))
-    lines = read.get("line_count")
-    paged = any(r.get("line_count") is not None for r in same)
-    exempt = _read_exempt(context, read)
-    counted = {_read_key(r) for r in rows if not r["exempt"]}
-    return {
-        "bucket": bucket, "exempt": exempt,
-        "r1_gemini": data and read["file_size"] >= 30000 and (lines is None or lines > 150 or paged),
-        "r1_gpt": log and read["read_bytes"] + sum(r["read_bytes"] for r in same) >= 32768,
-        "r2_gemini": not exempt and key not in counted and len(counted) >= 10,
-        "r2_gpt": len({_read_key(r) for r in rows} | {key}) >= 12
-        and read["read_bytes"] + sum(r["read_bytes"] for r in rows) >= 131072,
-    }
-
-
-_SKIP_DIRS = {".git", "node_modules", ".venv", "__pycache__", ".gemini-advisor"}
-
-
-def _git(root, *args, data=b""):
-    result = subprocess.run(["git", *args], cwd=root, input=data, capture_output=True,
-                            timeout=5, check=True, env={**os.environ, "LC_ALL": "C"})
-    return result.stdout
-
-
-def repo_key(path):
-    return os.path.normcase(os.path.realpath(path)).replace("\\", "/")
-
-
-def repository_root(path):
-    try:
-        return repo_key(os.fsdecode(_git(path, "rev-parse", "--show-toplevel").rstrip(b"\n")))
-    except subprocess.CalledProcessError as error:
-        if error.returncode != 128 or b"not a git repository" not in error.stderr:
-            raise
-        return None
-
-
-def _nested_roots(root, depth):
-    if not depth:
-        return
-    with os.scandir(root) as entries:
-        for entry in entries:
-            if entry.name in _SKIP_DIRS or not entry.is_dir(follow_symlinks=False):
-                continue
-            info = entry.stat(follow_symlinks=False)
-            if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                continue
-            marker = Path(entry.path) / ".git"
-            if not marker.is_symlink() and (marker.is_file() or marker.is_dir()):
-                yield repo_key(entry.path)
-            yield from _nested_roots(entry.path, depth - 1)
-
-
-def discover_repos(roots):
-    repos = set()
-    for path in dict.fromkeys(roots):
-        root = repository_root(path)
-        if root:
-            repos.add(root)
-        repos.update(_nested_roots(path, 2))
-    return sorted(repos)
-
-
-def _head(root):
-    try:
-        return _git(root, "rev-parse", "--verify", "--quiet", "HEAD").decode().strip()
-    except subprocess.CalledProcessError as error:
-        if error.returncode != 1:
-            raise
-        return None
-
-
-def _candidate_paths(root, roots, tree, exclude):
-    args = ("--no-renames", "--name-only", "-z", tree, "--")
-    output = (_git(root, "diff", *args) + _git(root, "diff", "--cached", *args)
-              + _git(root, "ls-files", "--others", "--exclude-standard", "-z"))
-    nested = {key[len(root) + 1:] for key in roots if key.startswith(root + "/")}
-    paths = set()
-    for path in os.fsdecode(output).split("\0"):
-        if not path or path.endswith("/") or path.startswith(".gemini-advisor/") or exclude(path):
-            continue
-        key = os.path.normcase(path).replace("\\", "/")
-        if not any(key == child or key.startswith(child + "/") for child in nested):
-            paths.add(path)
-    return sorted(paths)
-
-
-def _objects(output, field, paths):
-    values = {}
-    for row in output.split(b"\0"):
-        if row:
-            meta, name = row.split(b"\t", 1)
-            path = os.fsdecode(name)
-            if path in paths:
-                values[path] = meta.split()[field].decode()
-    return values
-
-
-def _hash_files(root, paths):
-    # Git reads one C-quoted pathname per line.
-    quoted = [b'"' + os.fsencode(p).replace(b"\\", b"\\\\").replace(b'"', b'\\"').replace(b"\n", b"\\n")
-              + b'"\n' for p in paths]
-    hashes = _git(root, "hash-object", "--stdin-paths", data=b"".join(quoted)).decode().splitlines()
-    if len(hashes) != len(paths):
-        raise ValueError("Git returned an incomplete list of blob IDs")
-    return dict(zip(paths, hashes))
-
-
-def _worktree(root, paths):
-    versions, times, regular = {}, {}, []
-    for path in paths:
-        file = Path(root) / path
-        try:
-            info = file.lstat()
-        except (FileNotFoundError, NotADirectoryError):
-            versions[path] = "<deleted>"
-            continue
-        parent = repo_key(file.parent)
-        if parent != root and not parent.startswith(root.rstrip("/") + "/"):
-            versions[path] = "<deleted>"
-            continue
-        if stat.S_ISREG(info.st_mode):
-            regular.append(path)
-        elif stat.S_ISLNK(info.st_mode):
-            target = os.fsencode(os.readlink(file))
-            versions[path] = _git(root, "hash-object", "--stdin", data=target).decode().strip()
-        else:
-            versions[path] = "<deleted>"
-            continue
-        times[path] = datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat()
-    if regular:
-        versions.update(_hash_files(root, regular))
-    return versions, times
-
-
-def _tree(root, head):
-    return head or _git(root, "hash-object", "-t", "tree", "--stdin").decode().strip()
-
-
-def collect_baseline(roots, exclude=is_coordination_relpath):
-    repos = {}
-    for root in roots:
-        head = _head(root)
-        paths = _candidate_paths(root, roots, _tree(root, head), exclude)
-        dirty, _ = _worktree(root, paths)
-        repos[root] = {"head_oid": head, "dirty": dirty}
-    return repos
-
-
-def collect_repo_state(baseline, exclude=is_coordination_relpath, only=None):
-    """Return candidate versions and modification times keyed by repository, optionally for `only` roots."""
-    repos, mtimes = {}, {}
-    for root, entry in baseline.items():
-        if only is not None and root not in only:
-            continue
-        head = entry["head_oid"]
-        tree = _tree(root, head)
-        paths = _candidate_paths(root, baseline, tree, exclude)
-        versions, mtimes[root] = _worktree(root, paths)
-        candidates = {}
-        repos[root] = {"head_oid": head, "candidates": candidates}
-        if not paths:
-            continue
-        index = _objects(_git(root, "ls-files", "-s", "-z"), 1, versions)
-        original = _objects(_git(root, "ls-tree", "-r", "-z", tree), 2, versions)
-        for path in paths:
-            base = entry["dirty"].get(path, original.get(path, "<absent>"))
-            staged = index.get(path)
-            if staged is None and path in original:
-                staged = "<deleted>"
-            elif staged == original.get(path) and path in entry["dirty"]:
-                staged = None
-            candidates[path] = {"base": base, "worktree": versions[path], "index": staged}
-    return repos, mtimes
+def stop_gate(context, *, continuation_active=False):
+    return _decision() if continuation_active else _obligation(context, 'continue')

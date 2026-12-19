@@ -1,5 +1,5 @@
 # Gemini Advisor 编排规则
 
-1. 改交付物前，先展示带 `Plan-ID: P<n>` 的 `Unit:` 分工表，结束回合，等用户回复 `批准 P<n>`。提交和结束回合前，会话改动须有审查覆盖（见 `plan-gate.md`）。
-2. 按 `delegation-card.md` 决策。宽读取交原生 `research`，独立实现交 `advisor_dispatch`（`scene=work`），关键审查交 `advisor_review`。无 MCP 时用 `scripts/dispatch.mjs`。
-3. 仅在并发写入互不重叠的模块时启用 `swarm`（`workspace: "share"`）。隔离前先查 `lanes-swarm.md`。
+1. 改交付物前，展示 `Plan-ID: P<n>` 与 `| 单元 | 执行方 | 依据 |` 三列表格（复杂方案引用 `Codex: <12-hex>`），结束回合，等用户回复 `批准 P<n>`。编程表须经对面厂商审查闭环（见 `skills/orchestration/plan-gate.md`）。
+2. 按 `skills/orchestration/delegation-card.md` 决策。无依赖调研与不相交异步 `scene=work` 默认并发；无 MCP 时用 `scripts/dispatch.mjs`。
+3. 并行 `swarm` 写前查 `skills/orchestration/lanes-swarm.md`（Git 仓用 `share`；非 Git 且无共享锁的不相交写可用 `inherit`）。

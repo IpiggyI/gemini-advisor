@@ -1,0 +1,38 @@
+{
+  "id": "prose-progress-ref",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "session": {
+    "timeline": [],
+    "receipts": [],
+    "pending": [],
+    "subreviews": [],
+    "in_flight": [],
+    "scope_versions": {},
+    "evidence_errors": [],
+    "cwd": "/ws"
+  },
+  "steps": [
+    {
+      "gate": "plan",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "args": {
+        "text": "Unit: fix 已完成\nPlan-ID: P1\n| 单元 | 执行方 | 依据 |\n| --- | --- | --- |\n| 检查 | 核查 | 核对 |"
+      }
+    },
+    {
+      "gate": "plan",
+      "expect": {
+        "decision": "deny",
+        "reason_code": "invalid_plan"
+      },
+      "args": {
+        "text": "Unit: broken who=self"
+      }
+    }
+  ]
+}

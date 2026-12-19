@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from test_gemini_adapter import git, init, write_rows
+from test_edit_gate import APPROVE, TABLE, reject, setup, transcript
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = REPO_ROOT / "plugins" / "gemini-advisor"
@@ -27,7 +27,6 @@ def run_hook(payload, home_dir):
 
 
 def session(repo):
-    write_rows(repo.parent / "transcript_full.jsonl", [dict(type="USER_INPUT", source="USER_EXPLICIT", content="fix")])
     return dict(conversationId="test", rootConversationId="test", cwd=str(repo), workspacePaths=[str(repo)],
                 transcriptPath=str(repo.parent / "transcript.jsonl"))
 
@@ -50,66 +49,53 @@ def denied(result, path):
     assert result["reason"].startswith("gemini-advisor command gate: ") and path in result["reason"], result
 
 
-def nested(repo):
-    child = init(repo / "modules" / "child repo")
+def obligations(repo):
     data = session(repo)
-    assert command(data, "git push")["decision"] == "allow"
-    subprocess.run([sys.executable, "-c", "open('cli.py', 'w').write('change')"], cwd=child, check=True)
-    cmd = 'Set-Location "modules/child repo"\r\ngit add cli.py\r\ngit commit -m "fix"'
-    denied(command(data, cmd), "child repo/cli.py")
-    stop = launch(data, "receipt-gate")
-    assert stop["decision"] == "continue" and "child repo/cli.py" in stop["reason"], stop
-    assert launch(dict(data, continuationActive=True), "receipt-gate") == {"decision": "allow"}
-    denied(command(data, cmd), "child repo/cli.py")
-    denied(command(data, 'GIT.EXE -C "modules/child repo" PuSh'), "child repo/cli.py")
-    denied(command(data, "node dispatch.mjs; sleep 1; git commit"), "do not poll")
-    missing = dict(data, transcriptPath=str(repo / "missing"))
-    assert command(missing, cmd, warning="Cannot read transcript")["decision"] == "allow"
-    tools = repo.parent / "tools"
-    tools.mkdir()
-    (tools / "python3").symlink_to(sys.executable)
-    assert command(data, cmd, PATH=str(tools), warning="Cannot collect session changes")["decision"] == "allow"
+    transcript(repo, TABLE, APPROVE)
+    for cmd in ("git commit -m fix", "git -C nested push", "git.exe PUSH"):
+        denied(command(data, cmd), "src/api/")
+    args = dict(ServerName="gemini-advisor_codex", ToolName="advisor_review")
+
+    def mcp(value, **fields):
+        return launch(dict(data, toolCall=dict(name="call_mcp_tool", args=value), **fields), "command-gate")
+
+    reject(repo, "d")
+    assert mcp(args) == {"decision": "allow"}
+    reject(repo, "e")
+    denied(mcp(args), "Stop patching")
+    denied(mcp(json.dumps(args)), "Stop patching")
+    denied(command(data, "git push"), "Stop patching")
+    for other in (dict(args, ServerName="other"), dict(args, ToolName="advisor_dispatch"), "{advisor_review"):
+        assert mcp(other, transcriptPath="missing") == {"decision": "allow"}
+    transcript(repo, TABLE, APPROVE, "豁免验收")
+    assert command(data, "git commit") == {"decision": "allow"}
 
 
-def snapshots(repo):
-    path = repo / "app.py"
-    path.write_text("base")
-    git(repo, "add", "app.py")
-    git(repo, "commit", "-qm", "base")
-    data = session(repo)
-    assert command(data, "git commit")["decision"] == "allow"
-    path.write_text("submitted")
-    oid = git(repo, "hash-object", "app.py")
-    entry = dict(base=git(repo, "rev-parse", "HEAD"), files={"app.py": dict(worktree=oid, index=None)})
-    receipt = dict(scene="review", error_class="complete", verdict="ACCEPT", blocking_count=0,
-                   coverage_snapshot={"repos": {repo.resolve().as_posix(): entry}})
-    path.write_text("during review")
-    receipts = repo / ".gemini-advisor/receipts"
-    receipts.mkdir()
-    (receipts / "review.json").write_text(json.dumps(receipt))
-    result = command(data, "git CoMmIt")
-    denied(result, "app.py")
-    assert "stage them fully" not in result["reason"], result
-    git(repo, "add", "app.py")
-    path.write_text("submitted")
-    result = command(data, "git commit")
-    denied(result, "app.py")
-    assert "stage them fully" in result["reason"], result
-    git(repo, "add", "app.py")
-    assert command(data, "git commit")["decision"] == "allow"
-    assert launch(data, "receipt-gate") == {"decision": "allow"}
-    path.write_text("after review")
-    denied(command(data, "git commit"), "app.py")
+def launcher_runtime(tmp):
+    fallback = Path(tmp) / "python"
+    fallback.symlink_to(sys.executable)
+    payload = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "node dispatch.mjs; sleep 1"}}})
+    def run():
+        return subprocess.run(["/bin/sh", RUNNER_SH, "command-gate"], input=payload,
+                              capture_output=True, text=True, env={"PATH": tmp})
+
+    assert json.loads(run().stdout)["decision"] == "deny"
+    first = Path(tmp) / "python3"
+    first.symlink_to("/bin/false")
+    result = run()
+    assert result.returncode == 1 and not result.stdout, result
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
+        launcher_runtime(tmp)
         home = Path(tmp) / "home"
 
         assert run_hook("not json", home) == {"decision": "allow"}
 
         hooks = json.loads((PLUGIN_ROOT / "hooks.json").read_text(encoding="utf-8"))
-        assert hooks["command-gate"]["PreToolUse"][0]["matcher"] == "^run_command$"
+        assert "read-gate" not in json.dumps(hooks)
+        assert hooks["command-gate"]["PreToolUse"][0]["matcher"] == "^(?:run_command|call_mcp_tool)$"
         mcp = {
             "conversationId": "c1",
             "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "gemini-advisor_codex", "ToolName": "advisor_doctor"}},
@@ -178,11 +164,9 @@ def main():
                 assert result.stderr == b""
 
         assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
-    for case in (nested, snapshots):
-        with tempfile.TemporaryDirectory() as tmp:
-            case(init(Path(tmp) / "repo"))
-    print("PASS nested commit, continuation, coverage snapshots, partial staging and fallback")
-    print("PASS all command-gate assertions (MCP passthrough, poll block, pipe/quote allow, sh fast-path)")
+    with tempfile.TemporaryDirectory() as tmp:
+        obligations(setup(tmp))
+    print("PASS command-gate registration, polling, shell filter, commit and review cap")
 
 
 if __name__ == "__main__":

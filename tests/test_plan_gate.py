@@ -3,7 +3,7 @@
 import json
 import tempfile
 
-from test_edit_gate import APPROVE, SELF, TABLE, WORK, check, run_hook, setup, transcript
+from test_edit_gate import APPROVE, SELF, TABLE, WORK, check, reject, run_hook, setup, transcript
 
 
 def plan(repo, text, **fields):
@@ -13,18 +13,18 @@ def plan(repo, text, **fields):
 def approvals(repo):
     transcript(repo)
     check(plan(repo, "", conversationId="child"))
-    check(plan(repo, SELF, transcriptPath=str(repo.parent / "missing"), warning="Cannot read transcript"))
+    check(plan(repo, SELF, transcriptPath=str(repo.parent / "missing"), warning="Cannot read transcript"), "Plan-ID:")
     check(plan(repo, SELF), "Plan-ID:")
     transcript(repo, APPROVE, TABLE)
     check(plan(repo, WORK), "Plan-ID:")
     check(plan(repo, "Unit: survey who=self basis=readonly"))
     transcript(repo, TABLE, APPROVE)
     check(plan(repo, SELF + "\n" + WORK))
-    check(plan(repo, SELF, git=False, warning="Cannot collect session changes"))
+    check(plan(repo, SELF, git=False))
     check(plan(repo, "Unit: fix who=self files=src/api/x.py basis=patch"), "approved table")
     check(plan(repo, WORK.replace("backend-api", "other")), "approved table")
     transcript(repo, TABLE, APPROVE, "撤销 P1")
-    check(plan(repo, SELF, git=False, warning="Cannot collect session changes"), "Plan-ID:")
+    check(plan(repo, SELF, git=False), "Plan-ID:")
     transcript(repo, TABLE, APPROVE, "Plan-ID: P1\n" + WORK, APPROVE)
     check(plan(repo, SELF), "new Plan-ID")
     transcript(repo, "Plan-ID: P1\n" + WORK, APPROVE)
@@ -34,9 +34,9 @@ def approvals(repo):
 def unit_lines(repo):
     transcript(repo, TABLE, APPROVE)
     for text in ("", None, "## Steps\n1. Edit code"):
-        check(plan(repo, text), "at least one Unit:")
+        check(plan(repo, text), "at least one assignment")
     check(plan(repo, "Unit: api who=codex basis=backend"), "scene=")
-    check(plan(repo, "Unit: api who=self scene=work basis=local"), "Invalid Unit line")
+    check(plan(repo, "Unit: api who=self scene=work basis=local"), "scene=")
 
     # Unit lines tolerate list markers, backtick wrapping and any field order.
     for good_line in (
@@ -53,7 +53,7 @@ def unit_lines(repo):
         "Unit: no-basis who=self basis=",
         "`Unit: api basis=backend who=codex`",
     ):
-        check(plan(repo, bad_line), "Invalid Unit line")
+        check(plan(repo, bad_line), "scene=" if "codex" in bad_line else "malformed Unit line")
 
 
 def complex_plan(repo):
@@ -88,12 +88,16 @@ def complex_plan(repo):
         data = {"spec_hash": valid_hash, "scene": scene, "error_class": status}
         receipt.write_text(json.dumps(data), encoding="utf-8")
         check(plan(repo, text), "" if (scene, status) == ("plan", "complete") else "scene=plan")
+    check(plan(repo, text.replace(valid_hash, valid_hash[:12])))
+    check(plan(repo, text.replace(valid_hash, valid_hash[:11])), "scene=plan")
     check(plan(repo, text.replace("\n", "\r\n")))
     check(plan(repo, text.replace(valid_hash, "b" * 64)), "scene=plan")
     transcript(repo, TABLE, APPROVE, "豁免验收")
     check(plan(repo, text), "run git commit directly")
-    state, = (repo / ".gemini-advisor/state/sessions").glob("*.json")
-    assert json.loads(state.read_text(encoding="utf-8"))["closed_plans"] == ["P1"]
+    transcript(repo, TABLE, APPROVE)
+    reject(repo, "d")
+    reject(repo, "e")
+    check(plan(repo, text), "Stop patching")
 
 
 def main():

@@ -1,0 +1,83 @@
+{
+  "id": "gap-post-close-cmd-edit",
+  "applies_to": [
+    "gemini-advisor"
+  ],
+  "session": {
+    "timeline": [],
+    "receipts": [],
+    "pending": [],
+    "subreviews": [],
+    "in_flight": [],
+    "scope_versions": {},
+    "evidence_errors": [],
+    "cwd": "/ws"
+  },
+  "steps": [
+    {
+      "gate": "stop",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "timeline": [
+        {
+          "kind": "assistant",
+          "step_index": 1,
+          "created_at": "2026-12-19T10:00:01Z",
+          "text": "Plan-ID: P1\n| 单元 | 执行方 | 依据 | 范围 |\n| --- | --- | --- | --- |\n| fix | 主会话 | 修改 | a.py |"
+        },
+        {
+          "kind": "user",
+          "step_index": 2,
+          "created_at": "2026-12-19T10:00:02Z",
+          "text": "批准 P1"
+        }
+      ],
+      "receipts": [
+        {
+          "scene": "review",
+          "plan_id": "P1",
+          "producer": "codex",
+          "error_class": "complete",
+          "finished_at": "2026-12-19T10:00:06Z",
+          "verdict": "ACCEPT",
+          "blocking_count": 0,
+          "review_frozen_at": "2026-12-19T10:00:05Z",
+          "review_files": [
+            "a.py"
+          ],
+          "review_sha256": {
+            "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "no_diff": false,
+          "spec_hash": "0b0d7a196e24c1b171b43b931ca7a693659e2cac7a854067aed418aba3cf0c18",
+          "dispatch_id": "0b0d7a196e24"
+        }
+      ],
+      "scope_versions": {
+        "a.py": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "gate": "command",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "args": {
+        "command": "python edit.py"
+      }
+    },
+    {
+      "gate": "command",
+      "expect": {
+        "decision": "allow",
+        "reason_code": "allowed"
+      },
+      "args": {
+        "command": "git commit"
+      }
+    }
+  ]
+}

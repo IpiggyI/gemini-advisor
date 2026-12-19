@@ -132,29 +132,6 @@ def fake_git(directory, exit_code=0):
     )
 
 
-def fake_git_sequence(directory, calls):
-    """Successive `git status --porcelain` results as (exit_code, stdout) pairs."""
-    write_executable(
-        directory,
-        "git",
-        """#!/usr/bin/env python3
-import sys
-from pathlib import Path
-calls = %s
-if "rev-parse" in sys.argv:
-    print(sys.argv[2])
-    raise SystemExit(0)
-counter = Path(__file__).with_name(".git-status-count")
-n = int(counter.read_text()) if counter.exists() else 0
-counter.write_text(str(n + 1))
-code, stdout = calls[n] if n < len(calls) else calls[-1]
-if stdout:
-    sys.stdout.write(stdout if stdout.endswith("\\n") else stdout + "\\n")
-raise SystemExit(code)
-""" % json.dumps(list(calls)),
-    )
-
-
 def fake_codex(directory):
     write_executable(
         directory,
@@ -205,6 +182,8 @@ if os.environ.get("REPORT_PRE_SESSION_FAILURE"):
     raise SystemExit(1)
 prompt = sys.stdin.read()
 Path(os.environ["PROMPT_LOG"]).write_text(prompt)
+if os.environ.get("WRITE_FILE"):
+    Path(os.environ["WRITE_FILE"]).write_text("modified")
 print(json.dumps({"type": "thread.started", "thread_id": "report-session"}))
 for text in json.loads(os.environ.get("REPORT_CHUNKS", '["intermediate message", "Report findings."]')):
     print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": text}}))
@@ -316,7 +295,7 @@ def routing_fixture(tmp):
     }
 
 
-def check_routing(invoke, env):
+def check_routing(invoke, env, *, schema=False):
     model = "gpt-6.3-astra"
     other = "provider/v2:new_model-1.0"
     calls = Path(env["CALL_LOG"])
@@ -343,12 +322,12 @@ def check_routing(invoke, env):
         calls.unlink()
         spawns.unlink()
 
-    check_invalid_routes(invoke, model, other)
+    check_invalid_routes(invoke, model, other, schema=schema)
     assert not spawns.exists() and not calls.exists()
     assert not list(Path(env["TMPDIR"]).glob("gemini-advisor-diff-*.diff"))
 
 
-def check_invalid_routes(invoke, model, other):
+def check_invalid_routes(invoke, model, other, *, schema=False):
     for overrides, dial in (({"model": other}, f"{other}[medium]"), ({"effort": "low"}, f"{model}[low]"),
                             ({"effort": "xhigh"}, f"{model}[xhigh]"), ({"effort": "ultra"}, f"{model}[ultra]")):
         error = invoke(overrides)
@@ -361,7 +340,8 @@ def check_invalid_routes(invoke, model, other):
     ):
         for value in values:
             error = invoke({key: value})
-            assert error == message, (key, value, error)
+            expected = f"{key} must be string" if schema and not isinstance(value, str) else message
+            assert error == expected, (key, value, error)
     error = invoke({"effort": "low", "escalate_reason": "  "})
     assert error == "escalate_reason must be a non-empty string when supplied.", error
 
@@ -487,10 +467,10 @@ def case_report_and_implement_modes():
         ("report", ["scope.txt"], 0, False, False, "complete"),
         ("report", [], 0, True, False, "complete"),
         ("report", [], 0, False, True, "complete"),
-        ("report", [], 0, False, False, "unexpected_diff"),
+        ("report", ["scope.txt"], 0, False, False, "unexpected_diff"),
         ("report", [], 1, False, False, "complete"),
         ("report", [], 0, False, False, "verification_failed"),
-        ("report", [], 0, False, False, "verification_diff"),
+        ("report", ["changed"], 0, False, False, "verification_diff"),
         ("implement", [], 0, False, False, "complete"),
         (None, [], 0, False, False, "complete"),
         ("implement", ["owned.txt"], 0, False, False, "no_diff"),
@@ -502,10 +482,6 @@ def case_report_and_implement_modes():
             bin_dir.mkdir()
             fake_report_cli(bin_dir)
             fake_git(bin_dir, git_exit)
-            if expected == "unexpected_diff":
-                fake_git_sequence(bin_dir, [(0, ""), (0, " M scope.txt")])
-            elif expected == "verification_diff":
-                write_executable(bin_dir, "git", '#!/bin/sh\nif [ -f "$2/changed" ]; then echo "?? changed"; fi\nexit 0\n')
             runner = copy_runner(tmp, "run-codex.mjs")
             cwd = Path(tmp) / "work"
             cwd.mkdir()
@@ -529,6 +505,7 @@ def case_report_and_implement_modes():
             result, receipt = run_runner(
                 runner, cwd, spec, bin_dir,
                 {"CALL_LOG": str(call_log), "PROMPT_LOG": str(prompt_log),
+                 "WRITE_FILE": "scope.txt" if files == ["scope.txt"] and expected == "unexpected_diff" else "",
                  "REPORT_PRE_SESSION_FAILURE": "1" if pre_session_failure else ""},
                 pending=True,
             )
@@ -681,11 +658,11 @@ def case_empty_report():
                     bin_dir.mkdir()
                     fake_report_cli(bin_dir)
                     fake_git(bin_dir)
-                    if dirty:
-                        write_executable(bin_dir, "git", "#!/bin/sh\necho ' M scope.txt'\n")
                     runner = copy_runner(tmp, "run-codex.mjs")
                     cwd = Path(tmp) / "work"
                     cwd.mkdir()
+                    if dirty:
+                        (cwd / "scope.txt").write_text("existing")
                     spec = base_spec()
                     if mode is not None:
                         spec["mode"] = mode
@@ -702,15 +679,14 @@ def case_empty_report():
                     if mode == "report":
                         expected = "complete" if text.strip() else "empty_report"
                     assert receipt["error_class"] == expected, receipt
-                    if dirty:
-                        assert receipt["dirty_baseline"] is True
+                    assert receipt["dirty_baseline"] is None
                     assert receipt["report"] == (text if mode == "report" else None), receipt
                     assert (result.returncode == 0) == (expected == "complete"), result.stderr
                     pending_path = cwd / ".gemini-advisor" / "pending" / "job.json"
                     assert pending_path.exists() == (expected != "complete")
                     receipt_path = cwd / ".gemini-advisor" / "receipts" / (receipt["spec_hash"] + ".json")
                     assert json.loads(receipt_path.read_text()) == receipt
-    print("ASSERT empty_report: absent/empty/whitespace rejected; dirty_baseline skips unexpected_diff")
+    print("ASSERT empty_report: absent/empty/whitespace rejected; unrelated files ignored")
 
 
 def case_schema_defaults_and_validation():
@@ -894,12 +870,11 @@ def case_unavailable_receipt_fields():
 
 
 def case_no_diff_and_git_status_failed():
-    for git_exit, expected in ((0, "no_diff"), (1, "git_status_failed")):
+    for expected in ("no_diff", "git_status_failed"):
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir = Path(tmp) / "bin"
             bin_dir.mkdir()
             fake_codex(bin_dir)
-            fake_git(bin_dir, git_exit)
             runner = copy_runner(tmp, "run-codex.mjs")
             cwd = Path(tmp) / "work"
             cwd.mkdir()
@@ -907,17 +882,22 @@ def case_no_diff_and_git_status_failed():
                 "CALL_LOG": str(Path(tmp) / "calls"),
                 "PROMPT_LOG": str(Path(tmp) / "prompt"),
             }
+            if expected == "git_status_failed":
+                (cwd / "owned.txt").write_text("locked")
+                (cwd / "owned.txt").chmod(0)
             _, receipt = run_runner(
                 runner,
                 cwd,
                 base_spec(files=["owned.txt"]),
                 bin_dir,
                 env,
-                pending=git_exit == 0,
+                pending=True,
             )
             assert receipt["error_class"] == expected
-            assert isinstance(receipt["end_to_close_ms"], int)
+            assert (cwd / ".gemini-advisor/pending/job.json").exists()
+            assert "delete" not in receipt["next_action"]
             if expected == "no_diff":
+                assert isinstance(receipt["end_to_close_ms"], int)
                 assert (cwd / ".gemini-advisor" / "pending" / "job.json").is_file()
                 print("ASSERT no_diff: pending_spec=preserved")
 
@@ -1429,84 +1409,36 @@ def case_idle_and_wall_deadlines():
     print("ASSERT resume-silent-exit: elapsed=%.2f preparation_stalled" % elapsed)
 
 
-def case_dirty_baseline():
-    dirty = " M scope.txt"
-
-    def run_case(spec, git_calls, extra_env=None):
-        with tempfile.TemporaryDirectory() as tmp:
-            bin_dir = Path(tmp) / "bin"
-            bin_dir.mkdir()
-            fake_report_cli(bin_dir)
-            fake_git_sequence(bin_dir, git_calls)
-            runner = copy_runner(tmp, "run-codex.mjs")
-            cwd = Path(tmp) / "work"
-            cwd.mkdir()
-            env = {
-                "CALL_LOG": str(Path(tmp) / "calls"),
-                "PROMPT_LOG": str(Path(tmp) / "prompt"),
-            }
-            if extra_env:
-                env.update(extra_env)
-            return run_runner(runner, cwd, spec, bin_dir, env)
-
-    result, receipt = run_case(base_spec(mode="report", verification=[]), [(0, dirty), (0, dirty)])
-    assert result.returncode == 0, result.stderr
-    assert receipt["error_class"] == "complete", receipt
-    assert receipt["dirty_baseline"] is True
-    assert receipt["changed_files"] == ["scope.txt"]
-
-    _, receipt = run_case(base_spec(mode="report", verification=[]), [(0, dirty), (0, "")])
-    assert receipt["error_class"] == "complete", receipt
-    assert receipt["dirty_baseline"] is True
-    assert receipt["changed_files"] == []
-
-    result, receipt = run_case(base_spec(mode="report", verification=[]), [(0, ""), (0, dirty)])
-    assert result.returncode != 0
-    assert receipt["error_class"] == "unexpected_diff", receipt
-    assert receipt["dirty_baseline"] is False
-    assert receipt["changed_files"] == ["scope.txt"]
-
-    _, receipt = run_case(base_spec(mode="report", verification=[]), [(1, ""), (0, "")])
-    assert receipt["error_class"] == "complete", receipt
-    assert receipt["dirty_baseline"] is None
-
-    result, receipt = run_case(base_spec(mode="report", verification=[]), [(1, ""), (0, dirty)])
-    assert receipt["error_class"] == "unexpected_diff", receipt
-    assert receipt["dirty_baseline"] is None
-
-    result, receipt = run_case(base_spec(mode="report", verification=[]), [(0, ""), (1, "")])
-    assert result.returncode == 0, result.stderr
-    assert receipt["error_class"] == "complete", receipt
-    assert receipt["dirty_baseline"] is False
-
-    _, receipt = run_case(base_spec(mode="report", verification=[]), [(1, ""), (1, "")], {"REPORT_CHUNKS": json.dumps([])})
-    assert receipt["error_class"] == "empty_report", receipt
-    assert receipt["dirty_baseline"] is None
-
-    _, receipt = run_case(base_spec(mode="report", verification=[]), [(0, dirty), (0, dirty)], {"REPORT_CHUNKS": json.dumps([])})
-    assert receipt["error_class"] == "empty_report", receipt
-    assert receipt["dirty_baseline"] is True
-    assert receipt["changed_files"] == ["scope.txt"]
-
-    files = ["src/", "owned.txt", "src/"]
-    _, receipt = run_case(base_spec(mode="implement", files=files), [(0, dirty), (0, dirty)])
-    assert receipt["error_class"] == "complete", receipt
-    assert receipt["receipt_version"] == 1 and receipt["spec_files"] == files, receipt
-    assert receipt["dirty_baseline"] is True
-    assert receipt["changed_files"] == ["scope.txt"]
-
-    _, receipt = run_case(base_spec(mode="implement", files=["owned.txt"]), [(0, ""), (0, "")])
-    assert receipt["error_class"] == "no_diff", receipt
-    assert receipt["dirty_baseline"] is False
-
-    _, receipt = run_case(base_spec(mode="implement", files=["owned.txt"]), [(0, ""), (1, "")])
-    assert receipt["error_class"] == "git_status_failed", receipt
-    assert receipt["dirty_baseline"] is False
-
-    _, receipt = run_case(base_spec(mode="implement"), [(0, ""), (0, "")])
-    assert receipt["error_class"] == "complete", receipt
-    assert receipt["dirty_baseline"] is False
-    print("ASSERT dirty_baseline: report and implement scenarios verified")
+def case_scoped_digests():
+    with tempfile.TemporaryDirectory() as tmp:
+        bin_dir = Path(tmp) / "bin"
+        bin_dir.mkdir()
+        fake_report_cli(bin_dir)
+        runner = copy_runner(tmp, "run-codex.mjs")
+        cwd = Path(tmp) / "work"
+        cwd.mkdir()
+        env = {"CALL_LOG": str(Path(tmp) / "calls"), "PROMPT_LOG": str(Path(tmp) / "prompt")}
+        (cwd / "owned").write_text("existing")
+        (cwd / "deleted").write_text("old")
+        pending = cwd / ".gemini-advisor/pending/job.json"
+        spec = base_spec(files=["owned", "new", "deleted"], verification=["echo new > new && rm deleted"])
+        result, receipt = run_runner(runner, cwd, spec, bin_dir, {**env, "WRITE_FILE": "owned"}, pending=True)
+        assert result.returncode == 0 and receipt["error_class"] == "complete", receipt
+        assert not pending.exists() and receipt["changed_files"] == ["deleted", "new", "owned"]
+        assert receipt["dirty_baseline"] is None and receipt["review_files"] is None
+        assert "work_snapshot" not in receipt and "coverage_snapshot" not in receipt
+        report = base_spec(mode="report", files=["owned"], verification=["echo again > owned"])
+        _, receipt = run_runner(runner, cwd, report, bin_dir, env)
+        assert receipt["error_class"] == "unexpected_diff" and receipt["changed_files"] == ["owned"]
+        spec = base_spec(files=["owned"], verification=["chmod 000 owned"])
+        result, receipt = run_runner(runner, cwd, spec, bin_dir, env, pending=True)
+        assert result.returncode and receipt["error_class"] == "git_status_failed" and pending.exists(), receipt
+        spec = base_spec(mode="report")
+        target = cwd / ".gemini-advisor/receipts" / (hashlib.sha256(json.dumps(spec).encode()).hexdigest() + ".json")
+        target.mkdir()
+        result, _ = run_runner(runner, cwd, spec, bin_dir, env, pending=True)
+        assert result.returncode and "could not write receipt" in result.stderr and pending.exists(), result
+    print("ASSERT scoped digests: non-Git changes, report writes, read and receipt failures")
 
 
 def case_title():
@@ -2009,54 +1941,19 @@ def case_cooldown_force_and_diagnostics():
         finally:
             owned_diff.unlink(missing_ok=True)
 
-        # Verify collectReviewDiff skips symlinks outside workspace but fails loud on unreadable untracked files.
         diff_repo = Path(tmp) / "diffrepo"
         diff_repo.mkdir()
-        subprocess.run(["git", "init", "-q", str(diff_repo)], check=True)
-        outside_secret = Path(tmp) / "outside_secret.txt"
-        outside_secret.write_text("SECRET_OUTSIDE", encoding="utf-8")
-        (diff_repo / "escape.txt").symlink_to(outside_secret)
-        locked_dir = diff_repo / "locked"
-        locked_dir.mkdir()
-        (locked_dir / "file.txt").write_text("data", encoding="utf-8")
-        fake_git_dir = Path(tmp) / "fake_git_bin"
-        fake_git_dir.mkdir()
-        git_stub = fake_git_dir / "git"
-        git_stub.write_text(
-            "#!/bin/sh\n"
-            "for arg in \"$@\"; do\n"
-            "  if [ \"$arg\" = \"--others\" ]; then\n"
-            "    printf 'escape.txt\\0locked/file.txt\\0'\n"
-            "    exit 0\n"
-            "  fi\n"
-            "done\n"
-            "exec \"$REAL_GIT\" \"$@\"\n",
-            encoding="utf-8",
-        )
-        git_stub.chmod(0o755)
-        diff_env = {**os.environ, "REAL_GIT": shutil.which("git"), "PATH": f"{fake_git_dir}:{os.environ.get('PATH', '')}"}
-        sym_only_res = subprocess.run(
-            [NODE, "--input-type=module", "-e",
-             "import { collectReviewDiff } from %r;"
-             "const out = await collectReviewDiff({ diagnostic() {} }, %r, 'HEAD');"
-             "console.log(JSON.stringify(out));" % (str(common_mod), str(diff_repo))],
-            capture_output=True, text=True, env=diff_env,
-        )
-        assert sym_only_res.returncode == 0, sym_only_res.stderr
-        assert "SECRET_OUTSIDE" not in sym_only_res.stdout
-
-        if os.name == "posix" and hasattr(os, "geteuid") and os.geteuid() != 0:
-            locked_dir.chmod(0o000)
-            try:
-                err_diff = subprocess.run(
-                    [NODE, "--input-type=module", "-e",
-                     "import { collectReviewDiff } from %r;"
-                     "await collectReviewDiff({ diagnostic() {} }, %r, 'HEAD');" % (str(common_mod), str(diff_repo))],
-                    capture_output=True, text=True, env=diff_env,
-                )
-                assert err_diff.returncode != 0 and "cannot inspect untracked file locked/file.txt" in err_diff.stderr, (err_diff.returncode, err_diff.stderr)
-            finally:
-                locked_dir.chmod(0o755)
+        (diff_repo / "escape").symlink_to(Path(tmp))
+        (diff_repo / "locked").write_text("data")
+        (diff_repo / "locked").chmod(0)
+        for file, reason in (("escape/missing", "escapes workspace"), ("../outside", "escapes workspace"),
+                             ("locked", "Cannot read")):
+            result = subprocess.run(
+                [NODE, "--input-type=module", "-e", "import { collectReviewDiff } from %r;"
+                 "await collectReviewDiff({ diagnostic() {} }, %r, null, [%r]);" % (str(common_mod), str(diff_repo), file)],
+                capture_output=True, text=True,
+            )
+            assert result.returncode != 0 and reason in result.stderr, result
     print("ASSERT cooldown/force/diagnostics: cooldown short-circuit + --force + max_idle_ms + truncateMarkdown")
 
 
@@ -2069,7 +1966,7 @@ CASES = [
     ("runner owns verification list", case_runner_owns_verification_list),
     ("verification output log", case_verification_output_log),
     ("empty report", case_empty_report),
-    ("dirty baseline", case_dirty_baseline),
+    ("scoped digests", case_scoped_digests),
     ("spec title", case_title),
     ("real preamble files", case_real_preamble_files),
     ("schema defaults and validation", case_schema_defaults_and_validation),
