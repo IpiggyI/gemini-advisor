@@ -11,19 +11,19 @@ Antigravity 插件级 `SessionStart` 钩子，fail open。通过 stdin `conversa
 _Avoid_: 用环境变量 `ANTIGRAVITY_CONVERSATION_ID` 判断子代理；创建全盘 Git 基线或 `state/sessions/*.json`；随手跟踪或删除符号链接 / Windows junction。
 
 **plan gate（`hooks/plan-gate.py`）**:
-Antigravity 插件级 `PreToolUse(exit_plan_mode)` 钩子，fail open；豁免子代理。校验代码块外的标准三/四列 Markdown 分工表（或旧单行 `Unit:` 兼容声明）；若方案声明 `Plan: complex`（或复杂方案标记），同时校验四栏合并标题（「一致结论」「采纳增量」「代码核验排除项」「待拍板分歧」）以及已完成的 `scene=plan` `Codex: <12-64位hex>` 唯一前缀回执。已闭环表放行仅含只读或提交交接意图的方案，同一批准周期任一载体累计 2 次非 `ACCEPT` 裁决时硬拒。
+Antigravity 插件级 `PreToolUse(exit_plan_mode)` 钩子，fail open；豁免子代理。校验代码块外的标准三/四列 Markdown 分工表（或旧单行 `Unit:` 兼容声明）；若方案声明 `Plan: complex`（或复杂方案标记），同时校验四栏合并标题（「一致结论」「采纳增量」「代码核验排除项」「待拍板分歧」）以及已完成的 `scene=plan` `Codex: <12-64位hex>` 唯一前缀回执。核心返回 `no_approved_plan` 且宿主层确认轨迹可读、本回合无未批 `Plan-ID:` 表、无 `撤销` 口令且无活动 `work` 锁冲突时，放行单行无表 `who=self` 小改交接；已闭环表放行仅含只读或提交交接意图的方案，同一批准周期任一载体累计 2 次非 `ACCEPT` 裁决时硬拒。
 _Avoid_: 将普通单一文件改动强行升级为 `Plan: complex`；在规划态提前触发 `scene=work`；把声明包裹在代码块围栏内。
 
 **edit gate（`hooks/edit-gate.py`）**:
-Antigravity 插件级 `PreToolUse(write_file|edit_file)` 钩子，fail open。自动豁免子代理、工作区外路径、裸系统临时目录（不豁免临时盘符下的仓库子目录）、协调件目录以及通用外部运行标记正则 `^\.[a-z0-9-]+-advisor/running/[0-9a-f]{64}\.json$`。交付物编辑须存在已获 `批准 P<n>` 且含 `self` 编程单元的当前表；在途 `work` 契约的 `spec_files` 与未完成委派路径受锁定，完工后释放进入 R3 修补。未获批、无 `self` 单元或累计 2 次非 `ACCEPT` 裁决时持续拒绝。
-_Avoid_: 恢复每条消息只拒一次的首拒锁；扫描 `PLANNER_RESPONSE.thinking` 放行写入；在随包代码中写入外部插件目录字面量。
+Antigravity 插件级 `PreToolUse(write_file|edit_file)` 钩子，fail open。自动豁免子代理、工作区外路径、裸系统临时目录（不豁免临时盘符下的仓库子目录）、协调件目录以及通用外部运行标记正则 `^\.[a-z0-9-]+-advisor/running/[0-9a-f]{64}\.json$`。交付物编辑须存在已获 `批准 P<n>`（支持小写 `p` 及整条消息纯 `批准` / `豁免，批准`）且含 `self` 编程单元的当前表；核心返回 `no_approved_plan` 时，若宿主层确认轨迹可读、本回合无未批 `Plan-ID:` 表、无 `撤销` 口令、不撞任何有效活动 `work` 锁且存在合格单行无表 `who=self` 小改声明（或已返回成功结果的 `exit_plan_mode` 交接），允许放行。在途 `work` 契约的 `spec_files` 与未完成委派路径受锁定，完工后释放进入 R3 修补。未获批、无 `self` 单元或累计 2 次非 `ACCEPT` 裁决时持续拒绝。
+_Avoid_: 恢复每条消息只拒一次的首拒锁；扫描 `PLANNER_RESPONSE.thinking` 放行写入；在随包代码中写入外部插件目录字面量；将 `exit_plan_mode` 入参灌入核心 `timeline`。
 
 **command gate（`hooks/command-gate.py`）**:
 Antigravity 插件级 `PreToolUse(run_command|call_mcp_tool)` 钩子，异常时放行。`run-hook.sh` 与 `run-hook.cmd`（Win32 `findstr /i` 临时文件快筛）先过滤，再拦下 `sleep`/`while`/`until`/`pgrep` 轮询包装、未闭环或达审查上限时的 `git commit`/`push`，以及任一载体累计 2 次非 `ACCEPT` 裁决后的后续 `advisor_review` MCP 调用。
 _Avoid_: 阻断常规 `swarm`/`post_message` 调用；拦下不含运行器脚本或提交动作的普通命令；在 Windows `run-hook.cmd` 启动 `node.exe` 或展开不可信 JSON 为批处理变量。
 
 **receipt gate（`hooks/receipt-gate.py`）**:
-Antigravity 插件级 `Stop` 钩子，fail open。存在活跃审查子代理或新鲜（`< 180s`）运行中异步任务且无失联待办时返回 `allow` 允许挂起等待；否则在存在失联待办、不可读审查证据、未闭环批准周期或累计 2 次非 `ACCEPT` 裁决时返回 `continue`（保留 `continuationActive` 与非 `NO_TOOL_CALL` 一次续跑保护）。
+Antigravity 插件级 `Stop` 钩子，fail open。存在活跃审查子代理或新鲜（`< 180s`）运行中异步任务且无失联待办时返回 `allow` 允许挂起等待；否则在存在失联待办、不可读审查证据、未闭环批准周期或任一载体累计 2 次非 `ACCEPT` 裁决时返回 `continue`（保留 `continuationActive` 与非 `NO_TOOL_CALL` 一次续跑保护）。
 _Avoid_: 在 `USER_CANCELED` 或 `ERROR` 终止态拦截；沿用不存在的 `claude-plugin` 或 `.fable-advisor/` 路径；在等待审查子代理回报时死循环阻断。
 
 **`read-gate.py`（已下线）**:
@@ -40,7 +40,7 @@ _Avoid_: 与机械脚本门禁混淆；写成按文件行数或步数触发。
 _Avoid_: 重新启用 0.3.0 的三角色 × 三档 `Route: role=... tier=... dial=...` 语法（已退役：`route gate`、`explorer`/`worker`/`advisor` 角色池、档位 `mainstay`/`crux`/`rescue`、`姿态`/`posture`、`架构师`/`architect`、`填充表`、`定位/segment`、`lanes-agy.md`）。
 
 **判断卡（`delegation-card.md`）**:
-`SessionStart` 在父会话注入表格规范、并发默认、五项决策门、对面厂商审查入口和用户覆写原话（`orchestrate throughout` / `do it yourself this time`）。无依赖调研默认同回合并发 `research`（显式 `Model="flash"`、`Role` 写明任务意图），文件不相交的后端工作默认并发异步 `scene=work`。常驻规则见 `rules/AGENTS.md`。
+`SessionStart` 在父会话注入反形式主义两问（值得一次车道级派发吗、不经跨厂商评审是否可能出问题；拿不准则亮表）、单行小改声明示例、表格规范、五项决策门、对面厂商审查入口和用户覆写原话（`orchestrate throughout` / `do it yourself this time`）。无依赖调研默认同回合并发 `research`（显式 `Model="flash"`、`Role` 写明任务意图），派车道划算时文件不相交的后端工作默认并发异步 `scene=work`。常驻规则见 `rules/AGENTS.md`。
 _Avoid_: 在判断卡重复运行器手册或突破 `tests/test_context_budget.py` 的单文件与总预算。
 
 **Codex 四场景（`plan`、`check`、`work`、`review`）与 Gemini 评审拨盘**:

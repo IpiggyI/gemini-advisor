@@ -21,7 +21,20 @@ EXEMPT_DIR_PREFIXES = (
     ".scratch/", ".memory/", ".gemini-advisor/", ".trellis/", "docs/adr/", "docs/agents/",
 )
 EXEMPT_ROOT_FILES = ("context.md", "agents.md", "gemini.md")
-_COMMAND = re.compile(r"(?<!\w)(?:(批准|撤销)[ \t]*(P[0-9]+)|(豁免验收))(?!\w)")
+_SHORT_MSG = re.compile(
+    r"^(?:[ \t]*\r?\n)*[ ]{0,3}(?:(豁免(?:验收)?)(?:[ \t,，;；、]+(批准)(?:[ \t]*([Pp][0-9]+))?)?"
+    r"|(批准)(?:[ \t]*([Pp][0-9]+))?|(撤销)[ \t]*([Pp][0-9]+))[。！!.]?[ \t]*(?:\r?\n[ \t]*)*$"
+)
+_EXPLICIT_CMD = re.compile(r"(?:(批准|撤销)[ \t]*([Pp][0-9]+)|(豁免验收))")
+_EXPLICIT_ATOM = r"(?:(?:批准|撤销)[ \t]*[Pp][0-9]+|豁免验收)"
+_LINE_CMDS = re.compile(rf"^{_EXPLICIT_ATOM}(?:[ \t,，;；。！!、]+{_EXPLICIT_ATOM})*[。！!.]?$")
+_LEADING_CMDS = re.compile(rf"^({_EXPLICIT_ATOM}(?:[ \t,，;；。！!、]+{_EXPLICIT_ATOM})*)[,，;；。！!、]")
+_FENCE_LIST_PREFIX = re.compile(r"^(?:(?:[-*+]|\d+[.)]|#{1,6})\s+)+")
+_FENCE_OPEN = re.compile(r"^(`{3,})[^`]*$|^(~{3,}).*$")
+_QUOTED_SPAN = re.compile(
+    r"(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|\"(?:\\.|[^\"\\])*\"|(?<!\w)'(?:\\.|[^'\\])*'(?!\w)"
+)
+_PAIR_QUOTES = {"「": "」", "『": "』", "“": "”", "‘": "’"}
 
 
 def is_coordination_relpath(path):
@@ -201,8 +214,93 @@ def parse_plans(text):
     return [{"id": key, **_parse(lines)} for key, lines in tables]
 
 
+def _strip_quote_prefix(raw, max_depth=None):
+    rest, depth = raw, 0
+    while max_depth is None or depth < max_depth:
+        m = re.match(r"^[ \t]*>[ \t]?", rest)
+        if not m:
+            break
+        rest = rest[m.end():]
+        depth += 1
+    return depth, rest
+
+
+def _mask_fences(text):
+    out, fence, quote_depth, max_indent = [], None, 0, 3
+    for raw in text.splitlines():
+        if fence:
+            depth, rest = _strip_quote_prefix(raw, quote_depth)
+            indent = len(rest) - len(rest.lstrip(" "))
+            close = rest[indent:].rstrip(" \t")
+            if (depth == quote_depth and indent <= max_indent and not rest.startswith("\t")
+                    and close.startswith(fence) and not close.strip(fence[0])):
+                fence = None
+            out.append("\x00")
+            continue
+        depth, rest = _strip_quote_prefix(raw)
+        opener = _FENCE_LIST_PREFIX.sub("", rest.lstrip(" \t"))
+        marker = _FENCE_OPEN.match(opener)
+        if marker:
+            fence, quote_depth = marker[1] or marker[2], depth
+            max_indent = (len(rest) - len(opener)) + 3 if rest.lstrip(" \t") != opener else 3
+            out.append("\x00")
+        else:
+            out.append(raw)
+    return "\n".join(out)
+
+
+def _mask_quotes(text):
+    masked = _QUOTED_SPAN.sub(lambda m: "\n".join("\x00" for _ in m[0].split("\n")), text)
+    out, stack = [], []
+    for ch in masked:
+        if ch in _PAIR_QUOTES:
+            stack.append(_PAIR_QUOTES[ch])
+            out.append("\x00")
+        elif stack and ch == stack[-1]:
+            stack.pop()
+            out.append("\x00")
+        elif stack:
+            out.append("\n" if ch == "\n" else "\x00")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _extract_explicit(segment):
+    return [(m[1] or m[3], m[2].upper() if m[2] else None) for m in _EXPLICIT_CMD.finditer(segment)]
+
+
 def parse_commands(text):
-    return [(m[1] or m[3], m[2]) for m in _COMMAND.finditer(text)]
+    if not isinstance(text, str):
+        return []
+    short = _SHORT_MSG.fullmatch(text)
+    if short:
+        commands = []
+        if short[1]:
+            commands.append(("豁免验收", None))
+        if short[2]:
+            commands.append(("批准", short[3].upper() if short[3] else None))
+        elif short[4]:
+            commands.append(("批准", short[5].upper() if short[5] else None))
+        elif short[6]:
+            commands.append(("撤销", short[7].upper()))
+        return commands
+    commands, seen_content = [], False
+    for raw in _mask_quotes(_mask_fences(text)).splitlines():
+        if not raw.strip():
+            continue
+        is_first = not seen_content
+        seen_content = True
+        if raw[0].isspace():
+            continue
+        line = raw.rstrip()
+        if _LINE_CMDS.fullmatch(line):
+            commands.extend(_extract_explicit(line))
+        elif is_first:
+            lead = _LEADING_CMDS.match(line)
+            if lead:
+                commands.extend(_extract_explicit(lead[1]))
+    return commands
 
 
 def _time(value):
@@ -270,7 +368,8 @@ def _history(timeline, windows=False):
                     cycle['revoked_event'] = event
                     if current['id'] == key:
                         current['approval'] = None
-            elif (current and current['id'] == key and not current['duplicate'] and current['valid']
+            elif (verb == '批准' and current and (key is None or current['id'] == key)
+                  and not current['duplicate'] and current['valid']
                   and not current['invalid'] and not current['approval'] and _order(event) > _order(current['shown'])):
                 current['approval'] = event
                 cycles.append(current.copy())

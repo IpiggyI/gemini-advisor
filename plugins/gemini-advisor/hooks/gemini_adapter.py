@@ -183,17 +183,267 @@ def _events(row, data, waiting, logs):
             yield response
 
 
-def _timeline(data, logs):
+def _small_edit_unit(text):
+    if not isinstance(text, str) or not text.strip():
+        return None
+    visible = list(gate_core._visible_lines(text))
+    if gate_core.parse_plans(text):
+        return None
+    if gate_core._COMPLEX.search('\n'.join(line for _, line in visible)):
+        return None
+    matches = []
+    for _, line in visible:
+        if '|' in line:
+            header = [c.strip().lower() for c in line.strip('|').split('|')]
+            if header[:3] in (['单元', '执行方', '依据'], ['unit', 'who', 'basis']):
+                return None
+        match = gate_core.UNIT_LINE_PREFIX_RE.match(line)
+        if match:
+            matches.append(match)
+    if len(matches) != 1:
+        return None
+    keys = [m.group(1) for m in gate_core.UNIT_FIELD_RE.finditer(matches[0][2])]
+    if len(keys) != len(set(keys)):
+        return None
+    parsed = gate_core.parse_unit_lines(text)
+    if parsed['invalid'] or len(parsed['valid']) != 1:
+        return None
+    unit = parsed['valid'][0]
+    if not gate_core._self(unit) or unit['scene'] is not None:
+        return None
+    return unit
+
+
+def _note_small_edit_unit(state, unit):
+    if unit is None:
+        return
+    if state['declared_unit'] is None:
+        state['declared_unit'] = unit
+    elif (unit['name'], tuple(unit['files'])) != (
+        state['declared_unit']['name'], tuple(state['declared_unit']['files'])
+    ):
+        state['multiple_units'] = True
+        state['confirmed_unit'] = None
+
+
+def _parse_char_class(body):
+    neg = body.startswith('!')
+    if neg:
+        body = body[1:]
+    ranges = []
+    i, n = 0, len(body)
+    while i < n:
+        if i + 2 < n and body[i + 1] == '-':
+            lo, hi = ord(body[i]), ord(body[i + 2])
+            if lo <= hi:
+                ranges.append((lo, hi))
+            i += 3
+        else:
+            code = ord(body[i])
+            ranges.append((code, code))
+            i += 1
+    return neg, ranges
+
+
+def _in_ranges(code, ranges):
+    return any(lo <= code <= hi for lo, hi in ranges)
+
+
+def _classes_intersect(left, right):
+    neg_a, ranges_a = left
+    neg_b, ranges_b = right
+    if neg_a and neg_b:
+        return True
+    if not neg_a and not neg_b:
+        return any(lo_a <= hi_b and lo_b <= hi_a for lo_a, hi_a in ranges_a for lo_b, hi_b in ranges_b)
+    pos, exc = (ranges_a, ranges_b) if not neg_a else (ranges_b, ranges_a)
+    merged = []
+    for lo, hi in sorted(exc):
+        if merged and lo <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        else:
+            merged.append((lo, hi))
+    for lo, hi in pos:
+        cur = lo
+        for e_lo, e_hi in merged:
+            if e_hi < cur:
+                continue
+            if e_lo > cur:
+                return True
+            cur = e_hi + 1
+            if cur > hi:
+                break
+        if cur <= hi:
+            return True
+    return False
+
+
+def _glob_tokens(pattern):
+    is_glob = '*' in pattern or '?' in pattern
+    if not is_glob:
+        tokens = [('lit', ch) for ch in pattern]
+        if pattern.endswith('/'):
+            tokens.append(('*', None))
+        return tokens
+    tokens, i, n = [], 0, len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch in ('*', '?'):
+            tokens.append((ch, None))
+            i += 1
+        elif ch == '[':
+            j = i + 1
+            if j < n and pattern[j] == '!':
+                j += 1
+            if j < n and pattern[j] == ']':
+                j += 1
+            while j < n and pattern[j] != ']':
+                j += 1
+            if j >= n:
+                tokens.append(('lit', '['))
+                i += 1
+            else:
+                tokens.append(('class', _parse_char_class(pattern[i + 1:j])))
+                i = j + 1
+        else:
+            tokens.append(('lit', ch))
+            i += 1
+    if pattern.endswith('/'):
+        tokens.append(('*', None))
+    return tokens
+
+
+def _token_intersects(left, right):
+    kind_a, val_a = left
+    kind_b, val_b = right
+    if kind_a == '?':
+        return kind_b != 'class' or _classes_intersect((True, []), val_b)
+    if kind_b == '?':
+        return kind_a != 'class' or _classes_intersect((True, []), val_a)
+    if kind_a == 'lit' and kind_b == 'lit':
+        return val_a == val_b
+    if kind_a == 'lit' and kind_b == 'class':
+        return _in_ranges(ord(val_a), val_b[1]) != val_b[0]
+    if kind_a == 'class' and kind_b == 'lit':
+        return _in_ranges(ord(val_b), val_a[1]) != val_a[0]
+    return _classes_intersect(val_a, val_b)
+
+
+def _glob_intersects(first, second):
+    left, right = _glob_tokens(first), _glob_tokens(second)
+    n, m = len(left), len(right)
+    if n * m > 100000:
+        return True
+    dp = [[False] * (m + 1) for _ in range(n + 1)]
+    dp[0][0] = True
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if not dp[i][j]:
+                continue
+            if i < n and left[i][0] == '*':
+                dp[i + 1][j] = True
+                if j < m and (right[j][0] == '*' or _token_intersects(('?', None), right[j])):
+                    dp[i][j + 1] = True
+            if j < m and right[j][0] == '*':
+                dp[i][j + 1] = True
+                if i < n and (left[i][0] == '*' or _token_intersects(('?', None), left[i])):
+                    dp[i + 1][j] = True
+            if i < n and j < m and left[i][0] != '*' and right[j][0] != '*' and _token_intersects(left[i], right[j]):
+                dp[i + 1][j + 1] = True
+    return dp[n][m]
+
+
+def _paths_overlap(first, second):
+    if gate_core._matches(first, [second]) or gate_core._matches(second, [first]):
+        return True
+    if not any(ch in first + second for ch in '*?'):
+        return False
+    return _glob_intersects(first, second)
+
+
+def _has_multiple_unit_lines(text):
+    if not isinstance(text, str) or not text.strip():
+        return False
+    return sum(1 for _, line in gate_core._visible_lines(text) if gate_core.UNIT_LINE_PREFIX_RE.match(line)) > 1
+
+
+def _observe_small_edit_turn(state, row, events, step_index, created_at=None):
+    user_events = [event for event in events if event['kind'] == 'user']
+    if user_events:
+        state['has_plan_table'] = False
+        state['confirmed_unit'] = None
+        state['declared_unit'] = None
+        state['multiple_units'] = False
+        state['pending_tools'].clear()
+        state['last_user_step'] = step_index
+        state['last_user_at'] = created_at
+        commands = [cmd for event in user_events for cmd in gate_core.parse_commands(event['text'])]
+        state['revoked_in_turn'] = any(verb == '撤销' for verb, _ in commands)
+        state['waived_in_turn'] = any(verb == '豁免验收' for verb, _ in commands)
+        return
+    row_type = row.get('type')
+    if row_type == 'PLANNER_RESPONSE':
+        content = row.get('content') or ''
+        if gate_core.parse_plans(content):
+            state['has_plan_table'] = True
+        content_unit = None
+        if content:
+            if _has_multiple_unit_lines(content):
+                state['multiple_units'] = True
+                state['confirmed_unit'] = None
+            content_unit = _small_edit_unit(content)
+            _note_small_edit_unit(state, content_unit)
+        calls = row.get('tool_calls') or []
+        exit_calls = [c for c in calls if isinstance(c, dict) and c.get('name') == 'exit_plan_mode']
+        if exit_calls:
+            state['pending_tools'].clear()
+            for call in calls:
+                if isinstance(call, dict) and call.get('name') == 'exit_plan_mode':
+                    plan_text = as_dict(call.get('args')).get('plan')
+                    if _has_multiple_unit_lines(plan_text):
+                        state['multiple_units'] = True
+                        state['confirmed_unit'] = None
+                    candidate = _small_edit_unit(plan_text)
+                    _note_small_edit_unit(state, candidate)
+                    state['pending_tools'].append(('exit', candidate))
+                else:
+                    state['pending_tools'].append(('other', None))
+        else:
+            state['pending_tools'].clear()
+            if content_unit is not None and not state['multiple_units']:
+                state['confirmed_unit'] = content_unit
+    elif state['pending_tools'] and row_type == 'GENERIC':
+        kind, candidate = state['pending_tools'].popleft()
+        if kind == 'exit':
+            content = str(row.get('content') or row.get('output') or row.get('response') or '')
+            succeeded = (
+                row.get('status') != 'ERROR'
+                and not row.get('error')
+                and 'Plan mode is off.' in content
+                and 'Encountered error' not in content
+            )
+            state['confirmed_unit'] = (
+                candidate if (succeeded and candidate is not None and not state['multiple_units']) else None
+            )
+
+
+def _timeline(data, logs, small_edit=None):
     if not data.get('transcriptPath'):
         return []
     path = _full(Path(data['transcriptPath']))
     waiting, timeline = deque(), []
     for index, row in enumerate(_rows(path)):
-        for event in _events(row, data, waiting, logs):
-            stamp = datetime.fromisoformat(row['created_at'].replace('Z', '+00:00'))
-            event.update(step_index=int(row.get('step_index', index)),
-                         created_at=stamp.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'))
+        step_index = int(row.get('step_index', index))
+        stamp = datetime.fromisoformat(row['created_at'].replace('Z', '+00:00'))
+        created_at = stamp.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+        row_events = list(_events(row, data, waiting, logs))
+        if small_edit is not None:
+            _observe_small_edit_turn(small_edit, row, row_events, step_index, created_at)
+        for event in row_events:
+            event.update(step_index=step_index, created_at=created_at)
             timeline.append(event)
+    if small_edit is not None:
+        small_edit['transcript_ok'] = True
     return timeline
 
 
@@ -246,9 +496,24 @@ def _verdict(review, message):
             review['parse_error'] = str(error)
 
 
-def _read_review(review, uri, finished):
+def _record_finish_time(store, agent_id, raw_stamp):
+    if store is None or not agent_id or not isinstance(raw_stamp, str) or not raw_stamp.strip():
+        return
+    try:
+        stamp = datetime.fromisoformat(raw_stamp.replace('Z', '+00:00'))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        normalized = stamp.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+        prev = store.get(agent_id)
+        if prev is None or gate_core._time(normalized) > gate_core._time(prev):
+            store[agent_id] = normalized
+    except ValueError:
+        return
+
+
+def _read_review(review, uri, finished, finished_times=None):
     recent = time.time() - datetime.fromisoformat(review['created_at'].replace('Z', '+00:00')).timestamp() < FRESH_SECONDS
-    last, error = None, None
+    last, last_stamp, error = None, None, None
     try:
         path = _log_path(uri)
         recent = recent or time.time() - path.stat().st_mtime < FRESH_SECONDS
@@ -256,8 +521,11 @@ def _read_review(review, uri, finished):
             for call in row.get('tool_calls') or []:
                 if call.get('name') == 'send_message':
                     last = as_dict(call.get('args'))
+                    last_stamp = row.get('created_at')
     except (OSError, ValueError, AttributeError, TypeError) as exc:
         error = str(exc)
+    if not error and last is not None and last_stamp:
+        _record_finish_time(finished_times, review.get('subagent_id'), last_stamp)
     finished = finished or last is not None
     review.update(finished=finished, active=not finished and recent)
     if finished and not error and last is not None:
@@ -266,15 +534,19 @@ def _read_review(review, uri, finished):
         review['parse_error'] = error or 'Missing send_message'
 
 
-def _subreviews(session, logs, root):
-    finished = {e['subagent_id'] for e in session['timeline'] if e['kind'] == 'subagent_finished'}
+def _subreviews(session, logs, root, finished_times=None):
+    finished = set()
+    for e in session['timeline']:
+        if e['kind'] == 'subagent_finished':
+            finished.add(e['subagent_id'])
+            _record_finish_time(finished_times, e['subagent_id'], e.get('created_at'))
     for event in session['timeline']:
         if event['kind'] != 'subagent_created':
             continue
         review = _prompt(event, session['cwd'], root)
         if review:
             agent = review['subagent_id']
-            _read_review(review, logs[agent], agent in finished)
+            _read_review(review, logs[agent], agent in finished, finished_times=finished_times)
             session['subreviews'].append(review)
             if review['active']:
                 session['in_flight'].append(dict(kind='subagent', id=agent, scene='review',
@@ -363,27 +635,45 @@ def _runner_evidence(session, roots, primary):
                                                      plan_id=pending['plan_id'], spec_files=pending['spec_files']))
 
 
-def load_session(data):
+def load_session(data, *, small_edit=None):
     """Collect transcript and runner evidence before hashing candidate review files."""
+    if small_edit is not None:
+        small_edit.clear()
+        small_edit.update(transcript_ok=False, revoked_in_turn=False, waived_in_turn=False,
+                          last_user_step=None, last_user_at=None, has_plan_table=False, confirmed_unit=None,
+                          declared_unit=None, multiple_units=False,
+                          pending_tools=deque(), work_locks=[], pending_error=False,
+                          subagent_finished_at={})
     logs = {}
     session = dict(cwd=resolve_cwd(data), timeline=[], receipts=[], pending=[], subreviews=[],
                    in_flight=[], scope_versions={}, evidence_errors=[])
     try:
-        session['timeline'] = _timeline(data, logs)
+        session['timeline'] = _timeline(data, logs, small_edit=small_edit)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        if small_edit is not None:
+            small_edit['transcript_ok'] = False
         session['evidence_errors'].append(f'Cannot read transcript: {error}')
         print(session['evidence_errors'][-1], file=sys.stderr)
     root = workspace_root(data)
-    _subreviews(session, logs, root)
+    _subreviews(session, logs, root,
+                finished_times=small_edit['subagent_finished_at'] if small_edit is not None else None)
     roots = collect_workspace_roots(data) or [session['cwd']]
     roots.extend(e['cwd'] for e in session['timeline'] if e['kind'] == 'dispatch')
     _runner_evidence(session, roots, root)
+    if small_edit is not None:
+        small_edit['pending_error'] = any(
+            '/pending/' in err or '\\pending\\' in err for err in session['evidence_errors']
+        )
+        jobs = [r for r in session['in_flight'] if r.get('scene') == 'work']
+        jobs.extend(p for p in session['pending'] if p.get('scene') == 'work'
+                    and p.get('in_flight') and not p.get('stale_or_orphaned'))
+        small_edit['work_locks'] = sorted(gate_core._paths(jobs, 'spec_files'))
     return session
 
 
-def evaluate_session(data):
+def evaluate_session(data, *, small_edit=None):
     """Hash only the current evidence requested by the gate core."""
-    session = load_session(data)
+    session = load_session(data, small_edit=small_edit)
     root = workspace_root(data)
     prepared = gate_core.prepare(session)
     for rel in prepared['scope_files_to_hash']:
@@ -397,4 +687,73 @@ def evaluate_session(data):
             session['evidence_errors'].append(f'{rel}: {error}')
             continue
         session['scope_versions'][rel] = digest
-    return gate_core.evaluate(session)
+    context = gate_core.evaluate(session)
+    if small_edit is not None:
+        small_edit['work_locks'] = sorted(set(small_edit['work_locks']) | set(context.get('active_locks', [])))
+    return context
+
+
+def small_edit_allowed(context, small_edit, *, target=None, plan_text=None):
+    if (not small_edit or not small_edit.get('transcript_ok') or small_edit.get('pending_error')
+            or small_edit.get('revoked_in_turn') or small_edit.get('waived_in_turn')
+            or small_edit.get('has_plan_table') or small_edit.get('multiple_units')):
+        return False
+    closed = (context.get('plan') or {}).get('closed_approval')
+    if closed:
+        if small_edit.get('last_user_step') is None or small_edit['last_user_step'] <= closed['step_index']:
+            return False
+        closed_plan_id = (context.get('plan') or {}).get('id')
+        approved_at = gate_core._time(closed['created_at'])
+        accept_times = [
+            gate_core._time(r['finished_at'])
+            for r in context.get('receipts', [])
+            if r.get('scene') == 'review' and r.get('error_class') == 'complete'
+            and r.get('verdict') == 'ACCEPT' and r.get('blocking_count') == 0
+            and r.get('plan_id') in (None, closed_plan_id) and r.get('finished_at')
+            and gate_core._time(r['finished_at']) > approved_at
+        ]
+        sub_finished = small_edit.get('subagent_finished_at') or {}
+        for s in context.get('subreviews', []):
+            if (s.get('finished') and s.get('verdict') == 'ACCEPT' and s.get('blocking_count') == 0
+                    and s.get('plan_id') == closed_plan_id):
+                candidates = [
+                    s.get('created_at'),
+                    s.get('finished_at'),
+                    sub_finished.get(s.get('subagent_id')),
+                ]
+                times = [gate_core._time(ts) for ts in candidates if ts]
+                if times and max(times) > approved_at:
+                    accept_times.append(max(times))
+        if accept_times and (
+            not small_edit.get('last_user_at')
+            or gate_core._time(small_edit['last_user_at']) <= max(accept_times)
+        ):
+            return False
+    if any(err.startswith('Cannot read transcript:') for err in context.get('evidence_errors', [])):
+        return False
+    fold = gate_core._fold if context.get('windows') else (lambda p: p)
+    locks = [fold(p) for p in small_edit.get('work_locks', [])]
+    if plan_text is not None:
+        unit = _small_edit_unit(plan_text)
+        if unit is None:
+            return False
+        prev = small_edit.get('declared_unit')
+        if prev is not None and (unit['name'], tuple(fold(p) for p in unit['files'])) != (
+            prev['name'], tuple(fold(p) for p in prev['files'])
+        ):
+            return False
+        if unit['files']:
+            for path in unit['files']:
+                norm = fold(path)
+                if any(_paths_overlap(norm, lock) for lock in locks):
+                    return False
+        return True
+    unit = small_edit.get('confirmed_unit')
+    if unit is None or not target:
+        return False
+    norm_target = fold(target)
+    if locks and gate_core._matches(norm_target, locks):
+        return False
+    if unit['files']:
+        return gate_core._matches(norm_target, [fold(p) for p in unit['files']])
+    return True

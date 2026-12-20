@@ -119,7 +119,7 @@ const TOOLS = [
         allow_stale_reuse_reason: { type: "string" },
         title: {
           type: "string",
-          description: "Human-readable title in the Codex session list. Use a single line of up to 80 Unicode code points. When omitted, the title is derived from the objective.",
+          description: "Recommended: concise Chinese title for the Codex session list (6-14 chars, topic + action, e.g. '页面补丁移植与适配'; no file paths or English boilerplate). Hard limit: single line of up to 80 Unicode code points. When omitted, a fallback up to 24 chars is derived from the objective.",
         },
         timeout_sec: { type: "number" },
         idle_timeout_sec: { type: "number" },
@@ -158,7 +158,7 @@ const TOOLS = [
         allow_stale_reuse_reason: { type: "string" },
         title: {
           type: "string",
-          description: "Human-readable title in the Codex session list. Use a single line of up to 80 Unicode code points. When omitted, the title is derived from the objective.",
+          description: "Recommended: concise Chinese title for the Codex session list (6-14 chars, topic + action, e.g. '页面补丁移植与适配'; no file paths or English boilerplate). Hard limit: single line of up to 80 Unicode code points. When omitted, a fallback up to 24 chars is derived from the objective.",
         },
         timeout_sec: { type: "number" },
         idle_timeout_sec: { type: "number" },

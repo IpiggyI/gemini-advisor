@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / "plugins/gemini-advisor/hooks/gate_core.py"
 SUITE = ROOT / "tests/replay"
 CASES = {
-    "approval-lifetime", "closed-commit-handoff", "compaction-recovery", "continuation",
+    "approval-lifetime", "closed-commit-handoff", "command-shorthands", "compaction-recovery", "continuation",
     "coordination-only-self", "duplicate-verdict", "external-running-marker", "fenced-complex-marker",
     "fenced-hint", "gap-post-close-cmd-edit", "gap-post-subagent-cmd-edit", "gap-pure-cmd-no-plan",
     "gbk-self-cmd-review", "inline-plan-id-parens", "legacy-single-line-compat", "markdown-table-zh-en",
@@ -119,7 +119,57 @@ def check_parsing(core):
         plan = core.parse_plans(f"Plan-ID: P1\nUnit: x {unit} basis=fix")[0]
         assert plan["invalid"] and not plan["valid"], plan
     assert core.parse_commands("批准 P3，撤销 P4。豁免验收") == [("批准", "P3"), ("撤销", "P4"), ("豁免验收", None)]
+    assert core.parse_commands("批准 p3，撤销 p4") == [("批准", "P3"), ("撤销", "P4")]
+    assert core.parse_commands("批准") == [("批准", None)]
+    assert core.parse_commands("  批准。 ") == [("批准", None)]
+    assert core.parse_commands("\n批准\n") == [("批准", None)]
+    assert core.parse_commands("  撤销 p1。 ") == [("撤销", "P1")]
+    assert core.parse_commands("豁免") == [("豁免验收", None)]
+    assert core.parse_commands("豁免！") == [("豁免验收", None)]
+    assert core.parse_commands("豁免，批准") == [("豁免验收", None), ("批准", None)]
+    assert core.parse_commands("豁免 批准 p2") == [("豁免验收", None), ("批准", "P2")]
+    assert core.parse_commands("豁免验收，批准") == [("豁免验收", None), ("批准", None)]
+    assert core.parse_commands("豁免验收，说明") == [("豁免验收", None)]
+    assert core.parse_commands("批准 P6；做法A") == [("批准", "P6")]
+    assert core.parse_commands("豁免验收，批准P3；顺便问下……还会这样吗？") == [("豁免验收", None), ("批准", "P3")]
+    assert core.parse_commands("豁免验收 批准 P2，顺便修下注释") == [("豁免验收", None), ("批准", "P2")]
+    assert core.parse_commands("撤销 P1，什么都别改了") == [("撤销", "P1")]
+    assert core.parse_commands("方案我看完了。\n批准 p1") == [("批准", "P1")]
+    assert core.parse_commands("先停一下。\n撤销 p1\n不要继续改了") == [("撤销", "P1")]
+    assert core.parse_commands("```批准 p1```\n批准 P2") == [("批准", "P2")]
+    assert core.parse_commands("```text\n日志\n```\n批准 P2") == [("批准", "P2")]
+    assert core.parse_commands("```python\ns = \"unclosed\n```\n批准 P2") == [("批准", "P2")]
+    assert core.parse_commands("「示例」\n批准 P2") == [("批准", "P2")]
+    assert core.parse_commands("`「`\n批准 P2") == [("批准", "P2")]
+    assert core.parse_commands("I'm ready.\n批准 P1\nIt's fine.") == [("批准", "P1")]
+    assert core.parse_commands("> ```text\n> 批准 P1\n> ```\n批准 P2") == [("批准", "P2")]
+    assert core.parse_commands("- ```text\n  批准 P1\n  ```\n批准 P2") == [("批准", "P2")]
     assert not core.parse_commands("不批准 P3 批准 P3x 撤销 P4a 未豁免验收 approve P3 waive")
+    for non_command in (
+        "这笔手续费可以豁免吗", "需要管理员批准", "批准，顺便改一下", "「豁免」呢？", "撤销", "p1",
+        "请不要执行「批准 p1」", "批准 p1？", "「批准 P1」是什么意思？", "先别撤销 p1", "要豁免验收吗",
+        "请解释 `批准 p1` 的含义", "「 批准 p1 」", "「　批准 p1　」",
+        "请问可以 批准 p1 么", "批准 p1 不行", "批准 p1 不行，换方案",
+        "请问，批准 p1，是什么意思？", "请问，批准 p1，可以吗？",
+        "```text\n批准 p1\n```", "~~~md\n批准 p1\n~~~", "```text\n撤销 P1\n```",
+        "```text\n- ```\n批准 P1\n```", "```text\n- ```\n豁免验收\n```", "```text\n> ```\n批准 P1\n```",
+        "```text\n    ```\n批准 P1\n```", "- ```text\n  - ```\n  批准 P1\n  ```",
+        "> ```text\n> - ```\n> 批准 P1\n> ```", "> ```text\n批准 P1\n> ```",
+        "~~~foo~bar\n批准 P1\n~~~", "~~~foo~bar\n豁免验收\n~~~",
+        "「示例\n批准 P1\n」", "「示例\n豁免验收\n」", "「外层「内层」\n批准 P1\n」", "「未闭合示例\n批准 P1",
+        "‘示例\n批准 P1\n’", "`示例\n批准 P1\n`", "`示例\n豁免验收\n`", "``示例\n批准 P1\n``",
+        "\"示例\n批准 P1\n\"", "\"示例 \\\"引号\\\"\n批准 P1\n\"", "“示例\n批准 P1\n”",
+        "『示例\n豁免验收\n』", "'示例\n批准 P1\n'",
+        "- 示例\n  批准 P1", "- 示例\n  豁免验收", "1. 示例\n   批准 P1", "- 示例\n\n  批准 P1",
+        "示例：\n\n    批准 P1", "    批准 P1", "\t批准 P1", "    批准 P1，说明",
+        "- ```text\n  批准 p1\n  ```", "1. ```text\n   批准 p1\n   ```", "> ```text\n> 批准 p1\n> ```",
+        ">```text\n>批准 p1\n>```", "````md\n```\n批准 p1\n```\n````",
+        "``批准 p1``", "「不要」批准 p1", "「这笔手续费」豁免", "> 批准 p1", "> 撤销 P1", "- 批准 p1",
+        "不要撤销 p1", "请问可以 撤销 p1 么",
+        "批准 P1.0", "批准 P1x，说明", "豁免\n批准", "待审\n批准\n驳回", "正常收取\n豁免",
+        "```text\n日志\n```\n批准 P1，说明", "第一行说明\n批准 P1，第二行不是首行",
+    ):
+        assert not core.parse_commands(non_command), non_command
     for command in ("git -C 'two words' -c \"a=b c\" commit", "echo a | Git.exe --git-dir='a b' PUSH",
                     'git -c user.name="A B" commit', 'git -C"/ws/a b" push',
                     "git --no-pager --work-tree /ws/a commit", "git status;git push", "git commit --amend"):

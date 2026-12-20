@@ -20,8 +20,13 @@ def main():
         return
     call = gemini_adapter.as_dict(data.get("toolCall"))
     args = gemini_adapter.as_dict(call.get("args"))
-    context = gemini_adapter.evaluate_session(data)
-    result = gate_core.plan_gate(context, args.get("plan"))
+    small_edit = {}
+    context = gemini_adapter.evaluate_session(data, small_edit=small_edit)
+    plan_text = args.get("plan")
+    result = gate_core.plan_gate(context, plan_text)
+    if (result["decision"] == "deny" and result["reason_code"] == "no_approved_plan"
+            and gemini_adapter.small_edit_allowed(context, small_edit, plan_text=plan_text)):
+        result = {"decision": "allow", "reason": ""}
     gemini_adapter.emit({"decision": result["decision"], "reason": result["reason"]})
 
 

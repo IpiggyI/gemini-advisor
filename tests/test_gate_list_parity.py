@@ -61,7 +61,7 @@ def check_gate_items(card, skill, plan):
     print("PASS  five numbered decisions and routes only in delegation-card.md")
 
 
-def check_phases(card, plan):
+def check_phases(card, skill, plan):
     planning, execution = plan.split("**Execution phase (items 4-5)**")
     planning = planning.split("**Planning phase (items 1-3)**")[1]
     assert "scene=plan" in planning and "user approval" in planning, planning
@@ -71,8 +71,11 @@ def check_phases(card, plan):
     assert "Exclude review blockers at the same spot for two rounds" in item5, item5
     assert "SKILL.md" in item5, item5
     for text in (card, plan):
-        assert re.search(r"Trivial .*constant.*copy edits.*single-line config.*(?:are exempt|skip the decision gate).*approved table", text), text
-    print("PASS  phase split, review exclusion and trivial changes")
+        assert re.search(r"Trivial .*constant.*copy edits.*single-line config.*skip the decision gate\.", text), text
+        assert "still need an approved table" not in text, text
+    assert "worth a lane dispatch" in card and "skipping cross-vendor review" in card and "if unsure" in card, card
+    assert "Accept when zero blockers remain." not in skill and "Closure follows `plan-gate.md`." in skill, skill
+    print("PASS  phase split, review exclusion, small-edit questions and closure pointer")
 
 
 def check_examples(path):
@@ -89,6 +92,10 @@ def check_examples(path):
     if examples:
         parsed = unit_rules.parse_unit_lines("\n".join(examples))
         assert not parsed["invalid"] and len(parsed["valid"]) == len(examples), (path, parsed)
+        if path.name == "delegation-card.md":
+            import gemini_adapter
+            for example in examples:
+                assert gemini_adapter._small_edit_unit(example), (path, example)
 
 
 def check_references(root, gate):
@@ -97,7 +104,11 @@ def check_references(root, gate):
     plan = (root / "plan-gate.md").read_text(encoding="utf-8")
     if root == ORCH_EN:
         check_gate_items(card, skill, plan)
-        check_phases(card, plan)
+        check_phases(card, skill, plan)
+    else:
+        assert "值得" in card and "拿不准" in card, card
+        assert "零阻断即验收" not in skill and "plan-gate.md" in skill, skill
+        assert "已获批的分工表" not in card and "已获批的分工表" not in plan, (card, plan)
     assert "{plugin_root}" in card and "SKILL.md" in card, root
     assert "delegation-card.md" in skill and "delegation-card.md" in plan, root
     assert "plan-gate.md" in skill and "scenes/review.md" in skill, root

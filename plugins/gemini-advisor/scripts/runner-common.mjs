@@ -54,6 +54,8 @@ export function validateTitle(title) {
   if ([...title].length > 80) throw new Error("title must contain at most 80 Unicode code points");
 }
 
+const TITLE_BOILERPLATE_RE = /^(?:(?:please\s+)?independently\s+review|please\s+(?:review|inspect|check|implement|fix)|re-?verify(?:\s+all)?)\s+/iu;
+
 export function deriveTitle(objective) {
   const lines = objective.split(/\r\n|[\r\n\u2028\u2029]/u);
   const section = lines.findIndex((line) => /^##\s+Task Objective\s*$/u.test(line));
@@ -64,8 +66,9 @@ export function deriveTitle(objective) {
     const title = text.replace(/^(?:#{1,6}\s+|>\s*|(?:[-*+]|\d+[.)])\s+|\[[ xX]\]\s+)+/u, "")
       .replace(/\s+/gu, " ").trim();
     if (!title) continue;
-    const chars = [...title];
-    return chars.length > 40 ? chars.slice(0, 39).join("") + "…" : title;
+    const cleaned = title.replace(TITLE_BOILERPLATE_RE, "").trim() || title;
+    const chars = [...cleaned];
+    return chars.length > 24 ? chars.slice(0, 23).join("") + "…" : cleaned;
   }
   return "";
 }

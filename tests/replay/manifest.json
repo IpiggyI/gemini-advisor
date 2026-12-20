@@ -2,11 +2,12 @@
   "suite_version": 1,
   "core": {
     "path": "plugins/gemini-advisor/hooks/gate_core.py",
-    "sha256": "9225674ade8d99fab7fb757a1eda31dcd8721f0d15fcd816257193724ef99119"
+    "sha256": "88f3c7f925158756863e55eb875ecb29e4fc9d80ab0e3af40d2831892cdfa612"
   },
   "cases": {
     "cases/approval-lifetime.json": "808865d68c03a0f026bf507c62e39b7852015ef9fb66921342af9b7c202a207b",
     "cases/closed-commit-handoff.json": "0afa805de25617665023c09e9433269791abec2da8b52e24c9d0f3aab699ec58",
+    "cases/command-shorthands.json": "60dbb4cf00b906ef2fba3e8a92dd551ae1f0ae7b7a8bdc29c6c56b6e3347def3",
     "cases/compaction-recovery.json": "18d430be585461df1d394e93e1c4e73105a9af9bb09c93be335462f265739b41",
     "cases/continuation.json": "81c78d2f76f1207edda0fdc4b32481695f5ab9a1c59b0bced0a1d42bc2fd1e37",
     "cases/coordination-only-self.json": "ed35be9f87cbbf152137af8535949903b19e9b1070a20d89bb09be8e6d889701",

@@ -14,13 +14,13 @@ Apply the five decision gates and table format in `delegation-card.md`. Follow `
 
 ## 2. Plan and approve
 
-Before deliverable edits show `Plan-ID: P<n>` with a 3-column table (`| 单元 | 执行方 | 依据 |` or `| Unit | Who | Basis |`) and wait for `批准 P<n>`; `exit_plan_mode` does not approve. Keep declarations outside fences. Planning allows only `plan`, `check` or `research`. Closed tables allow commit-handoff plans only.
+Except small edits (`delegation-card.md`), before deliverable edits show `Plan-ID: P<n>` with a 3-column table (`| 单元 | 执行方 | 依据 |` or `| Unit | Who | Basis |`) and wait for `批准 P<n>`, `批准 p<n>` or `批准`; `exit_plan_mode` does not approve. Keep declarations outside fences. Planning allows only `plan`, `check` or `research`. Closed tables allow commit-handoff plans only.
 
 ## 3. Execute by unit
 
-Edit directly only under an approved `self` coding unit. Do not modify paths locked by active `work` contracts or delegated table ranges; after a `work` receipt completes while the table is open, patch its returned `spec_files` as needed. Read `lanes-swarm.md` before parallel writes.
+Edit directly under an approved `self` coding unit or small-edit line. Keep off paths locked by active `work` contracts or delegated ranges; after a `work` receipt completes on an open table, patch its `spec_files` as needed. Read `lanes-swarm.md` before parallel writes.
 
-Dispatch independent backend or fixed-contract multi-file work concurrently with `advisor_dispatch` (`scene=work`, `async=true`). See `runners.md` for CLI fallback, 12-hex short-hash waiting and reuse, and `routing-profile.md` for dials. Give each Codex scene a contract:
+When a lane pays off, dispatch independent backend or fixed-contract multi-file work concurrently with `advisor_dispatch` (`scene=work`, `async=true`). See `runners.md` for CLI fallback, 12-hex short-hash waiting and reuse, and `routing-profile.md` for dials. Give each Codex scene a contract:
 - **Objective** names the change or decision.
 - **Files** bounds writes for `work` and scoped diffs for `review`.
 - **Interfaces** names contracts to preserve.
@@ -37,6 +37,6 @@ Delivery allows 3 attempts per contract in one session (initial plus two reworks
 
 ### Main-agent review triage
 
-Treat verdicts as claims. Reclassify findings as blocking, suggestion or rare using `scenes/review.md`. Before any fix or rework write one sentence stating user consequence and frequency. Only confirmed blockers trigger rework. Dispute a blocker with evidence in round 2. Accept when zero blockers remain.
+Treat verdicts as claims. Reclassify findings as blocking, suggestion or rare using `scenes/review.md`. Before any fix or rework write one sentence stating user consequence and frequency. Only confirmed blockers trigger rework. Dispute a blocker with evidence in round 2. Closure follows `plan-gate.md`.
 
-Stop patching if the same mechanism blocks twice: remove/revert, simplify once, or ask the user. Two non-`ACCEPT` verdicts on either carrier in one approval cycle stop further edits and reviews; ask the user to accept (`豁免验收`), authorize rework, or change design.
+Stop patching if the same mechanism blocks twice: remove/revert, simplify once, or ask the user. Two non-`ACCEPT` verdicts on either carrier in one approval cycle stop further edits and reviews; ask the user to accept (`豁免验收`/`豁免`), authorize rework, or change design.

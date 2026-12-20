@@ -535,10 +535,10 @@ def case_report_and_implement_modes():
             assert "Files defines the read scope" not in prompt
             assert "WORKER REPORT" not in prompt
             if mode == "report":
-                assert prompt.startswith("[车道] exercise the runner contract\n\nSTUB REPORT PREAMBLE\n\n")
+                assert prompt.startswith("[车道] exercise the runner con…\n\nSTUB REPORT PREAMBLE\n\n")
                 assert "STUB LANE PREAMBLE" not in prompt
             else:
-                assert prompt.startswith("[车道] exercise the runner contract\n\nSTUB LANE PREAMBLE\n\n")
+                assert prompt.startswith("[车道] exercise the runner con…\n\nSTUB LANE PREAMBLE\n\n")
                 assert "STUB REPORT PREAMBLE" not in prompt
             for args in attempts:
                 if mode == "report":
@@ -848,7 +848,7 @@ def case_preamble_missing_is_spawn_free():
         assert result.returncode == 0, result.stderr
         assert receipt["error_class"] == "complete"
         assert (Path(tmp) / "prompt").read_text().startswith(
-            "[车道] exercise the runner contract\n\nSTUB LANE PREAMBLE\n\n"
+            "[车道] exercise the runner con…\n\nSTUB LANE PREAMBLE\n\n"
         )
 
 
@@ -930,7 +930,7 @@ def case_resume_invocations_and_preamble():
         assert execution[:2] == ["exec", "resume"]
         assert "resume-123" in execution
         assert "--sandbox" not in execution and "--cd" not in execution
-        assert prompt_log.read_text().startswith("[车道] exercise the runner contract\n\nSTUB LANE PREAMBLE\n\n")
+        assert prompt_log.read_text().startswith("[车道] exercise the runner con…\n\nSTUB LANE PREAMBLE\n\n")
         print("ASSERT resume: argv_id=resume-123 receipt_id=resume-123")
 
 
@@ -1471,8 +1471,11 @@ def case_title():
             assert prompt_log.read_text().splitlines()[0] == "[车道] " + title
 
         wrapped = "# Scene\r\n## Task Objective\r\n\r\n=== ROUND 2 ===\r\n> ### 1) [x] 修复\t  API #3\r\n## Diff"
-        for objective, expected in ((wrapped, "修复 API #3"), ("😀" * 41, "😀" * 39 + "…"),
-                                    ("😀" * 40, "😀" * 40),
+        for objective, expected in ((wrapped, "修复 API #3"), ("😀" * 25, "😀" * 23 + "…"),
+                                    ("😀" * 24, "😀" * 24),
+                                    ("Independently review docs/manuals/1.2.0.html against spec", "docs/manuals/1.2.0.html…"),
+                                    ("Please review login flow", "login flow"),
+                                    ("Re-verify all blockers", "blockers"),
                                     ("## Task Objective\n\n## 修复登录 1.1", "修复登录 1.1"),
                                     ("## Task Objective\n\n## Collected Git Diff\npatch", "job")):
             result, receipt = run_runner(runner, cwd, base_spec(objective=objective), bin_dir, env)
@@ -1482,7 +1485,7 @@ def case_title():
         result, receipt = run_runner(runner, cwd, base_spec(), bin_dir, env)
         assert result.returncode == 0, result.stderr
         prompt = prompt_log.read_text()
-        assert prompt.startswith("[车道] exercise the runner contract\n\nSTUB LANE PREAMBLE\n\n")
+        assert prompt.startswith("[车道] exercise the runner con…\n\nSTUB LANE PREAMBLE\n\n")
         assert "# Objective" in prompt
         assert prompt.index("STUB LANE PREAMBLE") < prompt.index("# Objective")
         prompt_log.unlink()

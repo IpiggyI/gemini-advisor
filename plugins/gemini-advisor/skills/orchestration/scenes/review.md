@@ -11,7 +11,7 @@ Missing contract verification commands block directly. Five harms always block:
 - Incorrect billing
 - Unapproved irreversible external writes, including sent messages
 
-Otherwise count contract-named scenarios as common and block common violations of acceptance criteria, preserved constraints, tests, crashes, wrong results or release failures.
+Otherwise count contract-named scenarios in usual forms as common and block common violations of acceptance criteria, preserved constraints, tests, crashes, wrong results or release failures.
 
 **Suggestion**
 
@@ -19,7 +19,7 @@ Structural or quality improvements; no re-review required.
 
 **Rare**
 
-Defects needing exotic settings, extreme timing, mid-run damage or unsupported platforms; list without repair.
+Defects needing exotic settings or input, extreme timing, mid-run damage or unsupported platforms; list without repair.
 
 **=== Round 2 ===**
 

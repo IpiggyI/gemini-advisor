@@ -1,6 +1,6 @@
 # Planning and decision gate
 
-Use the numbered gates in `delegation-card.md`. Trivial constant tweaks, copy edits and single-line config values skip the decision gate but still need an approved table.
+Use the numbered gates in `delegation-card.md`. Trivial constant tweaks, copy edits and single-line config values skip the decision gate.
 
 **Planning phase (items 1-3)**
 
@@ -20,7 +20,7 @@ Every coding table closes via non-empty opposite-vendor `ACCEPT` (`Blocking: 0`)
   2. `Files: [...]` (JSON only)
   3. Readonly notice; reply `Verdict: ACCEPT|REJECT` and `Blocking: <n>`.
 
-Two non-`ACCEPT` verdicts stop the cycle. Closed tables allow commit-handoff plans only.
+Two non-`ACCEPT` verdicts on either carrier in one approval cycle stop the cycle. Closed tables allow commit-handoff plans only.
 
 ## Submit via `exit_plan_mode`
 

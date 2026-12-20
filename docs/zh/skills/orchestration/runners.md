@@ -16,7 +16,7 @@
 node "<plugin-root>/scripts/dispatch.mjs" --scene work --cwd . --objective "修正解析器" --files parser.py --verification "python3 test_parser.py" --async
 ```
 
-省略 `title` 从目标提取最多 40 码点；显式标题限单行 80 码点。支持 `--plan-id`、`--unit-names` 与重复 `--images`。
+推荐 6 至 14 字中文 `title`（对象 + 动作，不带路径；硬限制单行 80 码点）；省略时从目标截断最多 24 码点。支持 `--plan-id`、`--unit-names` 与重复 `--images`。
 
 用 `run_command`（`WaitMsBeforeAsync: 500`）执行返回的 `await_command`（`wait-receipt.mjs`，12 位前缀）并结束回合等唤醒。禁止轮询。
 

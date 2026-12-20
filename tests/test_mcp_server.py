@@ -197,7 +197,7 @@ def case_protocol_tools_doctor_and_dispatch():
             assert tools["advisor_review"]["inputSchema"]["required"] == ["objective"]
             for name in ("advisor_dispatch", "advisor_review"):
                 description = tools[name]["inputSchema"]["properties"]["title"]["description"].lower()
-                assert all(term in description for term in ("session list", "single line", "80", "objective")), description
+                assert all(term in description for term in ("session list", "single line", "80", "objective", "chinese", "24", "6-14", "topic + action", "no file paths", "hard limit")), description
             assert "verification" not in tools["advisor_review"]["inputSchema"]["properties"]
             assert "default" not in tools["advisor_review"]["inputSchema"]["properties"]["base_ref"]
 
