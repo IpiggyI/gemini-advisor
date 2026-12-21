@@ -243,7 +243,6 @@ async function resolveAndCheckImages(images, cwd) {
 
 function renderPrompt(spec) {
   const files = spec.files.map((file) => `- ${file}`).join("\n");
-  const verification = spec.verification.join("\n");
   const sections = [
     "# Objective",
     spec.objective,
@@ -253,11 +252,12 @@ function renderPrompt(spec) {
     spec.interfaces,
     "# Constraints",
     spec.constraints,
-    "# Verification",
-    `\`\`\`bash\n${verification}\n\`\`\``,
   ];
   if (spec.verification.length > 0) {
+    const verification = spec.verification.join("\n");
     sections.push(
+      "# Verification",
+      `\`\`\`bash\n${verification}\n\`\`\``,
       "The runner runs these commands itself after you exit and records their exit codes and output in the receipt; that run is the receipt's evidence, and a non-zero exit is your failure. Before you exit, run once each listed command you have not seen pass since your last relevant edit; fix a failure inside your scope, and report under GAPS a failure that a reserved operation or the environment blocks.",
     );
   }

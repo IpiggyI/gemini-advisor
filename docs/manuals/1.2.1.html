@@ -1,0 +1,2483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gemini-advisor 1.2.1 版本说明书</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23166858'/%3E%3Cpath d='M6 8h5v2.5H8.5v3H11V16H6zm7 0h5v8h-2.5v-5.5H13z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --surface-2: #efede7;
+  --surface-hover: #e7e4dc;
+  --border: #e2dfd7;
+  --border-strong: #cbc6ba;
+  --ink: #181a1f;
+  --ink-2: #464c56;
+  --ink-3: #6c727e;
+
+  --accent: #166858;
+  --accent-bg: #e4f2ee;
+  --accent-bd: #b6dbd0;
+  --agy: #2558b8;
+  --agy-bg: #e8f0fc;
+  --agy-bd: #c2d6f6;
+  --gpt: #12715b;
+  --gpt-bg: #e2f4ee;
+  --gpt-bd: #b2ded0;
+  --mcp: #6042b8;
+  --mcp-bg: #efeafb;
+  --mcp-bd: #d5c7f4;
+  --gate: #94600d;
+  --gate-bg: #fcf3dd;
+  --gate-bd: #ead29c;
+  --blk: #b63128;
+  --blk-bg: #fdeae8;
+  --blk-bd: #f0c2be;
+  --ok: #1f7545;
+  --ok-bg: #e4f5eb;
+  --ok-bd: #b6dfc5;
+  --sug: #4c5d73;
+  --sug-bg: #edf1f6;
+  --sug-bd: #cfd9e4;
+  --wire: #7f8794;
+
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --radius-sm: 10px;
+  --radius: 16px;
+  --radius-lg: 22px;
+  --shadow-soft: 0 2px 10px rgba(24, 26, 31, 0.04);
+  color-scheme: light dark;
+  scroll-behavior: smooth;
+  scroll-padding-top: 28px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111316;
+    --surface: #181b20;
+    --surface-2: #20242b;
+    --surface-hover: #282d36;
+    --border: #2a2f38;
+    --border-strong: #3b424f;
+    --ink: #eceae4;
+    --ink-2: #b4b9c2;
+    --ink-3: #838a96;
+
+    --accent: #57c7ad;
+    --accent-bg: #14302a;
+    --accent-bd: #24574c;
+    --agy: #7ba6f7;
+    --agy-bg: #192742;
+    --agy-bd: #2a4370;
+    --gpt: #55cba9;
+    --gpt-bg: #123229;
+    --gpt-bd: #215748;
+    --mcp: #b197fc;
+    --mcp-bg: #261f3d;
+    --mcp-bd: #413469;
+    --gate: #e5b95c;
+    --gate-bg: #322713;
+    --gate-bd: #59441f;
+    --blk: #f2887e;
+    --blk-bg: #3b1d1b;
+    --blk-bd: #69312e;
+    --ok: #66cc92;
+    --ok-bg: #143020;
+    --ok-bd: #235438;
+    --sug: #a2b2c6;
+    --sug-bg: #202630;
+    --sug-bd: #353f4f;
+    --wire: #6b7482;
+    --shadow-soft: 0 2px 12px rgba(0, 0, 0, 0.25);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111316;
+  --surface: #181b20;
+  --surface-2: #20242b;
+  --surface-hover: #282d36;
+  --border: #2a2f38;
+  --border-strong: #3b424f;
+  --ink: #eceae4;
+  --ink-2: #b4b9c2;
+  --ink-3: #838a96;
+
+  --accent: #57c7ad;
+  --accent-bg: #14302a;
+  --accent-bd: #24574c;
+  --agy: #7ba6f7;
+  --agy-bg: #192742;
+  --agy-bd: #2a4370;
+  --gpt: #55cba9;
+  --gpt-bg: #123229;
+  --gpt-bd: #215748;
+  --mcp: #b197fc;
+  --mcp-bg: #261f3d;
+  --mcp-bd: #413469;
+  --gate: #e5b95c;
+  --gate-bg: #322713;
+  --gate-bd: #59441f;
+  --blk: #f2887e;
+  --blk-bg: #3b1d1b;
+  --blk-bd: #69312e;
+  --ok: #66cc92;
+  --ok-bg: #143020;
+  --ok-bd: #235438;
+  --sug: #a2b2c6;
+  --sug-bg: #202630;
+  --sug-bd: #353f4f;
+  --wire: #6b7482;
+  --shadow-soft: 0 2px 12px rgba(0, 0, 0, 0.25);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.7; -webkit-font-smoothing: antialiased; overflow-x: clip; }
+a { color: inherit; }
+button, select, input { font-family: inherit; }
+.tnum { font-variant-numeric: tabular-nums; }
+svg.ic { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+code {
+  font-family: var(--mono);
+  font-size: 0.875em;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 6px;
+  overflow-wrap: anywhere;
+}
+
+pre {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+}
+
+pre code { background: transparent; border: none; padding: 0; font-size: inherit; }
+
+/* Layout Shell */
+.layout {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.side {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 20px 16px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 14.5px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  display: inline-grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ver-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid var(--accent-bd);
+}
+
+.theme-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  background: var(--surface-2);
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+
+.theme-seg button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  border-radius: 8px;
+  padding: 6px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background 0.15s, color 0.15s;
+}
+
+.theme-seg button svg.ic { width: 14px; height: 14px; }
+.theme-seg button:hover { color: var(--ink); }
+.theme-seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-soft);
+}
+
+.expand-btn {
+  width: 100%;
+  appearance: none;
+  border: 1px solid var(--accent-bd);
+  background: var(--accent-bg);
+  color: var(--accent);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: filter 0.15s, transform 0.1s;
+}
+
+.expand-btn:hover { filter: brightness(0.97); }
+.expand-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+:root[data-theme="dark"] .expand-btn[aria-pressed="true"] { color: #0b1412; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .expand-btn[aria-pressed="true"] { color: #0b1412; }
+}
+
+.nav-list { display: flex; flex-direction: column; gap: 3px; }
+.nav-grp {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-3);
+  letter-spacing: 0.04em;
+  padding: 12px 10px 4px;
+}
+
+.nav-list a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  padding: 7px 10px;
+  border-radius: 10px;
+  transition: background 0.15s, color 0.15s;
+}
+
+.nav-list a span.no {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  min-width: 18px;
+}
+
+.nav-list a:hover { background: var(--surface-2); color: var(--ink); }
+.nav-list a.active {
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-weight: 600;
+}
+.nav-list a.active span.no { color: var(--accent); }
+
+.side-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.5;
+}
+
+main { min-width: 0; }
+.wrap {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 40px 36px 96px;
+}
+
+/* Mobile Header */
+.top-bar { display: none; }
+
+/* Hero */
+.hero {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 36px 40px;
+  box-shadow: var(--shadow-soft);
+  margin-bottom: 44px;
+}
+
+.hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.chip.acc { background: var(--accent-bg); color: var(--accent); border-color: var(--accent-bd); }
+.chip.agy { background: var(--agy-bg); color: var(--agy); border-color: var(--agy-bd); }
+.chip.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-bd); }
+.chip.gate { background: var(--gate-bg); color: var(--gate); border-color: var(--gate-bd); }
+.chip.blk { background: var(--blk-bg); color: var(--blk); border-color: var(--blk-bd); }
+.chip.gpt { background: var(--gpt-bg); color: var(--gpt); border-color: var(--gpt-bd); }
+.chip.mcp { background: var(--mcp-bg); color: var(--mcp); border-color: var(--mcp-bd); }
+
+.hero h1 {
+  margin: 0 0 16px;
+  font-size: clamp(28px, 3.6vw, 40px);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.hero h1 small {
+  display: block;
+  margin-top: 8px;
+  font-size: clamp(16px, 2vw, 20px);
+  font-weight: 500;
+  color: var(--ink-2);
+  letter-spacing: 0;
+}
+
+.hero-oneliner {
+  font-size: 19px;
+  line-height: 1.65;
+  color: var(--ink);
+  font-weight: 500;
+  background: var(--accent-bg);
+  border-left: 4px solid var(--accent);
+  border-radius: 0 12px 12px 0;
+  padding: 16px 20px;
+  margin: 0 0 24px;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 26px;
+}
+
+.btn-primary {
+  appearance: none;
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 700;
+  padding: 11px 20px;
+  border-radius: 12px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+:root[data-theme="dark"] .btn-primary { color: #0b1412; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .btn-primary { color: #0b1412; }
+}
+
+.btn-ghost {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 18px;
+  border-radius: 12px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.btn-ghost:hover { background: var(--surface-2); }
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.kpi {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.kpi b {
+  display: block;
+  font-size: 24px;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.kpi b small { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.kpi span { display: block; font-size: 13px; color: var(--ink-2); margin-top: 3px; }
+
+.jump-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.jump {
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.jump:hover { border-color: var(--accent-bd); background: var(--accent-bg); }
+.jump .j-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--accent);
+}
+.jump b { font-size: 14px; line-height: 1.3; }
+.jump small { font-size: 12px; color: var(--ink-3); line-height: 1.4; }
+
+/* Part Divider */
+.part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 56px 0 28px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--border);
+}
+
+.part-no {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-bd);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.part h2 { margin: 0; font-size: 22px; letter-spacing: -0.015em; }
+.part p { margin: 0 0 0 auto; font-size: 13.5px; color: var(--ink-3); }
+
+/* Section */
+.sec {
+  margin-bottom: 52px;
+}
+
+.sec-head { margin-bottom: 20px; }
+.sec-head h3 {
+  margin: 0 0 8px;
+  font-size: 23px;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sec-no {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--ink-2);
+}
+
+.sec-lede {
+  margin: 0;
+  font-size: 16.5px;
+  color: var(--ink-2);
+  max-width: 780px;
+}
+
+/* Grids & Single-Layer Cards */
+.g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.g3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.g4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-soft);
+}
+
+.card h4 { margin: 0 0 8px; font-size: 16.5px; line-height: 1.35; display: flex; align-items: center; gap: 8px; }
+.card p { margin: 0; font-size: 14.5px; color: var(--ink-2); line-height: 1.65; }
+
+/* Role Cards */
+.role-card { border-top: 4px solid var(--border-strong); display: flex; flex-direction: column; gap: 10px; }
+.role-card.you { border-top-color: var(--accent); }
+.role-card.gemini { border-top-color: var(--agy); }
+.role-card.codex { border-top-color: var(--gpt); }
+.role-card.guards { border-top-color: var(--gate); }
+
+.role-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+}
+.role-card.you .role-badge { background: var(--accent-bg); color: var(--accent); }
+.role-card.gemini .role-badge { background: var(--agy-bg); color: var(--agy); }
+.role-card.codex .role-badge { background: var(--gpt-bg); color: var(--gpt); }
+.role-card.guards .role-badge { background: var(--gate-bg); color: var(--gate); }
+
+.role-meta {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  margin-top: auto;
+}
+
+/* Command Cards */
+.sub-label {
+  margin: 24px 0 12px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cmd-card { display: flex; flex-direction: column; gap: 10px; }
+.cmd-card.ok { border-color: var(--ok-bd); }
+.cmd-card.warn { border-color: var(--gate-bd); }
+.cmd-card.blk { border-color: var(--blk-bd); }
+
+.cmd-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cmd-phrase {
+  font-family: var(--mono);
+  font-size: 19px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 10px;
+  letter-spacing: 0.01em;
+}
+.cmd-card.ok .cmd-phrase { background: var(--ok-bg); color: var(--ok); }
+.cmd-card.warn .cmd-phrase { background: var(--gate-bg); color: var(--gate); }
+.cmd-card.blk .cmd-phrase { background: var(--blk-bg); color: var(--blk); }
+
+.copy-btn {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+  border-radius: 9px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.copy-btn svg.ic { width: 14px; height: 14px; }
+.copy-btn:hover { background: var(--surface-2); color: var(--ink); }
+.copy-btn.copied { background: var(--ok-bg); border-color: var(--ok-bd); color: var(--ok); }
+
+/* Flow strip SVG box */
+.diagram-box {
+  margin-top: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-soft);
+}
+.diagram-box svg { width: 100%; height: auto; display: block; }
+.diagram-cap { margin-top: 8px; font-size: 12.5px; color: var(--ink-3); text-align: center; }
+
+/* Interactive Theater */
+.theater {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  box-shadow: var(--shadow-soft);
+}
+
+.theater-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.step-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.step-pill {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s;
+}
+
+.step-pill:hover { border-color: var(--border-strong); color: var(--ink); }
+.step-pill[aria-selected="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+:root[data-theme="dark"] .step-pill[aria-selected="true"] { color: #0b1412; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .step-pill[aria-selected="true"] { color: #0b1412; }
+}
+
+.step-nav { display: flex; gap: 8px; }
+.step-nav button {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.step-nav button:hover:not(:disabled) { background: var(--surface-2); }
+.step-nav button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.theater-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.pane-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-3);
+  letter-spacing: 0.03em;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chat-stage {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 310px;
+}
+
+.bubble {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.bubble.user { flex-direction: row-reverse; }
+
+.avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.avatar.you { background: var(--accent); color: #fff; }
+.avatar.gem { background: var(--agy-bg); color: var(--agy); border: 1px solid var(--agy-bd); }
+.avatar.gpt { background: var(--gpt-bg); color: var(--gpt); border: 1px solid var(--gpt-bd); }
+:root[data-theme="dark"] .avatar.you { color: #0b1412; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .avatar.you { color: #0b1412; }
+}
+
+.msg {
+  max-width: 88%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 11px 14px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.bubble.user .msg {
+  background: var(--accent-bg);
+  border-color: var(--accent-bd);
+}
+.msg-sender {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-3);
+  margin-bottom: 4px;
+}
+.msg p { margin: 0; color: var(--ink); }
+.msg p + p { margin-top: 6px; }
+
+.mini-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.mini-tbl th, .mini-tbl td {
+  border: 1px solid var(--border);
+  padding: 6px 9px;
+  text-align: left;
+}
+.mini-tbl th { background: var(--surface-2); font-weight: 700; color: var(--ink); }
+
+.guard-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.guard-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.guard-info b { display: block; font-size: 13.5px; line-height: 1.3; }
+.guard-info span { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+
+.light-pill {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+.light-pill.green { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-bd); }
+.light-pill.red { background: var(--blk-bg); color: var(--blk); border-color: var(--blk-bd); }
+.light-pill.blue { background: var(--agy-bg); color: var(--agy); border-color: var(--agy-bd); }
+.light-pill.amber { background: var(--gate-bg); color: var(--gate); border-color: var(--gate-bd); }
+
+.state-strip {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.state-item {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 13px;
+}
+.state-item small { display: block; font-size: 11.5px; color: var(--ink-3); }
+.state-item b { display: block; font-size: 13.5px; margin-top: 2px; }
+
+/* Scenario Simulator */
+.sim-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  box-shadow: var(--shadow-soft);
+}
+
+.sim-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.sim-tab {
+  appearance: none;
+  text-align: left;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 13px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.sim-tab b { display: block; font-size: 14.5px; margin-bottom: 3px; }
+.sim-tab span { display: block; font-size: 12.5px; color: var(--ink-3); }
+.sim-tab:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.sim-tab[aria-pressed="true"] {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.sim-tab[aria-pressed="true"] b { color: var(--accent); }
+
+.sim-summary {
+  background: var(--surface-2);
+  border-left: 4px solid var(--accent);
+  border-radius: 0 12px 12px 0;
+  padding: 12px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+
+.sim-answers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ans-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 15px;
+  background: var(--bg);
+}
+.ans-card small {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-3);
+  margin-bottom: 6px;
+}
+.ans-card b {
+  display: block;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.ans-card p { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.55; }
+
+/* Troubleshooting Cards */
+.trouble-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.trouble-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--blk);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.trouble-card.amber { border-left-color: var(--gate); }
+.trouble-card.blue { border-left-color: var(--agy); }
+.trouble-card.full { grid-column: 1 / -1; }
+.trouble-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.trouble-head h4 { margin: 0; font-size: 16.5px; }
+.t-kv { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px 10px; font-size: 14px; }
+.t-kv dt { color: var(--ink-3); font-weight: 700; }
+.t-kv dd { margin: 0; color: var(--ink-2); line-height: 1.6; }
+
+/* Routing Calculator */
+.calc-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-soft);
+}
+.calc-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.field label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  margin-bottom: 6px;
+}
+.field select, .field input[type="text"] {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 14px;
+}
+.field label.calc-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 39px;
+  margin-bottom: 0;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+.calc-out {
+  border-radius: 14px;
+  padding: 15px 18px;
+  border: 1px solid var(--ok-bd);
+  background: var(--ok-bg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.calc-out.err { border-color: var(--blk-bd); background: var(--blk-bg); }
+.calc-out.warn { border-color: var(--gate-bd); background: var(--gate-bg); }
+.calc-out b { font-size: 15.5px; display: block; }
+.calc-out span { font-size: 13.5px; color: var(--ink-2); }
+
+/* Budget Bars */
+.budget-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-soft);
+}
+.budget-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.budget-total { font-size: 26px; font-weight: 800; }
+.budget-total small { font-size: 14px; font-weight: 600; color: var(--ink-3); }
+.meter-row {
+  display: grid;
+  grid-template-columns: minmax(190px, 280px) minmax(0, 1fr) 118px;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.meter-row:last-child { border-bottom: 0; }
+.meter-name { font-family: var(--mono); font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
+.meter-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.meter-fill.near { background: var(--gate); }
+.meter-val { text-align: right; font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+
+/* Before / After Comparison */
+.ba-list { display: flex; flex-direction: column; gap: 12px; }
+.ba-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr) 28px minmax(0, 1.1fr);
+  align-items: center;
+  gap: 12px;
+  box-shadow: var(--shadow-soft);
+}
+.ba-topic { font-size: 15px; font-weight: 700; }
+.ba-old, .ba-new {
+  border-radius: 12px;
+  padding: 10px 13px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.ba-old { background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--border); }
+.ba-old > strong:first-child { display: block; font-size: 11px; color: var(--ink-3); margin-bottom: 2px; }
+.ba-new { background: var(--ok-bg); color: var(--ink); border: 1px solid var(--ok-bd); }
+.ba-new > strong:first-child { display: block; font-size: 11px; color: var(--ok); margin-bottom: 2px; }
+.ba-arrow { text-align: center; color: var(--accent); font-weight: 700; font-size: 18px; }
+
+/* Upgrade Steps */
+.upgrade-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.up-num {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid var(--accent-bd);
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 14px;
+}
+.cmd-line {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.cmd-line code { background: transparent; border: 0; padding: 0; font-size: 12.5px; }
+
+/* Collapsible Tech Drawers */
+details.tech-drawer {
+  margin-top: 18px;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+details.tech-drawer[open] {
+  border-style: solid;
+  border-color: var(--accent-bd);
+}
+
+details.tech-drawer > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 13px 18px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface-2);
+  user-select: none;
+}
+
+details.tech-drawer > summary::-webkit-details-marker { display: none; }
+details.tech-drawer > summary:hover { color: var(--ink); background: var(--surface-hover); }
+details.tech-drawer[open] > summary {
+  background: var(--accent-bg);
+  color: var(--accent);
+  border-bottom: 1px solid var(--accent-bd);
+}
+
+details.tech-drawer > summary::after {
+  content: "▾";
+  font-size: 14px;
+  color: var(--ink-3);
+  transition: transform 0.15s ease, color 0.15s ease;
+  flex: 0 0 auto;
+}
+details.tech-drawer[open] > summary::after {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+
+.drawer-body {
+  padding: 18px 22px;
+  font-size: 14px;
+  color: var(--ink-2);
+  line-height: 1.7;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.drawer-body h5 { margin: 4px 0 6px; font-size: 14.5px; color: var(--ink); }
+.drawer-body ul, .drawer-body ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.drawer-body p { margin: 0; }
+
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+table.data-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  background: var(--surface);
+}
+table.data-tbl th, table.data-tbl td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+table.data-tbl th {
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+table.data-tbl tr:last-child td { border-bottom: 0; }
+
+.src-note {
+  font-size: 12px;
+  color: var(--ink-3);
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.foot {
+  margin-top: 56px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--ink-3);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Responsive */
+@media (max-width: 1080px) {
+  .layout { grid-template-columns: 1fr; }
+  .side { display: none; }
+  .top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 18px;
+  }
+  .top-bar .expand-btn { width: auto; padding: 7px 12px; }
+  .wrap { padding: 24px 18px 72px; }
+  .jump-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-grid, .g4, .sim-answers, .calc-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .theater-grid { grid-template-columns: 1fr; }
+  .ba-row { grid-template-columns: 1fr; gap: 8px; }
+  .ba-arrow { transform: rotate(90deg); }
+}
+
+@media (max-width: 720px) {
+  .hero { padding: 24px 20px; }
+  .g2, .g3, .sim-tabs, .trouble-grid, .state-strip { grid-template-columns: 1fr; }
+  .meter-row { grid-template-columns: 1fr; gap: 6px; }
+  .meter-val { text-align: left; }
+  .part { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .part p { margin: 0; }
+}
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true">
+  <defs>
+    <symbol id="ic-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></symbol>
+    <symbol id="ic-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5"/></symbol>
+    <symbol id="ic-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8.2-7 10-4-1.8-7-5-7-10V6l7-3z"/><path d="M9.5 12l1.8 1.8L15 10"/></symbol>
+    <symbol id="ic-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
+    <symbol id="ic-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="ic-alert" viewBox="0 0 24 24"><path d="M12 3L2.8 19.5a1 1 0 0 0 .87 1.5h16.66a1 1 0 0 0 .87-1.5L12 3z"/><path d="M12 9.5v4.5m0 3.2h.01"/></symbol>
+    <symbol id="ic-diff" viewBox="0 0 24 24"><path d="M8 7h8M12 3v8M8 17h8"/></symbol>
+    <symbol id="ic-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="ic-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4l1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4l1.4-1.4"/></symbol>
+    <symbol id="ic-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="ic-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22zM20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5a2.5 2.5 0 0 1 2.5 2z"/></symbol>
+    <symbol id="ic-layers" viewBox="0 0 24 24"><path d="M12 3l9 4.5-9 4.5-9-4.5L12 3zM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5"/></symbol>
+    <symbol id="ic-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 6V3m6 3V3M9 21v-3m6 3v-3M6 9H3m3 6H3m18-6h-3m3 6h-3"/></symbol>
+  </defs>
+</svg>
+
+<header class="top-bar" aria-label="快捷工具栏">
+  <a class="brand" href="#top"><span class="brand-mark">ga</span>gemini-advisor <span class="ver-pill">v1.2.1</span></a>
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    <div class="theme-seg" role="group" aria-label="主题切换">
+      <button type="button" data-theme-set="auto" aria-pressed="true"><svg class="ic"><use href="#ic-auto"/></svg>跟随</button>
+      <button type="button" data-theme-set="light" aria-pressed="false"><svg class="ic"><use href="#ic-sun"/></svg>浅色</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false"><svg class="ic"><use href="#ic-moon"/></svg>深色</button>
+    </div>
+    <button type="button" class="expand-btn" data-expand-all aria-pressed="false">展开全部细节</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side" aria-label="章节导航">
+    <div class="brand-row">
+      <a class="brand" href="#top"><span class="brand-mark">ga</span>gemini-advisor</a>
+      <span class="ver-pill">v1.2.1</span>
+    </div>
+
+    <div class="theme-seg" role="group" aria-label="主题切换">
+      <button type="button" data-theme-set="auto" aria-pressed="true"><svg class="ic"><use href="#ic-auto"/></svg>跟随</button>
+      <button type="button" data-theme-set="light" aria-pressed="false"><svg class="ic"><use href="#ic-sun"/></svg>浅色</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false"><svg class="ic"><use href="#ic-moon"/></svg>深色</button>
+    </div>
+
+    <button type="button" class="expand-btn" data-expand-all aria-pressed="false">
+      <svg class="ic"><use href="#ic-book"/></svg>
+      <span data-expand-label>展开全部细节</span>
+    </button>
+
+    <nav class="nav-list" aria-label="页面目录">
+      <div class="nav-grp">第一部分 · 快速上手 1.2.1</div>
+      <a href="#s-roles"><span class="no">01</span>四个角色与三句口令</a>
+      <a href="#s-theater"><span class="no">02</span>真实聊天剧场（6 步）</a>
+      <a href="#s-sim"><span class="no">03</span>换场景试一试</a>
+      <a href="#s-trouble"><span class="no">04</span>撞红灯怎么办</a>
+      <a href="#s-models"><span class="no">05</span>模型怎么选、怎么调</a>
+      <a href="#s-budget"><span class="no">06</span>随包体积与定期复盘</a>
+      <div class="nav-grp">第二部分 · 从 1.2.0 升级变化</div>
+      <a href="#c-feel"><span class="no">07</span>3 条人话体感对比</a>
+      <a href="#c-detail"><span class="no">08</span>全量技术变更清单</a>
+      <a href="#c-upgrade"><span class="no">09</span>升级安装与双端核验</a>
+    </nav>
+
+    <div class="side-foot">
+      离线单文件 · 发布前源码基线<br>
+      <code>6427e5b</code> → <code>1.2.1</code>
+    </div>
+  </aside>
+
+  <main id="top">
+    <div class="wrap">
+      <!-- Hero -->
+      <header class="hero">
+        <div class="hero-eyebrow">
+          <span class="chip acc tnum">gemini-advisor 1.2.1</span>
+          <span class="chip agy">2026-12-20</span>
+        </div>
+
+        <h1>gemini-advisor 1.2.1</h1>
+
+        <p class="hero-oneliner">装上它以后，主控 Gemini 做正式改动前必须先给你一张 3 列小表，等你点头才动手；独立重活可以并行交给 Codex，写完由对面厂商质检签字后提交；不值得派发且跳过跨厂商评审不会出问题的极小改动可单行声明直接动手。</p>
+
+        <div class="hero-actions">
+          <a class="btn-primary" href="#s-theater"><svg class="ic"><use href="#ic-play"/></svg>直接看 6 步聊天剧场</a>
+          <button type="button" class="btn-ghost" data-expand-all aria-pressed="false"><svg class="ic"><use href="#ic-book"/></svg><span data-expand-label>展开全部细节</span></button>
+        </div>
+
+        <div class="kpi-grid" aria-label="核心数字">
+          <div class="kpi"><b class="tnum">3<small> 句</small></b><span>你只需记住的口令</span></div>
+          <div class="kpi"><b class="tnum">5<small> 个</small></b><span>平时隐身的自动门卫</span></div>
+          <div class="kpi"><b class="tnum">2<small> 家</small></b><span>厂商互相质检，不自审</span></div>
+          <div class="kpi"><b class="tnum">15,933<small> / 17k</small></b><span>13 份随包文档字符</span></div>
+        </div>
+
+        <div class="jump-grid" aria-label="快速导航">
+          <a class="jump" href="#s-roles">
+            <span class="j-ico"><svg class="ic"><use href="#ic-user"/></svg></span>
+            <b>先认清 4 个角色</b>
+            <small>谁拍板、谁干活、谁把门</small>
+          </a>
+          <a class="jump" href="#s-theater">
+            <span class="j-ico"><svg class="ic"><use href="#ic-play"/></svg></span>
+            <b>看 6 步聊天剧场</b>
+            <small>模拟一次真实改代码全程</small>
+          </a>
+          <a class="jump" href="#s-sim">
+            <span class="j-ico"><svg class="ic"><use href="#ic-sliders"/></svg></span>
+            <b>换场景试一试</b>
+            <small>点一下看谁写谁审</small>
+          </a>
+          <a class="jump" href="#s-trouble">
+            <span class="j-ico"><svg class="ic"><use href="#ic-alert"/></svg></span>
+            <b>撞红灯怎么办</b>
+            <small>被拦住时照着卡片解围</small>
+          </a>
+          <a class="jump" href="#c-feel">
+            <span class="j-ico"><svg class="ic"><use href="#ic-diff"/></svg></span>
+            <b>1.2.0 升级变化</b>
+            <small>3 条以前和现在的对比</small>
+          </a>
+        </div>
+      </header>
+
+      <!-- PART 1 -->
+      <div class="part">
+        <span class="part-no">第一部分</span>
+        <h2>快速上手与核心规则</h2>
+      </div>
+
+      <!-- 01 -->
+      <section class="sec" id="s-roles">
+        <div class="sec-head">
+          <h3><span class="sec-no">01</span>四个角色与三句口令</h3>
+          <p class="sec-lede">四个角色各司其职，日常只需记住三句口令。</p>
+        </div>
+
+        <div class="g4">
+          <div class="card role-card you">
+            <span class="role-badge"><svg class="ic"><use href="#ic-user"/></svg></span>
+            <h4>你（拍板人）</h4>
+            <p>提需求、看一眼 3 列小表、回一句口令。遇到两轮退回或大方向争议时，由你拍板。</p>
+            <div class="role-meta">不写代码，只做决定</div>
+          </div>
+          <div class="card role-card gemini">
+            <span class="role-badge"><svg class="ic"><use href="#ic-bot"/></svg></span>
+            <h4>Gemini（主控管家）</h4>
+            <p>陪你聊天、查资料、列出分工表、改小活、盯着外援干活，并派只读分身去质检 Codex 的代码。</p>
+            <div class="role-meta">Antigravity 主会话</div>
+          </div>
+          <div class="card role-card codex">
+            <span class="role-badge"><svg class="ic"><use href="#ic-cpu"/></svg></span>
+            <h4>Codex / GPT（外援）</h4>
+            <p>并行接走独立重活，帮复杂方案做双轨核对，并给 Gemini 写的代码做对面厂商质检。</p>
+            <div class="role-meta">通过薄 MCP 或 CLI 调用</div>
+          </div>
+          <div class="card role-card guards">
+            <span class="role-badge"><svg class="ic"><use href="#ic-shield"/></svg></span>
+            <h4>5 个自动门卫</h4>
+            <p>平时隐身不打扰。只有抢跑改文件、写死循环傻等、没过审想提交或忘了审完就收尾时才出手。</p>
+            <div class="role-meta">缺 Python 时自动放行不锁死</div>
+          </div>
+        </div>
+
+        <div class="sub-label">日常操作记住这 3 句口令即可；建议单独发送，附带说明时使用明确编号和标点分隔</div>
+        <div class="g3">
+          <div class="card cmd-card ok">
+            <div class="cmd-top">
+              <span class="cmd-phrase">批准 P1</span>
+              <button type="button" class="copy-btn" data-copy="批准 P1"><svg class="ic"><use href="#ic-copy"/></svg><span>复制</span></button>
+            </div>
+            <h4>绿牌 · 允许开工</h4>
+            <p>看完表格觉得分工合理，就回 <code>批准 P1</code>（也支持小写 <code>p1</code>）。整条消息只发两字 <code>批准</code> 也会批准当前待批表。</p>
+          </div>
+          <div class="card cmd-card warn">
+            <div class="cmd-top">
+              <span class="cmd-phrase">撤销 P1</span>
+              <button type="button" class="copy-btn" data-copy="撤销 P1"><svg class="ic"><use href="#ic-copy"/></svg><span>复制</span></button>
+            </div>
+            <h4>黄牌 · 立刻喊停</h4>
+            <p>中途改变主意或发现派错了，回这句（也支持小写 <code>撤销 p1</code>）。必须带编号防误撤；对应批准立即失效。</p>
+          </div>
+          <div class="card cmd-card blk">
+            <div class="cmd-top">
+              <span class="cmd-phrase">豁免验收</span>
+              <button type="button" class="copy-btn" data-copy="豁免验收"><svg class="ic"><use href="#ic-copy"/></svg><span>复制</span></button>
+            </div>
+            <h4>红牌 · 应急放行</h4>
+            <p>确认无需继续补审时回这句；整条消息单独发 <code>豁免</code> 或组合 <code>豁免，批准</code> 也生效。<strong>注意：</strong>它会一次豁免此前<strong>全部已批准</strong>的分工表，且不能解除损坏证据或失联待办。</p>
+          </div>
+        </div>
+
+        <div class="diagram-box" aria-label="插件核心协作闭环简图">
+          <svg viewBox="0 0 880 120" role="img" aria-label="提需求、看小表批准、按单元干活、对面厂商质检、绿灯提交">
+            <defs>
+              <marker id="arr-flow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 1 1 L 9 5 L 1 9 z" fill="var(--wire)"/>
+              </marker>
+            </defs>
+            <rect x="12" y="22" width="144" height="72" rx="14" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.5"/>
+            <text x="84" y="52" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">1. 你提需求</text>
+            <text x="84" y="74" text-anchor="middle" font-size="12" fill="var(--ink-2)">主控先查清楚</text>
+
+            <line x1="156" y1="58" x2="188" y2="58" stroke="var(--wire)" stroke-width="2" marker-end="url(#arr-flow)"/>
+
+            <rect x="192" y="22" width="148" height="72" rx="14" fill="var(--accent-bg)" stroke="var(--accent-bd)" stroke-width="1.5"/>
+            <text x="266" y="52" text-anchor="middle" font-size="14" font-weight="700" fill="var(--accent)">2. 亮表等你点头</text>
+            <text x="266" y="74" text-anchor="middle" font-size="12" fill="var(--ink-2)">回 批准 P1 才解锁</text>
+
+            <line x1="340" y1="58" x2="372" y2="58" stroke="var(--wire)" stroke-width="2" marker-end="url(#arr-flow)"/>
+
+            <rect x="376" y="22" width="148" height="72" rx="14" fill="var(--agy-bg)" stroke="var(--agy-bd)" stroke-width="1.5"/>
+            <text x="450" y="52" text-anchor="middle" font-size="14" font-weight="700" fill="var(--agy)">3. 分头干活</text>
+            <text x="450" y="74" text-anchor="middle" font-size="12" fill="var(--ink-2)">小活主控 · 重活外援</text>
+
+            <line x1="524" y1="58" x2="556" y2="58" stroke="var(--wire)" stroke-width="2" marker-end="url(#arr-flow)"/>
+
+            <rect x="560" y="22" width="148" height="72" rx="14" fill="var(--gpt-bg)" stroke="var(--gpt-bd)" stroke-width="1.5"/>
+            <text x="634" y="52" text-anchor="middle" font-size="14" font-weight="700" fill="var(--gpt)">4. 对面厂商质检</text>
+            <text x="634" y="74" text-anchor="middle" font-size="12" fill="var(--ink-2)">谁写代码，对面来审</text>
+
+            <line x1="708" y1="58" x2="740" y2="58" stroke="var(--wire)" stroke-width="2" marker-end="url(#arr-flow)"/>
+
+            <rect x="744" y="22" width="124" height="72" rx="14" fill="var(--ok-bg)" stroke="var(--ok-bd)" stroke-width="1.5"/>
+            <text x="806" y="52" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ok)">5. 绿灯提交</text>
+            <text x="806" y="74" text-anchor="middle" font-size="12" fill="var(--ink-2)">签字或豁免验收</text>
+          </svg>
+        </div>
+
+        <details class="tech-drawer">
+          <summary>工程细节 · 口令正则、三条原生入口与 5 项决策门</summary>
+          <div class="drawer-body">
+            <div>
+              <h5>口令精确匹配规则</h5>
+              <p>批准当前分工表可单独发送 <code>批准</code>，也可发送 <code>批准 P1</code>（支持小写 <code>p</code>）。撤销时请写明编号，例如 <code>撤销 P1</code>。需要附带说明时，把明确口令放在消息开头并用标点分隔，例如 <code>撤销 P1；停止修改</code>（不带标点分隔的 <code>撤销 P1 可以停工了</code> 不触发）。变更分工后应使用新编号。常规代码块与引号内示例尽力屏蔽。<code>豁免验收</code> 覆盖此前的批准周期，但不能跳过 <code>evidence_errors</code>（不可读审查证据）或 <code>pending_contracts</code>（失联/未完成待办）。</p>
+            </div>
+            <div>
+              <h5>三条原生入口</h5>
+              <ul>
+                <li><strong>直接会话</strong>：日常范围明确的任务；正式分工表按获批的 <code>self</code> 编码单元写盘，不值得派车道且跳过跨厂商评审不会出问题的小改可在单行 <code>Unit: fix who=self basis=文案修正</code> 后直接编辑。</li>
+                <li><strong>Orchestrator</strong>：先规划后执行的任务；注意 <code>exit_plan_mode</code> <strong>不等于批准</strong>，正式分工表仍须用户回复 <code>批准 P&lt;n&gt;</code>（也支持小写 <code>p</code> 或整句纯 <code>批准</code>）；合格的无表小改计划在 <code>exit_plan_mode</code> 成功后可在当前用户回合内执行。</li>
+                <li><strong>/swarm</strong>：仅在 <strong>2 个及以上互不重叠的可写模块</strong> 时启用。Git 仓写作者使用 <code>share</code> 或 <code>branch</code>；无共享锁的非 Git 目录允许 <code>inherit</code>。读者一律 <code>inherit</code>。</li>
+              </ul>
+            </div>
+            <div>
+              <h5>两句用户原话覆写</h5>
+              <p>说 <code>orchestrate throughout</code> 会把所有交付物编辑委派出去（不走主会话无表小改）；说 <code>do it yourself this time</code> 会把编辑全留给主会话（不自动跳过必要的批准与审查）。<strong>两者均保留下面的 5 项决策门。</strong></p>
+            </div>
+            <div>
+              <h5>5 项决策门（微小常量、文案与单行配置免过决策门；拿不准时仍亮表）</h5>
+              <ol>
+                <li>确定架构、数据迁移、接口形态或重构策略 → 须先盲双轨跑 <code>codex</code> <code>scene=plan</code> 并获用户批准。</li>
+                <li>推翻已定方案 → 须先盲双轨跑 <code>codex</code> <code>scene=plan</code> 并获用户批准。</li>
+                <li>改动公开接口或跨模块依赖 → 须先盲双轨跑 <code>codex</code> <code>scene=plan</code> 并获用户批准。</li>
+                <li>降低验收标准 → 须直接请用户批准。</li>
+                <li>同一问题连续失败 2 次 → 重试前须先跑 <code>codex</code> <code>scene=check</code> 核查根因（不包含连续两轮评审阻断项）。</li>
+              </ol>
+            </div>
+            <div class="src-note"><span>依据：</span><code>hooks/gate_core.py</code><code>skills/orchestration/delegation-card.md</code><code>skills/orchestration/plan-gate.md</code></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- 02 -->
+      <section class="sec" id="s-theater">
+        <div class="sec-head">
+          <h3><span class="sec-no">02</span>真实聊天剧场（点 6 步看完整流程）</h3>
+          <p class="sec-lede">点击步骤或按 ← / →，查看一次任务从提出到提交的全过程。</p>
+        </div>
+
+        <div class="theater" id="theater">
+          <div class="theater-bar">
+            <div class="step-pills" role="tablist" aria-label="剧场步骤">
+              <button type="button" class="step-pill" role="tab" data-step="0" aria-selected="true">1 提需求</button>
+              <button type="button" class="step-pill" role="tab" data-step="1" aria-selected="false">2 亮小表</button>
+              <button type="button" class="step-pill" role="tab" data-step="2" aria-selected="false">3 回口令</button>
+              <button type="button" class="step-pill" role="tab" data-step="3" aria-selected="false">4 分头干活</button>
+              <button type="button" class="step-pill" role="tab" data-step="4" aria-selected="false">5 对面质检</button>
+              <button type="button" class="step-pill" role="tab" data-step="5" aria-selected="false">6 绿灯提交</button>
+            </div>
+            <div class="step-nav">
+              <button type="button" id="th-prev" disabled>上一步</button>
+              <button type="button" id="th-next">下一步</button>
+            </div>
+          </div>
+
+          <div class="theater-grid">
+            <div>
+              <div class="pane-title"><span>你在聊天框看到的</span><span id="th-step-label" class="tnum">第 1 / 6 步</span></div>
+              <div class="chat-stage" id="th-chat"></div>
+            </div>
+            <div>
+              <div class="pane-title"><span>幕后 5 个门卫的状态灯</span><span id="th-guard-note">平时安静待命</span></div>
+              <div class="guard-panel" id="th-guards"></div>
+            </div>
+          </div>
+
+          <div class="state-strip" id="th-strip"></div>
+        </div>
+
+        <details class="tech-drawer">
+          <summary>工程细节 · 3/4 列分工表写法、角色别名、复杂方案双轨与无状态周期</summary>
+          <div class="drawer-body">
+            <div>
+              <h5>标准 3/4 列 Markdown 分工表与自然角色映射</h5>
+              <p>同时接受中文表头（<code>| 单元 | 执行方 | 依据 |</code>，可选第 4 列 <code>范围</code>）与英文表头（<code>| Unit | Who | Basis |</code>，可选第 4 列 <code>Files</code>）。扫描通过 <code>_visible_lines()</code> 自动忽略代码块围栏内的示例文字；同表单元名必须唯一；旧版单行 <code>Unit:</code> 仅作解析回退保留。<code>who=self</code> 若声明范围全属协调件，或依据含只读/仅提交交接词，自动归类为非编程单元。</p>
+              <div class="tbl-wrap" style="margin-top:8px">
+                <table class="data-tbl">
+                  <thead><tr><th>执行方列可写的自然标签（不区分大小写）</th><th>内部映射</th><th>是否编程单元</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>主会话</code>、<code>主控</code>、<code>self</code></td><td><code>who=self</code></td><td>视依据与范围而定</td></tr>
+                    <tr><td><code>Codex 执行</code>、<code>codex/work</code>、<code>codex work</code>、<code>work</code></td><td><code>who=codex</code>, <code>scene=work</code></td><td>是</td></tr>
+                    <tr><td><code>蜂群</code>、<code>swarm</code></td><td><code>who=swarm</code></td><td>是</td></tr>
+                    <tr><td><code>调研</code>、<code>研究</code>、<code>research</code></td><td><code>who=research</code></td><td>否</td></tr>
+                    <tr><td><code>交叉审查</code>、<code>Codex 审查</code>、<code>Gemini 审查</code>、<code>审查</code>、<code>codex/review</code>、<code>review</code></td><td><code>who=codex</code>, <code>scene=review</code></td><td>否</td></tr>
+                    <tr><td><code>Codex 规划</code>、<code>规划</code>、<code>plan</code></td><td><code>who=codex</code>, <code>scene=plan</code></td><td>否</td></tr>
+                    <tr><td><code>Codex 核查</code>、<code>核查</code>、<code>check</code></td><td><code>who=codex</code>, <code>scene=check</code></td><td>否</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h5>复杂方案（<code>Plan: complex</code>）盲双轨协议</h5>
+              <p>涉及架构、迁移、公开接口或推翻方案时，表前标 <code>Plan: complex</code> 并引用完整 <code>scene=plan</code> 回执的 12 位短哈希（<code>Codex: &lt;12-hex&gt;</code>，支持 12–64 位唯一前缀匹配）。方案必须按以下四栏合并：</p>
+              <ul>
+                <li><strong>一致结论</strong>（<code>Agreed conclusions</code>）</li>
+                <li><strong>采纳增量</strong>（<code>Adopted additions</code>）</li>
+                <li><strong>代码核验排除项</strong>（<code>Excluded after code check</code>）</li>
+                <li><strong>待拍板分歧</strong>（<code>Open disagreements</code>）</li>
+              </ul>
+            </div>
+            <div>
+              <h5>无状态批准周期与覆盖闭环规则</h5>
+              <p><code>gate_core.py</code> 不写会话状态文件，每次调用通过 <code>prepare(session)</code> → <code>evaluate(session)</code> 从父轨迹、运行器回执与子代理日志即时重建批准周期（标识为 <code>plan_id + approval_step_index</code>）。显示新表不会抹掉旧表义务；只有<strong>已被更晚编程表覆盖，且在覆盖前已获有效 <code>ACCEPT</code></strong> 的旧编程表才视为历史闭环，不再跨周期重算 <code>review_sha256</code>（纯调研表不会闭环旧编程表）。</p>
+            </div>
+            <div class="src-note"><span>依据：</span><code>hooks/gate_core.py</code><code>hooks/plan-gate.py</code><code>skills/orchestration/plan-gate.md</code></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- 03 -->
+      <section class="sec" id="s-sim">
+        <div class="sec-head">
+          <h3><span class="sec-no">03</span>换场景试一试（点一下直接给答案）</h3>
+          <p class="sec-lede">按当前任务类型查看审批、执行、质检与上限规则。</p>
+        </div>
+
+        <div class="sim-box">
+          <div class="sim-tabs" role="group" aria-label="日常场景选择">
+            <button type="button" class="sim-tab" data-sim="tiny" aria-pressed="true"><b>改错别字 / 单行配置</b><span>动静很小的小修小补</span></button>
+            <button type="button" class="sim-tab" data-sim="normal" aria-pressed="false"><b>单人普通改代码</b><span>修个 bug 或加个小功能</span></button>
+            <button type="button" class="sim-tab" data-sim="arch" aria-pressed="false"><b>架构大改 / 换接口</b><span>推翻方案或跨模块调整</span></button>
+            <button type="button" class="sim-tab" data-sim="parallel" aria-pressed="false"><b>多模块并行干活</b><span>主控 + Codex 混合，或 /swarm</span></button>
+            <button type="button" class="sim-tab" data-sim="nongit" aria-pressed="false"><b>非 Git 目录 / GBK 老项目</b><span>没初始化仓库或中文旧编码</span></button>
+            <button type="button" class="sim-tab" data-sim="notes" aria-pressed="false"><b>只改笔记 / ADR / 协调件</b><span>不碰产品代码与测试</span></button>
+          </div>
+          <div class="sim-summary" id="sim-summary"></div>
+          <div class="sim-answers" id="sim-answers"></div>
+        </div>
+
+        <details class="tech-drawer">
+          <summary>工程细节 · 交付物与协调件边界、混合表拆分、子代理 3 行契约与蜂群规则</summary>
+          <div class="drawer-body">
+            <div>
+              <h5>交付物 vs 自动豁免协调件</h5>
+              <ul>
+                <li><strong>交付物（本仓库口径）</strong>：<code>plugins/gemini-advisor/**</code>、<code>tests/**</code>、<code>README.md</code>、<code>docs/zh/**</code>、<code>docs/manuals/**</code>。</li>
+                <li><strong>协调件豁免目录</strong>：<code>.scratch/</code>、<code>.memory/</code>、<code>.gemini-advisor/</code>、<code>.trellis/</code>、<code>docs/adr/</code>、<code>docs/agents/</code>。</li>
+                <li><strong>协调件豁免根文件</strong>：<code>CONTEXT.md</code>、<code>AGENTS.md</code>、<code>GEMINI.md</code>（不区分大小写）。</li>
+                <li><strong>其它自动豁免</strong>：子代理写入、工作区外路径、裸系统临时目录（不豁免临时盘符下的仓库子目录），以及结构受限的外部运行标记正则 <code>^\.[a-z0-9-]+-advisor/running/[0-9a-f]{64}\.json$</code>。</li>
+              </ul>
+            </div>
+            <div>
+              <h5>严格对面厂商与混合表拆分（取消单 <code>work</code> 免审）</h5>
+              <ul>
+                <li><code>self</code> 与 <code>swarm</code> 编程单元（Gemini 写）→ 归 <strong>Codex <code>advisor_review</code></strong>（GPT 审），冻结审查范围内文件原始字节 <code>review_sha256</code>；纯命令行/GBK 改动也走此路并传非空 <code>files</code>。</li>
+                <li><code>codex scene=work</code> 编程单元（GPT 写）→ 归<strong>原生只读 Gemini <code>invoke_subagent</code></strong>（常规 <code>Model="flash"</code>、深度 <code>Model="pro"</code>）；多个并发不相交 <code>work</code> 单元合并派一次审查覆盖文件并集。</li>
+                <li>不再有“单个 <code>work</code> 单元免审直闭环”特例；混合表按各自载体分别要求非空覆盖范围。</li>
+                <li><strong>R3 修补义务</strong>：分工表仍未审完收口且 <code>work</code> 回执已完成、不再被在途任务锁定时，<strong>即使表内没有 <code>self</code> 编程单元</strong>，主会话也允许修补该回执返回的 <code>spec_files</code>；但这类修补必须再交 Codex <code>advisor_review</code> 审查后才算收口。</li>
+                <li>只读审查子代理派审契约固定 3 行：① <code>Review: P&lt;n&gt; unit=&lt;u1[,u2]|all&gt;</code>，② 纯 JSON 数组 <code>Files: [...]</code>，③ 只读声明并要求回报 <code>Verdict: ACCEPT|REJECT</code> 与 <code>Blocking: &lt;n&gt;</code>。钩子按父轨迹 <code>logAbsoluteUri</code>（兼容 POSIX/Windows 路径）直读最后一次 <code>send_message</code>。</li>
+              </ul>
+            </div>
+            <div>
+              <h5><code>/swarm</code> 并行隔离与 <code>wt-1</code>/<code>wt-2</code> 槽位</h5>
+              <p>单流写入（即使脏工作树）、只读审查、批量验证、串行收尾和几分钟小修都<strong>不要</strong>建工作树或 <code>share</code> 蜂群。只有 2+ 不相交并发写入模块才启用隔离：Git 仓用 <code>share</code> 或 <code>branch</code>，无共享锁的非 Git 目录允许 <code>inherit</code>。子代理没有 MCP 和钩子，须改调 <code>scripts/dispatch.mjs</code>。<code>@verifier</code> 仅做内部质量检查，不作门禁闭环信号。固定工作树槽位 <code>wt-1</code>/<code>wt-2</code> 复用前须确认已合并且空闲，保留缓存不用 <code>-x</code>，任务结束移除槽位。</p>
+            </div>
+            <div class="src-note"><span>依据：</span><code>hooks/unit_rules.py</code><code>hooks/gemini_adapter.py</code><code>skills/orchestration/lanes-swarm.md</code><code>skills/orchestration/plan-gate.md</code></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- 04 -->
+      <section class="sec" id="s-trouble">
+        <div class="sec-head">
+          <h3><span class="sec-no">04</span>撞红灯怎么办？（5 大拦截速查板）</h3>
+          <p class="sec-lede">常见拦截原因与处理方式。</p>
+        </div>
+
+        <div class="trouble-grid">
+          <div class="trouble-card">
+            <div class="trouble-head"><h4>1. AI 想改文件被拦</h4><span class="chip blk">edit-gate</span></div>
+            <dl class="t-kv">
+              <dt>你看到</dt><dd>调用写文件工具被拒绝，提示缺批准、文件被锁或缺少主会话编码单元。</dd>
+              <dt>原因</dt><dd>还没回 <code>批准 P&lt;n&gt;</code>、想动在途 Codex 单元锁定的文件、当前表里没给主会话安排编码活（也非已返回的 <code>work</code> 文件修补），或已经撞到 2 次退回上限。</dd>
+              <dt>你只需</dt><dd>认可分工就回 <code>批准 P&lt;n&gt;</code>；若等 Codex 写完解锁，让它等回执回来；Codex 返回后的文件虽可由主会话修补，但改完仍须交 Codex 补审；若表不对，让它重新编号发新表。</dd>
+            </dl>
+          </div>
+
+          <div class="trouble-card">
+            <div class="trouble-head"><h4>2. 让 AI 提交/推送被拦</h4><span class="chip blk">command-gate</span></div>
+            <dl class="t-kv">
+              <dt>你看到</dt><dd>执行 <code>git commit</code> 或 <code>git push</code> 被拒绝，列出最多 20 个未验收文件（超出会标总数）。</dd>
+              <dt>原因</dt><dd>编程表还没拿到对面厂商 <code>ACCEPT</code>，或者签字后文件又被改过（字节指纹变了），或者有读不到的审查证据。</dd>
+              <dt>你只需</dt><dd>常规情况让 AI 先补完对面厂商质检；有损坏审查证据或失联待办时必须先修复，回 <code>豁免验收</code> 也不能跳过。确认不必补审且没有其他想保留待审的旧表时，才回 <code>豁免验收</code>。</dd>
+            </dl>
+          </div>
+
+          <div class="trouble-card amber">
+            <div class="trouble-head"><h4>3. 为什么让我输「豁免验收」？</h4><span class="chip gate">应急通道</span></div>
+            <dl class="t-kv">
+              <dt>你看到</dt><dd>拦截提示里出现“请让用户回复 <code>豁免验收</code>”或要求你人工放行。</dd>
+              <dt>原因</dt><dd>插件从不替你偷偷跳过质检。常见于两类情形：确实忘了补审；或本机旧插件未更新导致新旧回执字段对不上。</dd>
+              <dt>你只需</dt><dd>先看清楚 AI 是否真跑过评审、是否还有更早未审的旧表。没跑过就让它补跑；确认可一次性豁免此前全部已批准表（且无损坏证据或失联待办）时再回 <code>豁免验收</code>。</dd>
+            </dl>
+          </div>
+
+          <div class="trouble-card amber">
+            <div class="trouble-head"><h4>4. 评审连退两轮突然停手</h4><span class="chip gate">硬停保护</span></div>
+            <dl class="t-kv">
+              <dt>你看到</dt><dd>修改、提交和后续 <code>advisor_review</code> MCP 调用全部被拦下，AI 停下来找你拍板。</dd>
+              <dt>原因</dt><dd>同一个批准周期里，<strong>Codex 或 Gemini 任一审查方</strong>累计满 2 次非 <code>ACCEPT</code>（含 <code>REJECT</code> 和 <code>ACCEPT-WITH-REWORK</code>）即停手，防止死循环烧额度。</dd>
+              <dt>你只需</dt><dd>普通口头回复“继续返工”<strong>不会</strong>解除拦截，二选一：① 接受当前结果，回 <code>豁免验收</code>（或整条消息回 <code>豁免</code>）直接放行收尾/提交（会一并豁免此前全部已批准表）；② 决定继续返工或改设计，让 AI 用新编号发出新分工表后，整条消息回 <code>豁免，批准</code>（或 <code>豁免验收，批准 p&lt;新编号&gt;</code>）一次解锁并开启新周期（或直接新开会话）。</dd>
+            </dl>
+          </div>
+
+          <div class="trouble-card blue full">
+            <div class="trouble-head"><h4>5. AI 突然安静停住了，是不是卡死了？</h4><span class="chip agy">正常挂起</span></div>
+            <dl class="t-kv">
+              <dt>你看到</dt><dd>AI 派完异步 Codex 任务或 Gemini 审查子代理后直接结束当前回合，没有用 <code>sleep</code> 或循环去查进度。</dd>
+              <dt>原因</dt><dd>这是正确行为。<code>command-gate</code> 禁止用 <code>sleep</code> / <code>while</code> / <code>until</code> / <code>pgrep</code> 轮询运行器脚本；<code>receipt-gate</code> 看到在途审查子代理或 180 秒内的新鲜运行标记时，会主动亮绿灯允许 AI 挂起等系统唤醒。</dd>
+              <dt>你只需</dt><dd>不用催它。系统会在后台任务或子代理回报后自动叫醒 AI 继续收尾。只有长时间没动静且怀疑异常时，才让它调 <code>advisor_status</code> 查一下回执和冷却状态。</dd>
+            </dl>
+          </div>
+        </div>
+
+        <details class="tech-drawer">
+          <summary>工程细节 · 5 个钩子明细、跨平台快筛、评审三级定性、五条红线与 4 类已知缺口</summary>
+          <div class="drawer-body">
+            <div>
+              <h5>5 个生命周期钩子完整对照（启动器在缺 Python 或未知钩子时自动放行；Python 脚本自身退出码正常透传，脚本内部对空/异常输入兜底）</h5>
+              <div class="tbl-wrap" style="margin-top:8px">
+                <table class="data-tbl">
+                  <thead><tr><th>钩子脚本</th><th>事件与匹配器</th><th>超时</th><th>核心职责</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>session-start.py</code></td><td><code>SessionStart</code></td><td class="tnum">20s</td><td>父会话注入精简版 <code>delegation-card.md</code>（子代理或设 <code>GEMINI_ADVISOR_SKIP_CARD=1</code> 时跳过）；清理 7 天前的运行标记与无待办关联回执（跳过符号链接与重解析点）。</td></tr>
+                    <tr><td><code>plan-gate.py</code></td><td><code>PreToolUse</code> <code>^exit_plan_mode$</code></td><td class="tnum">10s</td><td>校验代码块外的 3/4 列分工表（及旧单行回退）、<code>Plan: complex</code> 四栏标题与唯一 12–64 位 <code>Codex:</code> 哈希、与获批表一致性；在核心返回 <code>no_approved_plan</code> 且宿主核验当前回合无未批表、无撤销、无活动锁冲突时放行单行 <code>who=self</code> 小改交接；已闭环表放行仅提交交接计划；达上限硬停。</td></tr>
+                    <tr><td><code>edit-gate.py</code></td><td><code>PreToolUse</code> <code>^(?:write_file|edit_file)$</code></td><td class="tnum">10s</td><td>豁免子代理与协调件/临时/仓外/外部运行标记；未批准时仅在宿主确认本回合有合格单行 <code>who=self</code> 小改声明（或成功的 <code>exit_plan_mode</code> 交接）、无未批表、无撤销、且不撞任何有效活动 <code>work</code> 锁时放行；改到在途 <code>work</code> 锁或表内委托范围、表无 <code>self</code> 编码单元（除非修补已返回的 <code>work</code> <code>spec_files</code>，且须补审 Codex）、或达上限时持续拒绝。</td></tr>
+                    <tr><td><code>command-gate.py</code></td><td><code>PreToolUse</code> <code>^(?:run_command|call_mcp_tool)$</code></td><td class="tnum">20s</td><td>禁止轮询运行器脚本；未闭环或达上限时拦 <code>git commit</code> / <code>git push</code>；任一载体达上限后在 <code>call_mcp_tool</code> 层拦后续 <code>gemini-advisor_codex</code> <code>advisor_review</code> 调用。</td></tr>
+                    <tr><td><code>receipt-gate.py</code></td><td><code>Stop</code></td><td class="tnum">20s</td><td>有在途审查子代理或新鲜运行标记且无失联待办时放行挂起等待；否则遇失联待办、不可读审查证据、未闭环批准周期或达上限时返回 <code>continue</code> 续跑一轮。</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h5>跨平台启动器优化（<code>run-hook.sh</code> / <code>run-hook.cmd</code>）</h5>
+              <p>两端均已移除每次调用前的 <code>python -c</code> 版本探测，仅在解释器缺失时按顺序回退（POSIX：<code>python3 → python</code>；Windows：<code>py -3 → python → python3</code>）。<code>command-gate</code> 在 shell 层先快筛 <code>advisor_review</code>、<code>run-codex.mjs</code>、<code>dispatch.mjs</code>、<code>wait-receipt.mjs</code>、<code>commit</code>、<code>push</code>；Windows 端改用系统自带 <code>findstr.exe /i /l</code> 配合临时缓冲文件（若 <code>findstr /r "^"</code> 失败立即清缓冲并回退 Python），并设 <code>GEMINI_ADVISOR_BUFFERED=1</code>。</p>
+            </div>
+            <div>
+              <h5>评审三级定性与五条必拦红线</h5>
+              <ul>
+                <li><strong>Blocking（必修）</strong>：漏跑契约验证命令直接阻断；以下五类不可逆伤害一律阻断——① 越权或绕过鉴权，② 泄露凭据或他人数据，③ 不可恢复的用户数据丢失或损坏，④ 计费错误，⑤ 未批准的不可逆外部写入（含已发消息）。其余按用户影响与频率判定，只有已确认阻断项触发返工。</li>
+                <li><strong>Suggestion（选修）</strong>：结构或质量改进，无需复审。</li>
+                <li><strong>Rare（只记不修）</strong>：依赖极端配置、罕见时序、中途损坏或不受支持平台的缺陷；只记录不修复。</li>
+                <li><strong>两类计数分开</strong>：交付阶段同一合同在同一会话最多 <strong>3 次尝试</strong>（初派 + 2 次返工）；评审阶段同一批准周期按单载体取最大值 <code>max(Codex 失败数, Gemini 失败数) &gt;= 2</code> 硬停。</li>
+              </ul>
+            </div>
+            <div>
+              <h5>4 类已知轻量缺口（暂不做重型防御，出现漏网事实时重开）</h5>
+              <ol>
+                <li>非编排/单模型模式下，0 次写工具、0 张分工表、纯命令行写盘。</li>
+                <li><code>ACCEPT</code> 闭环后不调写工具也不开新表，纯命令行偷改再提交。</li>
+                <li>Gemini 子代理创建后至闭环前，主会话纯命令行修补 <code>work</code> 返回的文件。</li>
+                <li>已被更晚编程表覆盖且在覆盖前获有效 <code>ACCEPT</code> 的旧编程表不再跨周期重算 <code>review_sha256</code>（纯调研表不会触发历史闭环）。</li>
+              </ol>
+            </div>
+            <div class="src-note"><span>依据：</span><code>hooks.json</code><code>hooks/command-gate.py</code><code>hooks/run-hook.sh</code><code>hooks/run-hook.cmd</code><code>skills/orchestration/scenes/review.md</code><code>docs/adr/0007-approved-plan-gate-and-cross-vendor-review.md</code></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- 05 -->
+      <section class="sec" id="s-models">
+        <div class="sec-head">
+          <h3><span class="sec-no">05</span>模型怎么选、工具怎么调</h3>
+          <p class="sec-lede">Codex 四场景默认都用 <code>gpt-6.3-astra[medium]</code>；只有需要更深思考时才升级到 <code>high</code> 或 <code>xhigh</code>，并写一句升级理由。</p>
+        </div>
+
+        <div class="calc-box">
+          <div class="calc-controls">
+            <div class="field">
+              <label for="calc-scene">场景（Scene）</label>
+              <select id="calc-scene">
+                <option value="plan">plan · 规划（只读）</option>
+                <option value="check">check · 核查（只读）</option>
+                <option value="work" selected>work · 实现（写入）</option>
+                <option value="review">review · 质检（只读）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="calc-model">模型（model）</label>
+              <select id="calc-model">
+                <option value="">省略（用默认）</option>
+                <option value="gpt-6.3-astra">gpt-6.3-astra</option>
+                <option value="custom-model">其他安全标识符模型</option>
+                <option value="bad model!">含非法字符模型名</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="calc-effort">思考力度（effort）</label>
+              <select id="calc-effort">
+                <option value="">省略（用默认）</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+                <option value="xhigh">xhigh</option>
+                <option value="low">low（偏离档案）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="calc-reason">升级理由（escalate_reason）</label>
+              <label class="calc-toggle"><input type="checkbox" id="calc-reason"> 已填写非空理由</label>
+            </div>
+          </div>
+          <div class="calc-out" id="calc-out"></div>
+        </div>
+
+        <details class="tech-drawer">
+          <summary>工程细节 · 路由档案、MCP 白名单校验、CLI 参数、差异冻结与运行器时限</summary>
+          <div class="drawer-body">
+            <div>
+              <h5>路由档案（声明日期 <code>2026-12-19</code>）</h5>
+              <div class="tbl-wrap" style="margin-top:8px">
+                <table class="data-tbl">
+                  <thead><tr><th>场景 / 用途</th><th>模式</th><th>默认拨盘</th><th>升级 / 备注</th></tr></thead>
+                  <tbody>
+                    <tr><td>Codex <code>plan</code></td><td><code>report</code></td><td><code>gpt-6.3-astra[medium]</code></td><td><code>gpt-6.3-astra[high*, xhigh]</code>（需 <code>escalate_reason</code>）</td></tr>
+                    <tr><td>Codex <code>check</code></td><td><code>report</code></td><td><code>gpt-6.3-astra[medium]</code></td><td><code>gpt-6.3-astra[high*, xhigh]</code>（需 <code>escalate_reason</code>）</td></tr>
+                    <tr><td>Codex <code>work</code></td><td><code>implement</code></td><td><code>gpt-6.3-astra[medium]</code></td><td><code>gpt-6.3-astra[high*, xhigh]</code>（需 <code>escalate_reason</code>）</td></tr>
+                    <tr><td>Codex <code>review</code></td><td><code>report</code></td><td><code>gpt-6.3-astra[medium]</code></td><td><code>gpt-6.3-astra[high*, xhigh]</code>（需 <code>escalate_reason</code>）</td></tr>
+                    <tr><td>Gemini 审查（表外独立节）</td><td>只读子代理</td><td><code>gemini-4-hydrogen[high*, xhigh]</code></td><td>常规 <code>Model="flash"</code>，深度 <code>Model="pro"</code></td></tr>
+                    <tr><td><code>/swarm</code> 轻量外壳</td><td>子代理 CLI</td><td><code>gemini-4-hydrogen[high]</code></td><td>无 MCP/钩子，调 <code>scripts/dispatch.mjs</code></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p style="margin-top:6px">记法约定：多档拨盘用 <code>*</code> 标默认档；单档不写 <code>*</code>。省略的 <code>model</code> 与 <code>effort</code> 分别取默认，任何偏离（含 <code>low</code> 或档案外模型）均须安全标识符与非空 <code>escalate_reason</code>；最终可用性由 Codex CLI 决定。</p>
+            </div>
+            <div>
+              <h5>MCP 服务 <code>codex</code>（AGY <code>ServerName</code> 为 <code>gemini-advisor_codex</code>）</h5>
+              <ul>
+                <li>参数按 <code>inputSchema.properties</code> 严格校验并设 <code>additionalProperties: false</code>；拒绝未知键（若误传 <code>session_id</code> 会提示改为 <code>resume_session_id</code>）。</li>
+                <li>4 个工具：<code>advisor_dispatch</code>（四场景派发；<strong><code>scene=work</code> 至少需要 1 条非空 <code>verification</code> 命令</strong>）、<code>advisor_review</code>（只读评审；工具描述与 <code>constraints</code> 描述均提示调用方将已执行的验证命令与结果写入 <code>constraints</code>，保持只读且拒绝可执行 <code>verification</code> 参数）、<code>advisor_status</code>（<strong>必填非空 <code>cwd</code></strong>，<code>spec_hash</code> 接收 64 位完整哈希或<strong>唯一匹配</strong>的 8–12 位十六进制前缀，歧义前缀报错）、<code>advisor_doctor</code>（只读环境检查，不跑推理）。</li>
+                <li>默认 <code>async: true</code>；若显式设 <code>async: false</code>，默认等待 <code>50s</code>（上限 <code>55s</code>），超时返回 <code>running_in_background</code> 与含 12 位短前缀的 <code>await_command</code>，<strong>不中断后台运行</strong>。</li>
+              </ul>
+            </div>
+            <div>
+              <h5>CLI 回退、标题与单文件差异采集</h5>
+              <ul>
+                <li><code>dispatch.mjs</code> 支持 <code>--scene</code>、<code>--cwd</code>、<code>--objective</code> / <code>--objective-file</code>、<code>--files</code>、<code>--plan-id</code>、<code>--unit-names</code>、<code>--interfaces</code>、<code>--constraints</code>、<code>--verification</code>、<code>--images</code>（可重复）、<code>--resume</code>、<code>--model</code>、<code>--effort</code>、<code>--escalate-reason</code>、<code>--allow-stale-reuse-reason</code>、<code>--title</code>、<code>--timeout-sec</code>、<code>--idle-timeout-sec</code>、<code>--service-tier fast</code>、<code>--profile</code>、<code>--async</code>、<code>--force</code>、<code>--no-diff</code>、<code>--diff</code>。</li>
+                <li>等待命令：用 <code>WaitMsBeforeAsync: 500</code> 跑 <code>wait-receipt.mjs --spec-hash &lt;唯一12位前缀&gt; --cwd ...</code> 后立即结束回合等待唤醒（歧义短前缀会被拒绝，禁止轮询）。</li>
+                <li>标题规则：<strong>推荐</strong>显式传入 6–14 字简短中文 <code>title</code>（“对象 + 动作”，不带文件路径或英文样板词，如 <code>页面补丁移植与适配</code>）；<strong>硬限制</strong>为单行 ≤ 80 码点；省略时 <code>deriveTitle()</code> 剥离常见英文样板前缀（如 <code>Independently review</code>、<code>Please review</code>、<code>Re-verify</code>）并从目标截取 ≤ 24 码点兜底。</li>
+                <li><strong>单文件差异（<code>advisor_review</code>）</strong>：逐文件向上查找最近 <code>.git</code> 取 <code>git diff &lt;base_ref|HEAD&gt; -- &lt;file&gt;</code>（显式 <code>base_ref</code> 不存在则报错）；未跟踪、无 <code>HEAD</code>、非 Git 或仓外文件附全文；内联差异分流阈值为 <strong>60 KiB</strong>；非 UTF-8（如 GBK）输出路径与编码诊断并保持原始字节冻结 <code>review_sha256</code>；已删除文件记 <code>&lt;deleted&gt;</code> 并阻断 <code>no_diff: true</code>。</li>
+                <li><strong>工作摘要（<code>scene=work</code>）</strong>：仅对 <code>spec.files</code> 做运行前后 SHA-256 对比算出 <code>changed_files</code>（非 Git 目录同样工作）。</li>
+                <li><strong>验证栏渲染（<code>run-codex.mjs</code>）</strong>：<code>renderPrompt()</code> 仅在 <code>spec.verification</code> 非空时才输出 <code># Verification</code> 标题、<code>bash</code> 代码块与执行说明；空列表时省略该节，消除只读审查中的空白验证栏。</li>
+                <li><strong>回执与时限</strong>：派发前生成唯一 <code>dispatch_id</code>；<code>emitReceipt()</code> 写盘失败返回非零退出码并保留 <code>pending/</code>。启动超时 <code>30s</code>、默认空闲超时 <code>600s</code>、心跳 <code>60s</code>、运行标记陈旧阈值 <code>180s</code>、续用窗口 <code>1 小时</code>（自 <code>lane_finished_at</code> 起；超窗须新开或传 <code>allow_stale_reuse_reason</code>）、全局冷却 <code>300s</code>（<code>~/.gemini-advisor/cooldown.json</code>，<code>--force</code> 可覆写）、进程宽限 <code>2s</code> / 中断宽限 <code>5s</code>、摘要截断上限 <code>8,000</code> 字符、轮询间隔默认 <code>1,000ms</code> / 启动宽限 <code>2,000ms</code>。续审提示在已有 1 份完成后自动加前缀 <code>=== Round 2 ===</code>。</li>
+              </ul>
+            </div>
+            <div class="src-note"><span>依据：</span><code>skills/orchestration/routing-profile.md</code><code>skills/orchestration/runners.md</code><code>scripts/mcp-server.mjs</code><code>scripts/dispatch.mjs</code><code>scripts/runner-common.mjs</code><code>scripts/run-codex.mjs</code><code>scripts/wait-receipt.mjs</code></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- 06 -->
+      <section class="sec" id="s-budget">
+        <div class="sec-head">
+          <h3><span class="sec-no">06</span>随包文档体积与定期复盘</h3>
+          <p class="sec-lede">插件塞给 AI 的规则越胖，AI 越容易犯糊涂。这里严格把 13 份随包文档总长度控制在 17,000 字符以内，目前用了 93.7%。</p>
+        </div>
+
+        <div class="budget-card">
+          <div class="budget-head">
+            <div>
+              <strong style="font-size:15px">13 份随包文档总预算（<code>tests/test_context_budget.py</code>）</strong>
+              <div style="font-size:13px;color:var(--ink-3)">所有 <code>plugins/gemini-advisor/**/*.md</code> 均在 <code>docs/zh/</code> 配有中文孪生（不随包发送）。</div>
+            </div>
+            <div class="budget-total tnum">15,933 <small>/ 17,000 字符（93.7%）</small></div>
+          </div>
+          <div id="budget-meters"></div>
+        </div>
+
+        <details class="tech-drawer">
+          <summary>工程细节 · 定期只读复盘节奏与 ADR 0007 重开红线</summary>
+          <div class="drawer-body">
+            <p><strong>常规周期复盘</strong>（<code>docs/agents/periodic-review.md</code>）：每 <strong>1–2 周</strong>或累计约 <strong>20–30 个写码会话</strong>做一次只读复盘。<strong>ADR 0007 首次落地复盘</strong>：运行 <strong>2 周</strong>或累计 <strong>30 个交付物编辑会话</strong>（先到为准），重点盯 4 条重开触发条件：</p>
+            <ol>
+              <li>4 类已知轻量缺口任一出现真实漏网事实 → 评估在提交入口补索引范围校验或挂 <code>PreToolUse(invoke_subagent)</code> 冻结摘要。</li>
+              <li><code>edit_gate</code>、<code>plan_gate</code>、<code>command_gate</code> 或 <code>receipt_gate</code> 因判定错误误拒 <code>≥ 1</code> 次 → 先补 <code>tests/replay/</code> 回放用例再修 <code>gate_core.py</code>。</li>
+              <li>审查子代理因等待期间误判或格式解析失败导致无谓续跑 <code>≥ 2</code> 次 → 复核子代理生命周期判定与契约提示文案。</li>
+              <li>并行异步 <code>scene=work</code> 或 <code>swarm inherit</code> 引发文件写串 <code>≥ 1</code> 次 → 收紧对应隔离条件。</li>
+            </ol>
+            <div class="src-note"><span>依据：</span><code>tests/test_context_budget.py</code><code>docs/adr/0007-approved-plan-gate-and-cross-vendor-review.md</code></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- PART 2 -->
+      <div class="part">
+        <span class="part-no">第二部分</span>
+        <h2>从 1.2.0 升级到 1.2.1 变了什么？</h2>
+        <p><code>1.2.0</code>（<code>6427e5b</code>）→ <code>1.2.1</code>（只读审查空白验证块误阻断修复与工具描述完善）</p>
+      </div>
+
+      <!-- 07 -->
+      <section class="sec" id="c-feel">
+        <div class="sec-head">
+          <h3><span class="sec-no">07</span>3 条人话体感对比（1.2.0 vs 1.2.1）</h3>
+          <p class="sec-lede">本次补丁修复最直接的 3 项变化。</p>
+        </div>
+
+        <div class="ba-list">
+          <div class="ba-row">
+            <div class="ba-topic">1. 只读审查提示词</div>
+            <div class="ba-old"><strong>1.2.0 以前</strong><code>renderPrompt()</code> 始终渲染 <code># Verification</code> 章节；当命令列表为空时（例如 <code>advisor_review</code>），会在提示词末尾输出空白的代码块。</div>
+            <div class="ba-arrow">→</div>
+            <div class="ba-new"><strong>1.2.1 现在</strong>仅在 <code>spec.verification</code> 非空时才输出 <code># Verification</code> 标题、代码块与执行说明；只读审查与无命令的 <code>plan</code>/<code>check</code> 彻底消除空白验证栏。</div>
+          </div>
+          <div class="ba-row">
+            <div class="ba-topic">2. 审查阻断口径</div>
+            <div class="ba-old"><strong>1.2.0 以前</strong>英文 <code>scenes/review.md</code> 第 7 行误缩写为 <code>Missing contract verification commands block directly.</code>，叠加空白验证块易触发首轮纯形式 <code>REJECT</code> 并消耗单载体 2 次硬停额度。</div>
+            <div class="ba-arrow">→</div>
+            <div class="ba-new"><strong>1.2.1 现在</strong>改回 <code>Unexecuted contract verification commands block directly.</code>，与中文孪生“漏跑契约验证命令直接阻断。”严格一致。</div>
+          </div>
+          <div class="ba-row">
+            <div class="ba-topic">3. 审查工具提示</div>
+            <div class="ba-old"><strong>1.2.0 以前</strong><code>advisor_review</code> 的工具描述与 <code>constraints</code> 字段均未提醒调用方如何附带已跑过的验证证据。</div>
+            <div class="ba-arrow">→</div>
+            <div class="ba-new"><strong>1.2.1 现在</strong>在工具描述与 <code>constraints</code> 描述中直接提醒填入已执行的验证命令与结果，同时保持只读并继续拒绝可执行 <code>verification</code> 参数。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 08 -->
+      <section class="sec" id="c-detail">
+        <div class="sec-head">
+          <h3><span class="sec-no">08</span>全量技术变更清单（开发与维护查阅）</h3>
+          <p class="sec-lede">下方列出 <code>1.2.0</code>（<code>6427e5b</code>）到 <code>1.2.1</code> 的全部代码、规则、测试与协调件变化；本版为补丁修复，无破坏性接口或门禁语义变更。</p>
+        </div>
+
+        <div class="g2">
+          <div class="card">
+            <h4>运行器提示词与审查模板修复</h4>
+            <p><code>scripts/run-codex.mjs</code> 的 <code>renderPrompt()</code> 改为仅在命令列表非空时渲染验证章节；<code>skills/orchestration/scenes/review.md</code> 第 7 行恢复原意，消除空白验证块叠加规则误缩写的首轮形式误阻断。</p>
+          </div>
+          <div class="card">
+            <h4>MCP 描述提示、测试强化与零破坏边界</h4>
+            <p><code>scripts/mcp-server.mjs</code> 仅更新描述文本而不放开 <code>verification</code> 参数；测试补齐非空 <code>constraints</code> 透传与无 <code># Verification</code> 断言，<code>gate_core.py</code>、5 个钩子与 46 例回放集零改动。</p>
+          </div>
+        </div>
+
+        <details class="tech-drawer">
+          <summary>工程细节 · 逐文件变更与零改动边界</summary>
+          <div class="drawer-body">
+            <div>
+              <h5>1. 运行器与随包规则变更</h5>
+              <ul>
+                <li><strong><code>plugins/gemini-advisor/scripts/run-codex.mjs</code></strong>：<code>renderPrompt()</code> 仅在 <code>spec.verification.length &gt; 0</code> 时拼入 <code># Verification</code>、<code>bash</code> 代码块与执行说明；非空列表输出格式不变，<code>scene=work</code> 至少 1 条验证命令的强校验不变。</li>
+                <li><strong><code>plugins/gemini-advisor/skills/orchestration/scenes/review.md</code></strong>：第 7 行由 <code>Missing contract verification commands block directly.</code> 改为 <code>Unexecuted contract verification commands block directly.</code>（<code>1,417 → 1,420 / 1,450</code> 字符，13 份随包文档总预算 <code>15,930 → 15,933 / 17,000</code> 字符）；<code>docs/zh/skills/orchestration/scenes/review.md</code> 原已为“漏跑契约验证命令直接阻断。”，语义已对齐无需改动。</li>
+                <li><strong><code>plugins/gemini-advisor/scripts/mcp-server.mjs</code></strong>：更新 <code>advisor_review.description</code> 与 <code>advisor_review.inputSchema.properties.constraints.description</code>，引导调用方将已执行的验证命令与结果写入 <code>constraints</code>；不改动任何公开参数键名，维持 <code>additionalProperties: false</code> 与只读 <code>readOnlyHint: true</code>。</li>
+              </ul>
+            </div>
+            <div>
+              <h5>2. 测试、协调件与未变更边界</h5>
+              <ul>
+                <li><strong><code>tests/test_runner_contract.py</code></strong>：更新 <code>case_runner_owns_verification_list</code>，断言非空命令列表保留完整 <code># Verification</code> 代码块与执行说明，空列表不再包含 <code># Verification</code>、空白代码围栏与执行说明。</li>
+                <li><strong><code>tests/test_mcp_server.py</code></strong>：新增工具描述与 <code>constraints</code> 描述校验；在基线只读审查用例中传入非空 <code>constraints</code>（含已跑命令与通过结果），断言提示词包含完整 <code># Constraints</code> 正文且不含 <code># Verification</code>。</li>
+                <li><strong>协调件与文档</strong>：<code>docs/adr/0008-review-triage-anti-formalism-and-host-small-edit.md</code> 在复盘与回退条件节补记观察样本 <code>848c990f</code>；新增本说明书 <code>docs/manuals/1.2.1.html</code>；递增 <code>plugins/gemini-advisor/plugin.json</code> 至 <code>1.2.1</code>。</li>
+                <li><strong>零改动部分</strong>：<code>gate_core.py</code>、<code>gemini_adapter.py</code>、全部 5 个生命周期钩子、<code>hooks.json</code>、<code>routing-profile.md</code> 与 46 例回放测试集保持零改动；<code>receipt_version</code> 与所有回执字段不变。</li>
+              </ul>
+            </div>
+            <div class="src-note"><span>依据：</span><code>scripts/run-codex.mjs</code><code>scripts/mcp-server.mjs</code><code>skills/orchestration/scenes/review.md</code><code>tests/test_runner_contract.py</code><code>tests/test_mcp_server.py</code><code>docs/adr/0008-review-triage-anti-formalism-and-host-small-edit.md</code></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- 09 -->
+      <section class="sec" id="c-upgrade">
+        <div class="sec-head">
+          <h3><span class="sec-no">09</span>升级安装与双端核验顺序</h3>
+          <p class="sec-lede">代码合入并推送 <code>main</code> 后，照着这 3 步做就能在 WSL 和 Windows 两端对齐到 <code>1.2.1</code>。</p>
+        </div>
+
+        <div class="g3">
+          <div class="card upgrade-card">
+            <span class="up-num">1</span>
+            <h4>发版前校验</h4>
+            <p>确认手册验收、递增 <code>plugin.json</code> 至 <code>1.2.1</code>，跑完下方全部 18 条发版验证命令（已包含 <code>agy plugin validate</code>）。</p>
+            <div class="cmd-line">
+              <code>agy plugin validate plugins/gemini-advisor --strict --json</code>
+              <button type="button" class="copy-btn" data-copy="agy plugin validate plugins/gemini-advisor --strict --json"><svg class="ic"><use href="#ic-copy"/></svg><span>复制</span></button>
+            </div>
+          </div>
+
+          <div class="card upgrade-card">
+            <span class="up-num">2</span>
+            <h4>双端安装更新</h4>
+            <p>Windows 安装前先关掉桌面端防锁目录；推送前本地试装可用 <code>agy plugin install ./plugins/gemini-advisor</code>。</p>
+            <div class="cmd-line">
+              <code>agy plugin install https://github.com/IpiggyI/gemini-advisor</code>
+              <button type="button" class="copy-btn" data-copy="agy plugin install https://github.com/IpiggyI/gemini-advisor"><svg class="ic"><use href="#ic-copy"/></svg><span>复制</span></button>
+            </div>
+          </div>
+
+          <div class="card upgrade-card">
+            <span class="up-num">3</span>
+            <h4>重开会话并核验</h4>
+            <p>新开会话确认 5 个钩子与注入卡片生效，并在 Windows 桌面端人工核验一次实时钩子读取子代理日志。</p>
+            <div class="cmd-line">
+              <code>请调用 advisor_doctor 检查环境和插件版本，再单独核验五个钩子是否生效</code>
+              <button type="button" class="copy-btn" data-copy="请调用 advisor_doctor 检查环境和插件版本，再单独核验五个钩子是否生效"><svg class="ic"><use href="#ic-copy"/></svg><span>复制</span></button>
+            </div>
+          </div>
+        </div>
+
+        <details class="tech-drawer">
+          <summary>工程细节 · 完整 18 条发版验证命令列表</summary>
+          <div class="drawer-body">
+            <pre><code>agy plugin validate plugins/gemini-advisor --strict --json
+python3 tests/test_zh_mirror.py
+python3 tests/test_shipped_wording.py
+python3 tests/test_context_budget.py
+python3 tests/test_gate_list_parity.py
+python3 tests/test_runner_contract.py
+python3 tests/test_runner_lifecycle.py
+python3 tests/test_dispatch.py
+python3 tests/test_mcp_server.py
+python3 tests/test_session_start.py
+python3 tests/test_plan_gate.py
+python3 tests/test_edit_gate.py
+python3 tests/test_command_gate.py
+python3 tests/test_receipt_gate.py
+python3 tests/test_gemini_adapter.py
+python3 tests/test_gate_core_replay.py
+node tests/test_runner_lifecycle_windows.cjs
+node tests/test_hooks_windows.cjs</code></pre>
+            <div class="src-note"><span>依据：</span><code>docs/agents/plugin-release.md</code></div>
+          </div>
+        </details>
+      </section>
+
+      <footer class="foot">
+        <span>gemini-advisor 1.2.1 版本说明书 · 离线自包含中文单文件（零外部资源）</span>
+        <span class="tnum">发布日期 2026-12-20 · 6427e5b → 1.2.1</span>
+      </footer>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  // 1. Theme switcher
+  const root = document.documentElement;
+  const themeBtns = document.querySelectorAll('[data-theme-set]');
+  function applyTheme(mode) {
+    if (mode === 'light' || mode === 'dark') {
+      root.setAttribute('data-theme', mode);
+    } else {
+      root.removeAttribute('data-theme');
+      mode = 'auto';
+    }
+    themeBtns.forEach(btn => {
+      btn.setAttribute('aria-pressed', btn.dataset.themeSet === mode ? 'true' : 'false');
+    });
+    try { localStorage.setItem('ga-manual-theme', mode); } catch (_) {}
+  }
+  let savedTheme = 'auto';
+  try { savedTheme = localStorage.getItem('ga-manual-theme') || 'auto'; } catch (_) {}
+  applyTheme(savedTheme);
+  themeBtns.forEach(btn => {
+    btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet));
+  });
+
+  // 2. Global expand/collapse all tech drawers
+  const drawers = Array.from(document.querySelectorAll('details.tech-drawer'));
+  const expandBtns = Array.from(document.querySelectorAll('[data-expand-all]'));
+  function syncExpandUI() {
+    const allOpen = drawers.length > 0 && drawers.every(d => d.open);
+    expandBtns.forEach(btn => {
+      btn.setAttribute('aria-pressed', allOpen ? 'true' : 'false');
+      const label = btn.querySelector('[data-expand-label]');
+      const text = allOpen ? '收起全部细节' : '展开全部细节';
+      if (label) label.textContent = text;
+      else btn.textContent = text;
+    });
+  }
+  expandBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const nextOpen = !drawers.every(d => d.open);
+      drawers.forEach(d => { d.open = nextOpen; });
+      syncExpandUI();
+    });
+  });
+  drawers.forEach(d => d.addEventListener('toggle', syncExpandUI));
+  syncExpandUI();
+
+  // 3. Copy buttons
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.copy-btn');
+    if (!btn) return;
+    const text = btn.dataset.copy || '';
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch (__) {}
+      ta.remove();
+    }
+    if (ok) {
+      btn.classList.add('copied');
+      const sp = btn.querySelector('span');
+      if (sp && !btn.dataset.origLabel) btn.dataset.origLabel = sp.textContent;
+      if (sp) sp.textContent = '已复制';
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => {
+        btn.classList.remove('copied');
+        if (sp && btn.dataset.origLabel) sp.textContent = btn.dataset.origLabel;
+      }, 1500);
+    }
+  });
+
+  // 4. Interactive 6-step Chat Theater
+  const theaterSteps = [
+    {
+      note: '还没动文件，全部门卫静默',
+      chat: [
+        { who: 'user', tag: '你', text: '<p>把登录页按钮文案改一下，顺便把后端 token 校验漏洞修掉。</p>' },
+        { who: 'gem', tag: 'Gemini 主控', text: '<p>收到！我先并行派两个只读调研小弟把前端文案和后端校验代码看清楚，这一步不会改任何文件。</p>' }
+      ],
+      guards: [
+        ['session-start', '启动时注入了规则小卡片', 'green', '已就绪'],
+        ['plan-gate', '还没提交计划', 'idle', '待命'],
+        ['edit-gate', '当前只读未写盘', 'idle', '待命'],
+        ['command-gate', '没调提交命令', 'idle', '待命'],
+        ['receipt-gate', '还没到收尾', 'idle', '待命']
+      ],
+      strip: [
+        ['当前批准状态', '未出表，无需批准'],
+        ['文件锁', '全部未改写'],
+        ['提交按钮', '无改动']
+      ]
+    },
+    {
+      note: '没点头前，谁都不能改代码',
+      chat: [
+        {
+          who: 'gem', tag: 'Gemini 主控',
+          text: '<p>看清楚了！动手前先给你看分工表：</p>' +
+                '<p><strong>Plan-ID: P1</strong></p>' +
+                '<table class="mini-tbl"><thead><tr><th>单元</th><th>执行方</th><th>依据</th></tr></thead><tbody>' +
+                '<tr><td>按钮文案</td><td>主会话</td><td>单处文案小改</td></tr>' +
+                '<tr><td>token 校验</td><td>Codex 执行</td><td>独立后端模块</td></tr>' +
+                '</tbody></table>' +
+                '<p>你同意的话，回一句 <strong>批准 P1</strong> 我就开始干活。</p>'
+        }
+      ],
+      guards: [
+        ['session-start', '卡片仍在生效中', 'green', '已就绪'],
+        ['plan-gate', '仅在规划模式交接 exit_plan_mode 时触发；未批准前用它提交编程计划会被拒', 'idle', '待命'],
+        ['edit-gate', '未批准前，主会话通过直接编辑工具修改交付物会被拒绝', 'red', '锁门防抢跑'],
+        ['command-gate', '尚未批准开工，也没有未验收的改动', 'idle', '待命'],
+        ['receipt-gate', '正常等你回复口令', 'idle', '待命']
+      ],
+      strip: [
+        ['当前批准状态', 'P1 等待你回复'],
+        ['文件锁', '直接编辑工具锁定'],
+        ['提交按钮', '尚无改动']
+      ]
+    },
+    {
+      note: '收到「批准 P1」，解锁分工开工',
+      chat: [
+        { who: 'user', tag: '你', text: '<p><strong>批准 P1</strong></p>' },
+        { who: 'gem', tag: 'Gemini 主控', text: '<p>好嘞！我先改前端按钮文案，同时异步把后端 token 校验派给 Codex（回执短号 <code>a1b2c3d4e5f6</code>），不傻等。</p>' }
+      ],
+      guards: [
+        ['session-start', '会话进行中', 'green', '已就绪'],
+        ['plan-gate', 'P1 已批准', 'green', '已通过'],
+        ['edit-gate', '放行主会话改文案；锁住 Codex 接管文件', 'amber', '按表分锁'],
+        ['command-gate', '不允许写 sleep 死循环轮询', 'blue', '防轮询值守'],
+        ['receipt-gate', '异步派活已记录在途标记', 'blue', '允许挂起']
+      ],
+      strip: [
+        ['当前批准状态', 'P1 已激活'],
+        ['文件锁', 'Codex 单元文件已锁'],
+        ['提交按钮', '红灯 · 未验收']
+      ]
+    },
+    {
+      note: '两边各自写完，自动解锁核对指纹',
+      chat: [
+        { who: 'gem', tag: 'Gemini 主控', text: '<p>我这边按钮文案已改好。</p>' },
+        { who: 'gpt', tag: 'Codex 外援', text: '<p>token 校验改完并跑过测试！运行前后对契约里列出的 <code>spec.files</code> 计算 SHA-256，记录指定范围内哪些文件有变化（非 Git 目录也能算；仅检测契约范围内文件，不扫描范围外）。</p>' }
+      ],
+      guards: [
+        ['session-start', '会话进行中', 'green', '已就绪'],
+        ['plan-gate', 'P1 进行中', 'green', '已通过'],
+        ['edit-gate', 'Codex 回执完成，相关文件解锁可修补（即使无 self 单元；改完须再交 Codex 审）', 'green', '锁已释放'],
+        ['command-gate', '若此时抢先 git commit 会被拦下', 'red', '未验收禁提'],
+        ['receipt-gate', '若直接收尾会提醒还差对面质检', 'amber', '待审完收口']
+      ],
+      strip: [
+        ['当前批准状态', 'P1 干活完成，待审'],
+        ['文件锁', '全部已释放'],
+        ['提交按钮', '红灯 · 等质检']
+      ]
+    },
+    {
+      note: '严格对面厂商互审，绝不自己审自己',
+      chat: [
+        { who: 'gpt', tag: 'Codex 质检员', text: '<p>审完 Gemini 改的按钮文案：<strong>ACCEPT（0 阻断）</strong>。文件原始字节 SHA-256 已在<strong>派审前冻结</strong>，收口时核对未变。</p>' },
+        { who: 'gem', tag: 'Gemini 只读审查员', text: '<p>审完 Codex 改的 token 校验，最终回报前两行严格分写：</p><pre><code>Verdict: ACCEPT\nBlocking: 0</code></pre><p style="margin-top:6px">钩子直接读取子代理日志最后一次回报的前两条非空行。</p>' }
+      ],
+      guards: [
+        ['session-start', '会话进行中', 'green', '已就绪'],
+        ['plan-gate', '两个审查方均未触及 2 次失败上限', 'green', '正常'],
+        ['edit-gate', '签字后若再改文件需重新送审', 'amber', '守住签字'],
+        ['command-gate', '审查全部签字前仍禁提交', 'amber', '核对签名'],
+        ['receipt-gate', '审查子代理运行期间主动放行挂起', 'blue', '已唤醒核验']
+      ],
+      strip: [
+        ['当前批准状态', 'P1 两方已签字'],
+        ['失败计数', 'Codex 0/2 · Gemini 0/2'],
+        ['提交按钮', '即将亮绿灯']
+      ]
+    },
+    {
+      note: '全部签字闭环，绿灯提交！',
+      chat: [
+        { who: 'gem', tag: 'Gemini 主控', text: '<p>两家都给了 <strong>ACCEPT</strong> 且范围完整、字节指纹未变！P1 已闭环，现在可以放心执行 <code>git commit</code> 或把已闭环表交给你验收。</p>' },
+        { who: 'user', tag: '你', text: '<p>漂亮，提交吧！</p>' }
+      ],
+      guards: [
+        ['session-start', '下次开会话自动清理 7 天旧文件', 'green', '已就绪'],
+        ['plan-gate', '已闭环表允许只读提交交接计划', 'green', '已闭环'],
+        ['edit-gate', '若无新表仍不能偷改交付物', 'amber', '护住基线'],
+        ['command-gate', '核对无未审改动，放行提交', 'green', '绿灯放行'],
+        ['receipt-gate', '无遗留待办与未闭环周期', 'green', '允许结束']
+      ],
+      strip: [
+        ['当前批准状态', 'P1 已闭环'],
+        ['证据链', '回执与子代理日志齐全'],
+        ['提交按钮', '绿灯 · 可提交']
+      ]
+    }
+  ];
+
+  let curStep = 0;
+  const thPills = Array.from(document.querySelectorAll('.step-pill'));
+  const thPrev = document.getElementById('th-prev');
+  const thNext = document.getElementById('th-next');
+  const thChat = document.getElementById('th-chat');
+  const thGuards = document.getElementById('th-guards');
+  const thStrip = document.getElementById('th-strip');
+  const thLabel = document.getElementById('th-step-label');
+  const thNote = document.getElementById('th-guard-note');
+
+  function renderTheater(idx) {
+    curStep = Math.max(0, Math.min(theaterSteps.length - 1, idx));
+    const s = theaterSteps[curStep];
+    thPills.forEach((p, i) => p.setAttribute('aria-selected', i === curStep ? 'true' : 'false'));
+    thPrev.disabled = curStep === 0;
+    thNext.disabled = curStep === theaterSteps.length - 1;
+    thLabel.textContent = `第 ${curStep + 1} / ${theaterSteps.length} 步`;
+    thNote.textContent = s.note;
+
+    thChat.innerHTML = s.chat.map(m => {
+      const avClass = m.who === 'user' ? 'you' : (m.who === 'gpt' ? 'gpt' : 'gem');
+      const avText = m.who === 'user' ? '你' : (m.who === 'gpt' ? 'CX' : 'GM');
+      return `<div class="bubble ${m.who === 'user' ? 'user' : ''}">
+        <span class="avatar ${avClass}">${avText}</span>
+        <div class="msg"><div class="msg-sender">${m.tag}</div>${m.text}</div>
+      </div>`;
+    }).join('');
+
+    thGuards.innerHTML = s.guards.map(([name, desc, color, badge]) => `
+      <div class="guard-row">
+        <div class="guard-info"><b><code>${name}</code></b><span>${desc}</span></div>
+        <span class="light-pill ${color}">${badge}</span>
+      </div>`).join('');
+
+    thStrip.innerHTML = s.strip.map(([k, v]) => `
+      <div class="state-item"><small>${k}</small><b>${v}</b></div>`).join('');
+  }
+
+  thPills.forEach(p => p.addEventListener('click', () => renderTheater(Number(p.dataset.step))));
+  thPrev.addEventListener('click', () => renderTheater(curStep - 1));
+  thNext.addEventListener('click', () => renderTheater(curStep + 1));
+  document.getElementById('theater').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') renderTheater(curStep - 1);
+    if (e.key === 'ArrowRight') renderTheater(curStep + 1);
+  });
+  renderTheater(0);
+
+  // 5. Scenario Simulator
+  const simData = {
+    tiny: {
+      summary: '不值得一次车道级派发、且跳过跨厂商评审不会出问题的小改（如改错别字或文案），写一行 who=self 小改声明即可直接动手，免亮表免跨厂商审查；拿不准时仍亮正式表。',
+      answers: [
+        ['要不要先看表批准？', '免表（需两问皆否）', '写一行 Unit: fix who=self basis=文案修正 即可直接改；拿不准就亮表。'],
+        ['谁来写？', '主会话直接改', '范围小、改动清，主控或 Orchestrator 执行者直接修最快。'],
+        ['谁来质检？', '主会话自检（可跳过第 3 层）', '跳过跨厂商评审不会出问题时免审；正式表或关键逻辑仍交 Codex。'],
+        ['兜底护栏是什么？', '撤销/活动锁与复盘', '同回合含撤销、未批表或撞活动 work 锁仍拒绝，定期复盘抽查。']
+      ]
+    },
+    normal: {
+      summary: '最常见的日常开发：先看 3 列小表点头，改完让对面厂商签字就放心提交。',
+      answers: [
+        ['要不要先看表批准？', '要（例如 批准 P1）', '编号与分工表一致；修常规 bug 或小功能无需先跑复杂双轨规划。'],
+        ['谁来写？', '主会话或 Codex', '小改归主会话；文件独立的后端活可异步派 Codex。'],
+        ['谁来质检？', '严格对面厂商', '主会话写归 Codex；Codex 写归只读 Gemini 子代理；主会话修补返回文件须补交 Codex。'],
+        ['最多退回几轮？', '单载体 2 次硬停', '评审失败上限和交付 3 次尝试（初派+2次返工）分开计。']
+      ]
+    },
+    arch: {
+      summary: '动大手术前必须先“盲审双规划”：两家先各自想明白并合并分歧，再把表交给你拍板。',
+      answers: [
+        ['要不要先看表批准？', '先双轨规划再批准', '表前标 Plan: complex 并附 12 位 Codex 短哈希与四栏合并。'],
+        ['谁来写？', '按获批表分工', '规划阶段严格只读；回复批准口令（例如 批准 P1）后才准开写。'],
+        ['谁来质检？', '严格对面厂商', '每份交付单元均须拿到非空范围的对面厂商 ACCEPT。'],
+        ['最多退回几轮？', '单载体 2 次硬停', '若推翻已定方案，须重新编号发新表并再走决策门。']
+      ]
+    },
+    parallel: {
+      summary: '文件互不重叠的独立活可以同时开工；质检时各自找对面厂商，两家失败次数分开算不互相连累。',
+      answers: [
+        ['要不要先看表批准？', '一张总表统一批', '一次列清主控、Codex 或蜂群各负责哪块，一次点头。'],
+        ['谁来写？', '并发 work 或 /swarm', 'Git 仓蜂群用 share/branch；非 Git 无锁目录可 inherit。'],
+        ['谁来质检？', '按审查方拆分互审', '主控/蜂群及 R3 修补归 Codex 审；多个 Codex work 合并归 Gemini 子代理审。'],
+        ['最多退回几轮？', '各载体独立计 2 次', 'Codex 1 次 + Gemini 1 次不会误触发硬停；任一满 2 次才停。']
+      ]
+    },
+    nongit: {
+      summary: '1.2.1 沿用无全盘 Git 依赖设计！没有 .git 目录，或者里面是 GBK 老编码，都能稳稳走完全程。',
+      answers: [
+        ['要不要先看表批准？', '要（例如 批准 P1）', '编号与分工表一致；门禁只认用户原话、回执与子代理日志，不挑是不是 Git 仓。'],
+        ['谁来写？', '主控 / work / 无锁蜂群', 'scene=work 按 spec.files 前后 SHA-256 算改动，无需 Git。'],
+        ['谁来质检？', '附全文或编码诊断', '非 Git 文件自动附全文；GBK 输出诊断但原字节冻结 sha256。'],
+        ['最多退回几轮？', '单载体 2 次硬停', '同样适用；纯命令写盘 GBK 改动需传非空 Files 给 Codex 审。']
+      ]
+    },
+    notes: {
+      summary: '只记笔记、写 ADR、改工作台协调文件时，门卫直接开绿灯，不啰嗦也不折腾你。',
+      answers: [
+        ['要不要先看表批准？', '免批直写', '协调件目录（如 .scratch/、docs/adr/）与 3 个根文件（CONTEXT.md、AGENTS.md、GEMINI.md）自动豁免。'],
+        ['谁来写？', '主会话直接写', 'edit-gate 看到协调件路径直接放行。'],
+        ['谁来质检？', '免交叉审查', '全属协调件或只读/提交交接的 self 单元不算编程单元。'],
+        ['最多退回几轮？', '无审查上限', '不会触发审批闭环拦截，改完即用。']
+      ]
+    }
+  };
+
+  const simTabs = Array.from(document.querySelectorAll('.sim-tab'));
+  const simSummary = document.getElementById('sim-summary');
+  const simAnswers = document.getElementById('sim-answers');
+
+  function escHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function renderSim(key) {
+    const d = simData[key] || simData.tiny;
+    simTabs.forEach(t => t.setAttribute('aria-pressed', t.dataset.sim === key ? 'true' : 'false'));
+    simSummary.textContent = d.summary;
+    simAnswers.innerHTML = d.answers.map(([q, a, note]) => `
+      <div class="ans-card"><small>${escHtml(q)}</small><b>${escHtml(a)}</b><p>${escHtml(note)}</p></div>`).join('');
+  }
+  simTabs.forEach(t => t.addEventListener('click', () => renderSim(t.dataset.sim)));
+  renderSim('tiny');
+
+  // 6. Routing & Deviation Calculator
+  const calcScene = document.getElementById('calc-scene');
+  const calcModel = document.getElementById('calc-model');
+  const calcEffort = document.getElementById('calc-effort');
+  const calcReason = document.getElementById('calc-reason');
+  const calcOut = document.getElementById('calc-out');
+
+  function renderCalc() {
+    const scene = calcScene.value;
+    const rawModel = calcModel.value;
+    const rawEffort = calcEffort.value;
+    const hasReason = calcReason.checked;
+    const model = rawModel || 'gpt-6.3-astra';
+    const effort = rawEffort || 'medium';
+    const mode = scene === 'work' ? 'implement' : 'report';
+
+    if (rawModel === 'bad model!') {
+      calcOut.className = 'calc-out err';
+      calcOut.innerHTML = `<div><b>❌ 校验拒绝（非法标识符）</b><span>model 只能包含安全字符，带空格或感叹号会被 runner/MCP 直接拒绝。</span></div><span class="chip blk">validateSceneSpec</span>`;
+      return;
+    }
+
+    const isDefault = model === 'gpt-6.3-astra' && effort === 'medium';
+    const isEsc = model === 'gpt-6.3-astra' && (effort === 'high' || effort === 'xhigh');
+
+    if (isDefault) {
+      calcOut.className = 'calc-out';
+      calcOut.innerHTML = `<div><b>✅ 直接放行 · 默认组合</b><span>解析结果：<code>${scene}</code>（<code>${mode}</code>）→ <code>${model}[${effort}]</code>，无需填写升级理由。</span></div><span class="chip ok">默认档案</span>`;
+    } else if (isEsc && hasReason) {
+      calcOut.className = 'calc-out';
+      calcOut.innerHTML = `<div><b>✅ 放行 · 档案推荐升级档</b><span>解析结果：<code>${scene}</code>（<code>${mode}</code>）→ <code>${model}[${effort}]</code>，已附非空 <code>escalate_reason</code>。</span></div><span class="chip ok">合规升级</span>`;
+    } else if (!hasReason) {
+      calcOut.className = 'calc-out warn';
+      calcOut.innerHTML = `<div><b>⚠️ 缺少升级理由（将被拒绝）</b><span><code>${model}[${effort}]</code> 偏离了默认 <code>gpt-6.3-astra[medium]</code>；请勾选并填写非空 <code>escalate_reason</code>。</span></div><span class="chip gate">需填理由</span>`;
+    } else {
+      calcOut.className = 'calc-out';
+      calcOut.innerHTML = `<div><b>✅ 允许透传 · 偏离默认档案</b><span>解析结果：<code>${scene}</code>（<code>${mode}</code>）→ <code>${model}[${effort}]</code>（已附理由；实际是否可用由 Codex CLI 决定）。</span></div><span class="chip agy">自定义透传</span>`;
+    }
+  }
+  [calcScene, calcModel, calcEffort, calcReason].forEach(el => el.addEventListener('change', renderCalc));
+  renderCalc();
+
+  // 7. Proportional Context Budget Bars (verified from tests/test_context_budget.py)
+  const budgets = [
+    ['skills/orchestration/SKILL.md', 3799, 3820],
+    ['skills/orchestration/runners.md', 2156, 2170],
+    ['skills/orchestration/delegation-card.md', 1925, 1950],
+    ['skills/orchestration/plan-gate.md', 1602, 1608],
+    ['skills/orchestration/scenes/review.md', 1420, 1450],
+    ['skills/orchestration/lanes-swarm.md', 1386, 1420],
+    ['skills/orchestration/routing-profile.md', 1165, 1190],
+    ['rules/AGENTS.md', 590, 600],
+    ['skills/orchestration/scenes/check.md', 463, 470],
+    ['skills/orchestration/scenes/plan.md', 451, 460],
+    ['skills/orchestration/lane-preamble.md', 368, 370],
+    ['skills/orchestration/scenes/work.md', 333, 340],
+    ['skills/orchestration/lane-preamble-report.md', 275, 280]
+  ];
+  const metersEl = document.getElementById('budget-meters');
+  metersEl.innerHTML = budgets.map(([name, used, cap]) => {
+    const pct = Math.min(100, (used / cap) * 100);
+    const near = pct >= 97 ? 'near' : '';
+    return `<div class="meter-row">
+      <div class="meter-name">${name}</div>
+      <div class="meter-track" title="占比 ${pct.toFixed(1)}%"><div class="meter-fill ${near}" style="width:${pct.toFixed(1)}%"></div></div>
+      <div class="meter-val tnum">${used.toLocaleString()} / ${cap.toLocaleString()}</div>
+    </div>`;
+  }).join('');
+
+  // 8. Active sidebar link highlight on scroll
+  const navLinks = Array.from(document.querySelectorAll('.nav-list a[href^="#"]'));
+  const sections = navLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if ('IntersectionObserver' in window && sections.length) {
+    const obs = new IntersectionObserver((entries) => {
+      const visible = entries.filter(en => en.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (!visible.length) return;
+      const id = '#' + visible[0].target.id;
+      navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === id));
+    }, { rootMargin: '-15% 0px -70% 0px', threshold: 0 });
+    sections.forEach(sec => obs.observe(sec));
+  }
+})();
+</script>
+</body>
+</html>

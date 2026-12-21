@@ -563,7 +563,6 @@ def case_runner_owns_verification_list():
         "inside your scope, and report under GAPS a failure that a reserved operation "
         "or the environment blocks."
     )
-    empty_fence = "# Verification\n\n```bash\n\n```"
     with tempfile.TemporaryDirectory() as tmp:
         bin_dir = Path(tmp) / "bin"
         bin_dir.mkdir()
@@ -582,6 +581,7 @@ def case_runner_owns_verification_list():
         assert result.returncode == 0, result.stderr
         assert receipt["error_class"] == "complete", receipt
         prompt = prompt_log.read_text()
+        assert f"# Verification\n\n```bash\necho ran >> {counter}\n```" in prompt
         assert new_sentence in prompt
         assert counter.read_text().splitlines() == ["ran"]
 
@@ -602,9 +602,10 @@ def case_runner_owns_verification_list():
         assert result.returncode == 0, result.stderr
         assert receipt["error_class"] == "complete", receipt
         prompt = prompt_log.read_text()
+        assert "# Verification" not in prompt
+        assert "```bash\n\n```" not in prompt
         assert new_sentence not in prompt
-        assert empty_fence in prompt
-    print("ASSERT runner owns verification: new sentence iff non-empty; list runs once")
+    print("ASSERT runner owns verification: section and sentence iff non-empty; list runs once")
 
 
 def case_verification_output_log():

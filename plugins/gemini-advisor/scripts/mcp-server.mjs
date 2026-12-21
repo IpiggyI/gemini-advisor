@@ -135,7 +135,7 @@ const TOOLS = [
   {
     name: "advisor_review",
     description:
-      "Run a read-only Codex code/plan/architecture review for scoped files against HEAD. Set `base_ref` to override it. Prefer the default `async: true`.",
+      "Run a read-only Codex code/plan/architecture review for scoped files against HEAD. Set `base_ref` to override it. Put already-run verification commands and results in `constraints`. Prefer the default `async: true`.",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
@@ -149,7 +149,11 @@ const TOOLS = [
         base_ref: { type: "string" },
         files: { type: "array", items: { type: "string" } },
         interfaces: { type: "string" },
-        constraints: { type: "string" },
+        constraints: {
+          type: "string",
+          description:
+            "Invariants, environment limits, and already-run verification commands and results (this tool stays read-only and accepts no executable `verification` parameter).",
+        },
         images: { type: "array", items: { type: "string" } },
         resume_session_id: { type: "string" },
         model: { type: "string" },

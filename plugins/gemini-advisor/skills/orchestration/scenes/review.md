@@ -4,7 +4,7 @@ Inspect the diff, callers, contract and check evidence independently. Codex puts
 
 **Blocking**
 
-Missing contract verification commands block directly. Five harms always block:
+Unexecuted contract verification commands block directly. Five harms always block:
 - Unauthorized access or authentication bypass
 - Exposure of credentials or another user's data
 - Irrecoverable loss or corruption of user data

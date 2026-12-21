@@ -200,6 +200,10 @@ def case_protocol_tools_doctor_and_dispatch():
                 assert all(term in description for term in ("session list", "single line", "80", "objective", "chinese", "24", "6-14", "topic + action", "no file paths", "hard limit")), description
             assert "verification" not in tools["advisor_review"]["inputSchema"]["properties"]
             assert "default" not in tools["advisor_review"]["inputSchema"]["properties"]["base_ref"]
+            review_desc = tools["advisor_review"]["description"].lower()
+            assert "verification" in review_desc and "constraints" in review_desc, review_desc
+            constraints_desc = tools["advisor_review"]["inputSchema"]["properties"]["constraints"]["description"].lower()
+            assert "verification" in constraints_desc and "read-only" in constraints_desc, constraints_desc
 
             assert tools["advisor_status"]["inputSchema"]["required"] == ["cwd"]
             valid = {"cwd": str(cwd), "objective": "Inspect", "no_diff": True}
@@ -299,13 +303,24 @@ def case_protocol_tools_doctor_and_dispatch():
             (state / "current-baseline.json").write_text(json.dumps({
                 "conversation_id": "test", "state_file": str(session), "updated_at": "2026-12-15T00:00:00Z",
             }))
+            constraints_note = "Verification ran: python3 tests/test_mcp_server.py (3/3 passed)"
             for request_id, overrides in ((73, {}), (74, {"base_ref": "HEAD"})):
                 review = client.request(request_id, "tools/call", {
                     "name": "advisor_review",
-                    "arguments": {"cwd": str(cwd), "objective": "Check baseline", "files": ["app.py"], "async": False, **overrides},
+                    "arguments": {
+                        "cwd": str(cwd),
+                        "objective": "Check baseline",
+                        "files": ["app.py"],
+                        "constraints": constraints_note,
+                        "async": False,
+                        **overrides,
+                    },
                 })
                 assert not review["result"]["isError"], review
-                assert "diff --git a/app.py" in prompt_log.read_text()
+                prompt_text = prompt_log.read_text(encoding="utf-8")
+                assert "diff --git a/app.py" in prompt_text
+                assert f"# Constraints\n\n{constraints_note}" in prompt_text
+                assert "# Verification" not in prompt_text
 
             # advisor_review rejects verification commands (must stay read-only).
             rev_bad = client.request(71, "tools/call", {
