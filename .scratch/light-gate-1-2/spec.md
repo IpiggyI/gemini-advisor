@@ -1,5 +1,7 @@
 # 轻量获批分工表门禁与严格跨厂商审查改造规格书（`1.2.0`）
 
+Status: resolved
+
 - **日期：** `2026-12-19`
 - **基线提交：** `8b59911`
 - **盲双轨回执：** `2a3b17e7a215b5c5fbe7c1c3be343cc0013bdcc351628009ea625bd3dd296696`（`gpt-6.3-astra[medium]`，`scene=plan`，`complete`）

@@ -1,6 +1,6 @@
 # 0004 — 1.0.0 四阶段泳道协同、原生 `agy` 调度与 Codex 四场景双模薄 MCP 改造
 
-- **Status**: accepted（2026-12-12 椰椰审定本文与 [总规格书](../../.scratch/swimlane-1-0/spec.md)，并拍板确认全四场景统一使用 `gpt-6.3-astra`（默认 `medium`、升级 `high*, xhigh`，任何情况不用 `low` 档，静态强度校验保持 `low | medium | high | xhigh | max` 五档、暂不纳入 `ultra` 与 `persistent`）；已于 2026-12-12 随 1.0.0 发布；已向 [ADR 0001](0001-agy-swarm-and-codex-dual-lane-fork.md)、[ADR 0002](0002-gpt-6.2-model-generation-update.md) 与 [ADR 0003](0003-gemini-4-neon-and-orchestrator-neon.md) 追加回指）
+- **Status**: accepted（2026-12-12 椰椰审定本文与 [总规格书](../../.scratch/swimlane-1-0/spec.md)，并拍板确认全四场景统一使用 `gpt-6.3-astra`（默认 `medium`、升级 `high*, xhigh`，任何情况不用 `low` 档，静态强度校验保持 `low | medium | high | xhigh | max` 五档、暂不纳入 `ultra` 与 `persistent`）；已于 2026-12-12 随 1.0.0 发布；已向 [ADR 0001](0001-agy-swarm-and-codex-dual-lane-fork.md)、[ADR 0002](0002-gpt-6.2-model-generation-update.md) 与 [ADR 0003](0003-gemini-4-neon-and-orchestrator-neon.md) 追加回指；2026-12-22 追记：其中 `check` 场景、`routing-profile.mjs` 运行时核对、`escalate_reason` 硬拦、硬超时续用拒执行与 `PreToolUse` 硬关口已由 [ADR 0009](0009-reminders-not-refusals-and-surface-alignment.md) 撤回或修订）
 - **Date**: 2026-12-12
 - **影响范围**:
   - 运行器、薄 MCP 与等待器：`plugins/gemini-advisor/scripts/` 下新增 `runner-common.mjs`、`telemetry.mjs`、`dispatch.mjs`、`wait-receipt.mjs`、`mcp-server.mjs`、`flag.py`；升级 `routing-profile.mjs`、`run-codex.mjs`；插件根目录新增 `mcp_config.json`。

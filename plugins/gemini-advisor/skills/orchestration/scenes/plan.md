@@ -1,7 +1,14 @@
-## Scene: `plan` (Independent design)
+---
+scene: plan
+mode: report
+default_dial: gpt-6.3-astra[medium]
+escalation_dial: gpt-6.3-astra[high]
+auto_diff: false
+after: Discuss the plan and open decisions.
+---
 
-Form an independent plan with these sections:
-1. **Verified files and symbols** — signatures and configuration keys you inspected.
-2. **Design and units** — affected modules, `Unit:` boundaries, preserved interfaces, failure handling and verification commands.
-3. **Open decisions** — trade-offs or scope choices for the main session or user.
-4. **GAPS** — unchecked paths, test harnesses and external behavior.
+## Scene: `plan`
+
+For diagnosis or fact-checking, answer directly with `file:line` evidence and root cause.
+
+For design, give verified files and symbols, units, interfaces, failure handling, verification commands, open decisions and GAPS.

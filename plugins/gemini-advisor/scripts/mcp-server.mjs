@@ -7,6 +7,10 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
   MARKER_STALE_MS,
+  MIGRATION_HINT,
+  SCENES,
+  guardLane,
+  readSceneTemplate,
   SAFE_SPEC_HASH_RE,
   resolveSpecHash,
   STATE_DIR_NAME,
@@ -15,7 +19,6 @@ import {
   hashSpec,
   readCooldown,
 } from "./runner-common.mjs";
-import { SCENES, parseRoutingProfile } from "./routing-profile.mjs";
 import {
   PLUGIN_ROOT,
   buildAwaitCommand,
@@ -29,7 +32,6 @@ const MAX_SYNC_WAIT_MS = 55_000;
 const IS_WINDOWS = process.platform === "win32";
 const PLUGIN_JSON_PATH = path.join(PLUGIN_ROOT, "plugin.json");
 const ROUTING_PROFILE_PATH = path.join(PLUGIN_ROOT, "skills", "orchestration", "routing-profile.md");
-const SCENES_DIR = path.join(PLUGIN_ROOT, "skills", "orchestration", "scenes");
 
 const runtime = {
   runner: "mcp-server",
@@ -91,39 +93,38 @@ async function probeBinary(command, args) {
   };
 }
 
+const STRING_OR_LIST = { type: ["string", "array"], items: { type: "string" } };
+const TITLE = {
+  type: "string",
+  description: "Prefer a concise Chinese title for the Codex session list (6-14 characters, topic + action, no file paths). Normalized to a single line of up to 80 Unicode code points. Blank or omitted titles use up to 24 characters from the objective.",
+};
+
 const TOOLS = [
   {
     name: "advisor_dispatch",
     description:
-      "Dispatch a structured Codex scene task (`plan`, `check`, `work`, or `review`). Prefer the default `async: true`, returning immediately with `spec_hash` and `await_command`.",
+      "Dispatch a structured Codex scene task (`plan`, `work`, or `review`). Prefer the default `async: true`, returning immediately with `spec_hash` and `await_command`.",
     annotations: { readOnlyHint: false },
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["scene", "objective"],
       properties: {
-        scene: { type: "string", enum: ["plan", "check", "work", "review"] },
+        scene: { type: "string", enum: SCENES },
         cwd: { type: "string" },
         objective: { type: "string" },
-        plan_id: { type: "string" },
-        unit_names: { type: "array", items: { type: "string" } },
-        files: { type: "array", items: { type: "string" } },
-        interfaces: { type: "string" },
-        constraints: { type: "string" },
-        verification: { type: "array", items: { type: "string" } },
+        files: STRING_OR_LIST,
+        interfaces: STRING_OR_LIST,
+        constraints: STRING_OR_LIST,
+        verification: STRING_OR_LIST,
         images: { type: "array", items: { type: "string" } },
         resume_session_id: { type: "string" },
         model: { type: "string" },
         effort: { type: "string" },
-        escalate_reason: { type: "string" },
-        allow_stale_reuse_reason: { type: "string" },
-        title: {
-          type: "string",
-          description: "Recommended: concise Chinese title for the Codex session list (6-14 chars, topic + action, e.g. '页面补丁移植与适配'; no file paths or English boilerplate). Hard limit: single line of up to 80 Unicode code points. When omitted, a fallback up to 24 chars is derived from the objective.",
-        },
+        title: TITLE,
         timeout_sec: { type: "number" },
         idle_timeout_sec: { type: "number" },
-        service_tier: { type: "string", enum: ["fast"] },
+        service_tier: { type: "string" },
         profile: { type: "string" },
         diff_ref: { type: "string", description: "Override HEAD for review." },
         no_diff: { type: "boolean" },
@@ -135,7 +136,7 @@ const TOOLS = [
   {
     name: "advisor_review",
     description:
-      "Run a read-only Codex code/plan/architecture review for scoped files against HEAD. Set `base_ref` to override it. Put already-run verification commands and results in `constraints`. Prefer the default `async: true`.",
+      "Run a read-only Codex code/plan/architecture review for files or the working tree under cwd against HEAD. Set `base_ref` to override it. Put already-run verification commands and results in `constraints`. Prefer the default `async: true`.",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
@@ -144,26 +145,20 @@ const TOOLS = [
       properties: {
         cwd: { type: "string" },
         objective: { type: "string" },
-        plan_id: { type: "string" },
-        unit_names: { type: "array", items: { type: "string" } },
         base_ref: { type: "string" },
-        files: { type: "array", items: { type: "string" } },
-        interfaces: { type: "string" },
+        files: STRING_OR_LIST,
+        interfaces: STRING_OR_LIST,
         constraints: {
-          type: "string",
-          description:
-            "Invariants, environment limits, and already-run verification commands and results (this tool stays read-only and accepts no executable `verification` parameter).",
+          ...STRING_OR_LIST,
+          description: "Include existing verification results here. Review stays read-only.",
         },
+        verification: STRING_OR_LIST,
+        service_tier: { type: "string" },
         images: { type: "array", items: { type: "string" } },
         resume_session_id: { type: "string" },
         model: { type: "string" },
         effort: { type: "string" },
-        escalate_reason: { type: "string" },
-        allow_stale_reuse_reason: { type: "string" },
-        title: {
-          type: "string",
-          description: "Recommended: concise Chinese title for the Codex session list (6-14 chars, topic + action, e.g. '页面补丁移植与适配'; no file paths or English boilerplate). Hard limit: single line of up to 80 Unicode code points. When omitted, a fallback up to 24 chars is derived from the objective.",
-        },
+        title: TITLE,
         timeout_sec: { type: "number" },
         idle_timeout_sec: { type: "number" },
         no_diff: { type: "boolean" },
@@ -208,13 +203,16 @@ function validateToolArguments(toolDefinition, args) {
   const { properties, required = [] } = toolDefinition.inputSchema;
   for (const key of Object.keys(args)) {
     if (!Object.hasOwn(properties, key)) {
-      const hint = key === "session_id" ? ". Use resume_session_id" : "";
+      const hint = key === "session_id" ? ". Use resume_session_id" : `. ${MIGRATION_HINT}`;
       throw new Error(`Unknown argument for ${toolDefinition.name}: ${key}${hint}`);
     }
     const { type, items, enum: choices } = properties[key];
     const value = args[key];
-    if (type === "array" ? !Array.isArray(value) || value.some((item) => typeof item !== items.type)
-      : typeof value !== type) throw new Error(`${key} must be ${items ? `${items.type}[]` : type}`);
+    const types = Array.isArray(type) ? type : [type];
+    const actual = Array.isArray(value) ? "array" : typeof value;
+    if (!types.includes(actual) || (actual === "array" && value.some((item) => typeof item !== items.type))) {
+      throw new Error(`${key} must be ${types.map((t) => t === "array" ? "string[]" : t).join(" or ")}`);
+    }
     if (choices && !choices.includes(value)) throw new Error(`${key} must be one of: ${choices.join(", ")}`);
   }
   for (const key of required) {
@@ -224,34 +222,13 @@ function validateToolArguments(toolDefinition, args) {
 }
 
 async function handleDispatchTool(args, signal) {
+  guardLane();
   const isAsync = args.async !== false;
   const syncWaitMs = isAsync ? null : resolveSyncWaitMs();
   const startedAt = Date.now();
   const deadline = isAsync ? null : startedAt + syncWaitMs;
   const launchPayload = await launchAsyncRun({
-    scene: args.scene,
-    cwd: args.cwd,
-    objective: args.objective,
-    plan_id: args.plan_id,
-    unit_names: args.unit_names,
-    files: args.files,
-    interfaces: args.interfaces,
-    constraints: args.constraints,
-    verification: args.verification,
-    images: args.images,
-    resume_session_id: args.resume_session_id,
-    model: args.model,
-    effort: args.effort,
-    escalate_reason: args.escalate_reason,
-    allow_stale_reuse_reason: args.allow_stale_reuse_reason,
-    title: args.title,
-    timeout_sec: args.timeout_sec,
-    idle_timeout_sec: args.idle_timeout_sec,
-    service_tier: args.service_tier,
-    profile: args.profile,
-    diff_ref: args.diff_ref,
-    no_diff: args.no_diff,
-    force: Boolean(args.force),
+    ...args,
     startup_wait_ms: isAsync ? undefined : Math.min(3_000, Math.max(1, syncWaitMs)),
     deadline_ms: isAsync ? undefined : deadline,
   });
@@ -275,6 +252,7 @@ async function handleDispatchTool(args, signal) {
           data: {
             status: "completed",
             mode: "sync",
+            warnings: launchPayload.warnings,
             ...summary,
           },
         };
@@ -287,6 +265,7 @@ async function handleDispatchTool(args, signal) {
       data: {
         ok: true,
         status: "running_in_background",
+        warnings: launchPayload.warnings,
         sync_wait_ms: syncWaitMs,
         spec_hash: launchPayload.spec_hash,
         pending_path: launchPayload.pending_path,
@@ -311,6 +290,7 @@ async function handleDispatchTool(args, signal) {
       data: {
         status: "completed",
         mode: "sync",
+        warnings: launchPayload.warnings,
         ...waited.summary,
       },
     };
@@ -322,6 +302,7 @@ async function handleDispatchTool(args, signal) {
       data: {
         ok: true,
         status: "running_in_background",
+        warnings: launchPayload.warnings,
         sync_wait_ms: syncWaitMs,
         spec_hash: launchPayload.spec_hash,
         pending_path: launchPayload.pending_path,
@@ -498,13 +479,16 @@ async function handleStatusTool(args) {
           ? item.specHash
           : null;
         const safeHash = rawReceiptHash ?? safeFallbackHash;
+        const summary = formatReceiptSummary(receipt, item.fullPath, safeHash);
         recentReceipts.push({
           spec_hash: safeHash,
           scene: receipt?.scene ?? null,
           error_class: receipt?.error_class ?? null,
           codex_session_id: receipt?.codex_session_id ?? null,
           lane_finished_at: receipt?.lane_finished_at ?? null,
-          verdict: receipt?.verdict ?? null,
+          run_status: summary.run_status,
+          verification_summary: summary.verification_summary,
+          verdict: summary.verdict,
           model_used: receipt?.model_used ?? null,
           effort: receipt?.effort ?? null,
           finished_at: receipt?.finished_at ?? null,
@@ -543,34 +527,24 @@ async function handleDoctorTool(args) {
   ]);
   const pythonBin = py3Bin.available ? py3Bin : await probeBinary("py", ["--version"]);
 
-  let routingProfile = { valid: false, error: null, codex_reuse_window_sec: null, scenes: {} };
+  const routingProfile = { valid: false, error: null, scenes: {} };
   try {
-    const parsed = parseRoutingProfile(await readFile(ROUTING_PROFILE_PATH, "utf8"));
-    const scenesSummary = {};
-    for (const scene of SCENES) {
-      const cfg = parsed.scenes[scene];
-      scenesSummary[scene] = {
-        mode: cfg.mode,
-        default: cfg.defaultPick?.dial ?? null,
-        escalation: cfg.escalationDials,
-      };
-    }
-    routingProfile = {
-      valid: true,
-      error: null,
-      codex_reuse_window_sec: Math.round(parsed.codexReuseWindowMs / 1000),
-      scenes: scenesSummary,
-    };
+    await readFile(ROUTING_PROFILE_PATH, "utf8");
+    routingProfile.valid = true;
   } catch (error) {
     routingProfile.error = errorMessage(error);
   }
-
   const sceneTemplates = {};
-  await Promise.all(
-    SCENES.map(async (scene) => {
-      sceneTemplates[scene] = await exists(path.join(SCENES_DIR, `${scene}.md`));
-    }),
-  );
+  for (const scene of SCENES) {
+    try {
+      const cfg = await readSceneTemplate(scene);
+      routingProfile.scenes[scene] = { mode: cfg.mode, default: cfg.default_dial, escalation: [cfg.escalation_dial] };
+      sceneTemplates[scene] = true;
+    } catch (error) {
+      sceneTemplates[scene] = false;
+      routingProfile.scenes[scene] = { error: errorMessage(error) };
+    }
+  }
 
   const [codexAuthPresent, codexConfigPresent, cooldown] = await Promise.all([
     exists(path.join(codexHome, "auth.json")),
@@ -660,12 +634,12 @@ async function dispatchRequest(message, pluginVersion, signal) {
           outcome = await handleDispatchTool(args, signal);
           break;
         case "advisor_review": {
+          const { base_ref, ...review } = args;
           outcome = await handleDispatchTool(
             {
-              ...args,
-              verification: undefined,
+              ...review,
               scene: "review",
-              diff_ref: args?.base_ref,
+              diff_ref: base_ref,
             },
             signal,
           );

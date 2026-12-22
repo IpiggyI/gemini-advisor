@@ -1,6 +1,6 @@
 # 1.2.0 审查定级收敛、反形式主义路由与方式 B 宿主层无表小改规格
 
-- **Status**: ready-for-agent（待 `codex` `scene=plan` 盲双轨合并及用户批准编码表）
+Status: resolved
 - **Date**: 2026-12-19
 - **来源**：多窗口讨论话题 `review-triage-and-small-edit-routing`（`gemini`、`gemini-2`、`claude`，已于 2026-12-19 按用户确认结题并归档至本文与 ADR 0008）
 

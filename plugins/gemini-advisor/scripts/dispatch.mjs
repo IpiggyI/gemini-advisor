@@ -2,8 +2,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
-import { access, mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -12,29 +11,33 @@ import {
   SAFE_SPEC_HASH_RE,
   STATE_DIR_NAME,
   collectReviewDiff,
-  digestFiles,
+  MIGRATION_HINT,
+  guardLane,
+  isMainModule,
+  normalizeFields,
+  readSceneTemplate,
+  reportVerificationMessage,
   expandScopedFiles,
-  deriveTitle,
   errorMessage,
   hashSpec,
   parseReviewFindings,
-  requirePositiveNumber,
   requireString,
   truncateMarkdown,
-  validateTitle,
+  writeExclusive,
 } from "./runner-common.mjs";
-import { SCENES, loadRoutingProfile, validateSceneSpec } from "./routing-profile.mjs";
+import { resolveDial, resolveAndCheckImages } from "./run-codex.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_ROOT = path.resolve(SCRIPT_DIR, "..");
 export const RUN_CODEX_PATH = path.join(SCRIPT_DIR, "run-codex.mjs");
 export const WAIT_RECEIPT_PATH = path.join(SCRIPT_DIR, "wait-receipt.mjs");
-const SCENE_DIR = path.join(PLUGIN_ROOT, "skills", "orchestration", "scenes");
-const ROUTING_PROFILE_PATH = path.join(PLUGIN_ROOT, "skills", "orchestration", "routing-profile.md");
-
 const ASYNC_STARTUP_WAIT_MS = 3_000;
 const ASYNC_POLL_INTERVAL_MS = 50;
-const VALID_SERVICE_TIERS = new Set(["fast"]);
+const INPUT_KEYS = new Set([
+  "scene", "cwd", "objective", "objective_file", "files", "interfaces", "constraints", "verification", "images",
+  "resume_session_id", "model", "effort", "title", "timeout_sec", "idle_timeout_sec", "service_tier", "profile",
+  "diff_ref", "no_diff", "async", "force", "startup_wait_ms", "deadline_ms",
+]);
 
 const runtime = {
   runner: "dispatch",
@@ -57,10 +60,7 @@ async function fileExists(filePath) {
 }
 
 function splitCsvItems(value) {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
+  return value.split(",").map((item) => item.trim());
 }
 
 export function buildAwaitCommand(specHash, cwd) {
@@ -70,11 +70,27 @@ export function buildAwaitCommand(specHash, cwd) {
   return `node "${WAIT_RECEIPT_PATH}" --spec-hash ${specHash.slice(0, 12)} --cwd "${cwd}"`;
 }
 
-export function summarizeVerification(verification) {
+export function summarizeVerification(verification, receipt = {}) {
   const list = Array.isArray(verification) ? verification : [];
   const passed = list.filter((item) => item?.exit_code === 0).length;
   const failed = list.length - passed;
+  let status, message;
+  if (list.length) {
+    status = failed ? "failed" : "passed";
+    message = `${passed}/${list.length} verification commands passed.`;
+  } else if (receipt.mode === "report" || ["plan", "review"].includes(receipt.scene)) {
+    status = "not_run_report";
+    message = reportVerificationMessage(receipt.ignored_verification_count);
+  } else if (receipt.error_class && !["complete", "no_diff"].includes(receipt.error_class)) {
+    status = "not_run_aborted";
+    message = "Run stopped before verification.";
+  } else {
+    status = "none_unverified";
+    message = "No verification commands supplied. The runner did not verify the work.";
+  }
   return {
+    status,
+    message,
     total: list.length,
     passed,
     failed,
@@ -90,24 +106,25 @@ export function summarizeVerification(verification) {
 export function formatReceiptSummary(receipt, receiptPath, specHashOverride = null) {
   const reportText = typeof receipt?.report === "string" ? receipt.report : "";
   const excerpt = truncateMarkdown(reportText, MAX_BRIEF_CHARS);
-  const findings = receipt?.mode === "report" && receipt?.scene === "review"
+  const findings = receipt?.scene === "review"
     ? parseReviewFindings(reportText)
     : { verdict: null, blocking_count: null, suggestion_count: null };
 
   return {
     ok: receipt?.error_class === "complete",
     spec_hash: receipt?.spec_hash ?? specHashOverride,
+    run_status: receipt?.error_class ?? null,
     error_class: receipt?.error_class ?? null,
     reason: receipt?.reason ?? null,
     codex_session_id: receipt?.codex_session_id ?? null,
     model_used: receipt?.model_used ?? receipt?.model ?? null,
     effort: receipt?.effort ?? null,
     scene: receipt?.scene ?? null,
-    verdict: receipt?.verdict ?? findings.verdict,
+    verdict: receipt?.scene === "review" ? receipt.verdict ?? findings.verdict : null,
     blocking_count: receipt?.blocking_count ?? findings.blocking_count,
     suggestion_count: receipt?.suggestion_count ?? findings.suggestion_count,
     changed_files: Array.isArray(receipt?.changed_files) ? receipt.changed_files : [],
-    verification_summary: summarizeVerification(receipt?.verification),
+    verification_summary: summarizeVerification(receipt?.verification, receipt),
     report_excerpt: excerpt.text,
     truncated: excerpt.truncated,
     receipt_path: receiptPath,
@@ -125,34 +142,9 @@ function makeSlug(scene, title, objective) {
   return `${Date.now()}-${scene}-${base}-${suffix}`;
 }
 
-async function readSceneTemplate(scene) {
-  const scenePath = path.join(SCENE_DIR, `${scene}.md`);
-  try {
-    const content = await readFile(scenePath, "utf8");
-    if (!content.trim()) {
-      throw new Error(`scene template is empty: ${scenePath}`);
-    }
-    return content.trim();
-  } catch (error) {
-    throw new Error(`could not load scene template ${scenePath}: ${errorMessage(error)}`);
-  }
-}
-
-function normalizeStringList(value, name) {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) {
-    throw new Error(`${name} must be an array of strings`);
-  }
-  return value.map((item, idx) => {
-    if (typeof item !== "string" || item.trim() === "") {
-      throw new Error(`${name}[${idx}] must be a non-empty string`);
-    }
-    return item.trim();
-  });
-}
-
 function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode) {
   const sections = [sceneTemplate, `## Task Objective\n${input.objective.trim()}`];
+  if (diffAttachment.note) sections.push(diffAttachment.note);
   if (diffAttachment.inlineText) {
     sections.push(
       `## Collected Git Diff (base: ${diffAttachment.baseRef})\n\`\`\`diff\n${diffAttachment.inlineText}\n\`\`\``,
@@ -172,14 +164,12 @@ function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode) {
     interfaces: input.interfaces,
     constraints: input.constraints,
     verification: input.verification,
+    ignored_verification_count: input.ignored_verification_count,
+    no_diff: Boolean(input.no_diff),
   };
 
   if (input.model !== undefined) spec.model = input.model;
   if (input.effort !== undefined) spec.effort = input.effort;
-  if (input.escalate_reason !== undefined) spec.escalate_reason = input.escalate_reason;
-  if (input.allow_stale_reuse_reason !== undefined) {
-    spec.allow_stale_reuse_reason = input.allow_stale_reuse_reason;
-  }
   if (input.images.length > 0) spec.images = input.images;
   if (input.service_tier !== undefined) spec.service_tier = input.service_tier;
   if (input.profile !== undefined) spec.profile = input.profile;
@@ -217,11 +207,18 @@ async function countCompletedReviewRounds(cwd, resumeSessionId) {
 }
 
 export async function prepareDispatch(rawInput) {
+  guardLane();
+  const unknown = Object.keys(rawInput).filter((key) => !INPUT_KEYS.has(key));
+  if (unknown.length) throw new Error(`Unknown keys: ${unknown.join(", ")}. ${MIGRATION_HINT}`);
+  if (rawInput.cwd !== undefined) requireString(rawInput.cwd, "cwd", { nonEmpty: true });
   const cwd = path.resolve(rawInput.cwd ?? process.cwd());
-  const scene = rawInput.scene;
-  requireString(scene, "scene", { nonEmpty: true });
-  if (!SCENES.includes(scene)) {
-    throw new Error(`scene must be one of: ${SCENES.join(", ")}`);
+  if (!(await stat(cwd)).isDirectory()) throw new Error("cwd must be a directory");
+  const { scene } = rawInput;
+  const template = await readSceneTemplate(scene);
+  const warnings = [];
+  if (rawInput.diff_ref !== undefined) {
+    requireString(rawInput.diff_ref, "diff_ref");
+    if (rawInput.no_diff) throw new Error("--no-diff and --diff are mutually exclusive");
   }
 
   let objective = rawInput.objective;
@@ -237,113 +234,33 @@ export async function prepareDispatch(rawInput) {
   }
   requireString(objective, "objective", { nonEmpty: true });
 
-  const files = normalizeStringList(rawInput.files, "files");
-  const interfaces = rawInput.interfaces === undefined ? "" : rawInput.interfaces;
-  requireString(interfaces, "interfaces");
-  const constraints = rawInput.constraints === undefined ? "" : rawInput.constraints;
-  requireString(constraints, "constraints");
-  const verification = normalizeStringList(rawInput.verification, "verification");
-  const images = normalizeStringList(rawInput.images, "images");
-
-  if (rawInput.timeout_sec !== undefined) requirePositiveNumber(rawInput.timeout_sec, "timeout_sec");
-  if (rawInput.idle_timeout_sec !== undefined) {
-    requirePositiveNumber(rawInput.idle_timeout_sec, "idle_timeout_sec");
-  }
-  if (rawInput.service_tier !== undefined) {
-    requireString(rawInput.service_tier, "service_tier");
-    if (!VALID_SERVICE_TIERS.has(rawInput.service_tier)) {
-      throw new Error(`service_tier must be one of: ${[...VALID_SERVICE_TIERS].join(", ")}`);
-    }
-  }
-  if (rawInput.profile !== undefined) requireString(rawInput.profile, "profile", { nonEmpty: true });
-  if (rawInput.title !== undefined) validateTitle(rawInput.title);
-  const effectiveTitle = rawInput.title ?? deriveTitle(objective);
-  if (rawInput.resume_session_id !== undefined) {
-    requireString(rawInput.resume_session_id, "resume_session_id", { nonEmpty: true });
-  }
-  if (rawInput.allow_stale_reuse_reason !== undefined) {
-    requireString(rawInput.allow_stale_reuse_reason, "allow_stale_reuse_reason", { nonEmpty: true });
-  }
-
-  const profile = await loadRoutingProfile(ROUTING_PROFILE_PATH);
-  const verdict = validateSceneSpec(
-    {
-      scene,
-      model: rawInput.model,
-      effort: rawInput.effort,
-      escalateReason: rawInput.escalate_reason,
-    },
-    profile,
-  );
-  if (!verdict.valid) {
-    throw new Error(verdict.message);
-  }
+  const input = normalizeFields({ ...rawInput, objective }, template.mode, warnings);
+  resolveDial(input, template, warnings);
+  await resolveAndCheckImages(input.images, cwd);
   if (scene === "review" && rawInput.resume_session_id !== undefined) {
     const rounds = await countCompletedReviewRounds(cwd, rawInput.resume_session_id);
-    if (rounds >= 1 && objective.trimStart().split(/[\r\n\u2028\u2029]/u, 1)[0].trim() !== "=== Round 2 ===") {
-      objective = `=== Round 2 ===\n${objective}`;
+    const prefix = `=== Round ${rounds + 1} ===`;
+    input.objective = `${prefix}\n${objective.replace(/^\s*=== Round \d+ ===\s*/u, "")}`;
+  }
+  let diffAttachment = {};
+  if (template.auto_diff && !input.no_diff && (input.diff_ref !== undefined || !/diff --git/m.test(objective))) {
+    const diff = await collectReviewDiff(runtime, cwd, input.diff_ref?.trim(), input.files);
+    if (!diff) {
+      const note = "Outside a Git work tree. Supply --files or files to include file contents for review.";
+      warnings.push(note);
+      diffAttachment = { note };
+    } else {
+      diffAttachment = diff.byteLength ? diff : { note: `No Git changes relative to ${diff.baseRef}.` };
     }
-  }
-  if (verdict.effectiveMode === "implement" && verification.length === 0) {
-    throw new Error("scene work requires at least one non-empty verification command");
-  }
-
-  const sceneTemplate = await readSceneTemplate(scene);
-
-  if (rawInput.plan_id !== undefined) requireString(rawInput.plan_id, "plan_id", { nonEmpty: true });
-  const metadata = {
-    plan_id: rawInput.plan_id ?? null,
-    unit_names: rawInput.unit_names === undefined ? null : normalizeStringList(rawInput.unit_names, "unit_names"),
-    no_diff: rawInput.no_diff === true,
-  };
-  if (scene === "review") {
-    metadata.review_files = await expandScopedFiles(cwd, files);
-    if (!metadata.no_diff && !metadata.review_files.length) throw new Error("Review requires non-empty files for diff");
-    metadata.review_sha256 = await digestFiles(cwd, metadata.review_files);
-    const missing = metadata.review_files.filter((file) => metadata.review_sha256[file] === "<deleted>");
-    if (metadata.no_diff && missing.length) throw new Error(`no_diff cannot skip deleted files: ${missing.join(", ")}`);
-    metadata.review_frozen_at = new Date().toISOString();
-  }
-  let diffAttachment = { inlineText: "", tempDiffPath: null, byteLength: 0, baseRef: null };
-  const wantsDiff =
-    scene === "review" &&
-    rawInput.no_diff !== true &&
-    (rawInput.diff_ref !== undefined || !/diff --git/m.test(objective));
-  if (wantsDiff) {
-    diffAttachment = await collectReviewDiff(runtime, cwd, rawInput.diff_ref?.trim(), metadata.review_files);
+  } else {
+    await expandScopedFiles(cwd, input.files);
   }
 
   try {
-    const normalizedInput = {
-      scene,
-      objective,
-      files,
-      interfaces,
-      constraints,
-      verification,
-      images,
-      model: rawInput.model,
-      effort: rawInput.effort,
-      escalate_reason: rawInput.escalate_reason,
-      allow_stale_reuse_reason: rawInput.allow_stale_reuse_reason,
-      service_tier: rawInput.service_tier,
-      profile: rawInput.profile,
-      timeout_sec: rawInput.timeout_sec,
-      idle_timeout_sec: rawInput.idle_timeout_sec,
-      resume_session_id: rawInput.resume_session_id,
-      title: effectiveTitle,
-    };
-
-    const spec = buildPendingSpec(
-      normalizedInput,
-      sceneTemplate,
-      diffAttachment,
-      verdict.effectiveMode,
-    );
-    Object.assign(spec, metadata);
+    const spec = buildPendingSpec(input, template.body, diffAttachment, template.mode);
     const pendingDir = path.join(cwd, STATE_DIR_NAME, "pending");
     await mkdir(pendingDir, { recursive: true });
-    const slug = makeSlug(scene, rawInput.title, objective);
+    const slug = makeSlug(scene, input.title, objective);
     const pendingPath = path.join(pendingDir, `${slug}.json`);
     const specText = `${JSON.stringify(spec, null, 2)}\n`;
     const specHash = hashSpec(Buffer.from(specText, "utf8"));
@@ -360,7 +277,7 @@ export async function prepareDispatch(rawInput) {
         throw error;
       }
     }
-    await writeFile(pendingPath, specText, "utf8");
+    await writeExclusive(pendingPath, specText);
 
     return {
       cwd,
@@ -368,6 +285,8 @@ export async function prepareDispatch(rawInput) {
       pendingPath,
       runningMarker,
       receiptPath,
+      warnings,
+      after: template.after,
       awaitCommand: buildAwaitCommand(specHash, cwd),
       tempDiffPath: diffAttachment.tempDiffPath,
       force: Boolean(rawInput.force),
@@ -387,13 +306,16 @@ function buildRunCodexArgs(prepared) {
   return args;
 }
 
+async function cleanupFailedLaunch(prepared) {
+  try {
+    if (hashSpec(await readFile(prepared.pendingPath)) === prepared.specHash) await unlink(prepared.pendingPath);
+  } catch (error) {
+    if (error.code !== "ENOENT") runtime.diagnostic(`Could not clear pending spec: ${errorMessage(error)}`);
+  }
+}
+
 export async function launchAsyncRun(rawInput) {
   const prepared = await prepareDispatch(rawInput);
-  const cleanupTempDiff = async () => {
-    if (prepared.tempDiffPath) {
-      await unlink(prepared.tempDiffPath).catch(() => {});
-    }
-  };
   const startupWaitMs =
     typeof rawInput.startup_wait_ms === "number" && Number.isFinite(rawInput.startup_wait_ms) && rawInput.startup_wait_ms > 0
       ? Math.min(rawInput.startup_wait_ms, ASYNC_STARTUP_WAIT_MS)
@@ -448,6 +370,7 @@ export async function launchAsyncRun(rawInput) {
     return {
       ok: true,
       mode: "async",
+      warnings: prepared.warnings,
       status: receiptReady ? "completed" : "running",
       spec_hash: prepared.specHash,
       pending_path: prepared.pendingPath,
@@ -456,13 +379,15 @@ export async function launchAsyncRun(rawInput) {
       await_command: prepared.awaitCommand,
     };
   } catch (error) {
-    await cleanupTempDiff();
+    if (prepared.tempDiffPath) await unlink(prepared.tempDiffPath).catch(() => {});
+    await cleanupFailedLaunch(prepared);
     throw error;
   }
 }
 
 async function runSyncDispatch(rawInput) {
   const prepared = await prepareDispatch(rawInput);
+  prepared.warnings.forEach(runtime.diagnostic);
   const args = buildRunCodexArgs(prepared);
 
   try {
@@ -497,10 +422,14 @@ async function runSyncDispatch(rawInput) {
     const summary = formatReceiptSummary(receipt, prepared.receiptPath, prepared.specHash);
     const result = { mode: "sync", ...summary };
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    if (summary.next_action) {
-      process.stderr.write(`[Next] ${summary.next_action}\n`);
-    }
+    process.stderr.write(`run: ${summary.run_status}${summary.reason ? ` (${summary.reason})` : ""}\n`);
+    process.stderr.write(`verification: ${summary.verification_summary.status} — ${summary.verification_summary.message}\n`);
+    if (receipt.mode === "report") process.stderr.write(`verdict: ${summary.verdict ?? "n/a"}\n`);
+    process.stderr.write(`[Next] ${summary.next_action ?? prepared.after}\n`);
     return code === 0 && receipt?.error_class === "complete" ? 0 : 1;
+  } catch (error) {
+    if (!(await fileExists(prepared.receiptPath))) await cleanupFailedLaunch(prepared);
+    throw error;
   } finally {
     if (prepared.tempDiffPath) {
       await unlink(prepared.tempDiffPath).catch(() => {});
@@ -519,154 +448,54 @@ function parseCliArgs(argv) {
   };
   let error = null;
 
-  const valueFlags = new Set([
-    "--scene",
-    "--cwd",
-    "--objective",
-    "--objective-file",
-    "--files",
-    "--plan-id",
-    "--unit-names",
-    "--interfaces",
-    "--constraints",
-    "--verification",
-    "--images",
-    "--resume",
-    "--model",
-    "--effort",
-    "--escalate-reason",
-    "--allow-stale-reuse-reason",
-    "--title",
-    "--timeout-sec",
-    "--idle-timeout-sec",
-    "--service-tier",
-    "--profile",
-  ]);
-
+  const seen = new Set();
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--async") {
-      input.async = true;
-      continue;
-    }
-    if (arg === "--force") {
-      input.force = true;
-      continue;
-    }
-    if (arg === "--no-diff") {
-      input.no_diff = true;
-      continue;
-    }
-    if (arg === "--diff") {
-      const next = argv[i + 1];
-      if (next && !next.startsWith("--")) {
-        input.diff_ref = next;
-        i += 1;
-      } else {
-        input.diff_ref = "";
-      }
-      continue;
-    }
-    if (!valueFlags.has(arg)) {
-      error = `unknown argument: ${arg}`;
+    const key = arg === "--resume" ? "resume_session_id" : arg === "--diff" ? "diff_ref" : arg.slice(2).replaceAll("-", "_");
+    const repeat = ["files", "images", "verification"].includes(key);
+    if (!arg.startsWith("--") || arg.includes("_") || !INPUT_KEYS.has(key)
+      || ["--resume-session-id", "--diff-ref", "--startup-wait-ms", "--deadline-ms"].includes(arg)) {
+      error = `unknown argument: ${arg}. ${MIGRATION_HINT}`;
       break;
     }
+    if (seen.has(key) && !repeat) {
+      error = `${arg} may only be provided once`;
+      break;
+    }
+    seen.add(key);
+    if (["async", "force", "no_diff"].includes(key)) {
+      input[key] = true;
+      continue;
+    }
     const val = argv[i + 1];
-    const allowLeadingDashes = [
-      "--objective",
-      "--interfaces",
-      "--constraints",
-      "--verification",
-      "--escalate-reason",
-      "--allow-stale-reuse-reason",
-      "--title",
-    ].includes(arg);
-    if (val === undefined || (!allowLeadingDashes && val.startsWith("--"))) {
+    if (key === "diff_ref" && (!val || val.startsWith("--"))) {
+      input.diff_ref = "";
+      continue;
+    }
+    if (val === undefined || (val.startsWith("--") && !["objective", "interfaces", "constraints", "verification", "title"].includes(key))) {
       error = `missing value for ${arg}`;
       break;
     }
     i += 1;
-
-    switch (arg) {
-      case "--scene":
-        input.scene = val;
-        break;
-      case "--cwd":
-        input.cwd = val;
-        break;
-      case "--objective":
-        input.objective = val;
-        break;
-      case "--objective-file":
-        input.objective_file = val;
-        break;
-      case "--plan-id":
-        input.plan_id = val;
-        break;
-      case "--unit-names":
-        (input.unit_names ??= []).push(...splitCsvItems(val));
-        break;
-      case "--files":
-        input.files.push(...splitCsvItems(val));
-        break;
-      case "--interfaces":
-        input.interfaces = val;
-        break;
-      case "--constraints":
-        input.constraints = val;
-        break;
-      case "--verification":
-        if (val.trim()) input.verification.push(val);
-        break;
-      case "--images":
-        input.images.push(...splitCsvItems(val));
-        break;
-      case "--resume":
-        input.resume_session_id = val;
-        break;
-      case "--model":
-        input.model = val;
-        break;
-      case "--effort":
-        input.effort = val;
-        break;
-      case "--escalate-reason":
-        input.escalate_reason = val;
-        break;
-      case "--allow-stale-reuse-reason":
-        input.allow_stale_reuse_reason = val;
-        break;
-      case "--title":
-        input.title = val;
-        break;
-      case "--timeout-sec":
-        input.timeout_sec = Number(val);
-        break;
-      case "--idle-timeout-sec":
-        input.idle_timeout_sec = Number(val);
-        break;
-      case "--service-tier":
-        input.service_tier = val;
-        break;
-      case "--profile":
-        input.profile = val;
-        break;
-    }
+    if (key === "verification") input.verification.push(val);
+    else if (repeat) input[key].push(...splitCsvItems(val));
+    else input[key] = key.endsWith("_sec") ? Number(val) : val;
   }
 
   return { input, error };
 }
 
-function isMainModule() {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(path.resolve(process.argv[1]));
-  } catch {
-    return false;
-  }
-}
-
 async function main() {
+  if (process.argv.length === 3 && process.argv[2] === "--help") {
+    process.stdout.write(`Usage: dispatch.mjs --scene <plan|work|review> (--objective <text> | --objective-file <file>)
+  [--cwd <dir>] [--files <paths>] [--interfaces <text>] [--constraints <text>] [--images <paths>]
+  [--verification <command>] [--resume <id>] [--model <id>] [--effort <level>] [--title <text>]
+  [--service-tier <tier>] [--profile <name>] [--timeout-sec <n>] [--idle-timeout-sec <n>]
+  [--diff [ref] | --no-diff] [--async] [--force]
+Only work runs verification commands. Repeat --files, --images or --verification as needed.
+`);
+    return 0;
+  }
   const { input, error } = parseCliArgs(process.argv.slice(2));
   if (error) {
     runtime.diagnostic(error);
@@ -677,6 +506,7 @@ async function main() {
   try {
     if (input.async) {
       const payload = await launchAsyncRun(input);
+      payload.warnings.forEach(runtime.diagnostic);
       process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
       return 0;
     }
@@ -689,6 +519,6 @@ async function main() {
   }
 }
 
-if (isMainModule()) {
+if (isMainModule(import.meta.url)) {
   process.exitCode = await main();
 }

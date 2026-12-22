@@ -19,7 +19,7 @@ def setup_plugin(tmp, *, include_card=True):
     (plugin / "hooks").mkdir(parents=True)
     (plugin / "skills" / "orchestration").mkdir(parents=True)
     shutil.copy2(PLUGIN_ROOT / "plugin.json", plugin / "plugin.json")
-    for fname in ("session-start.py", "unit_rules.py", "gate_core.py", "gemini_adapter.py"):
+    for fname in ("session-start.py", "unit_rules.py"):
         shutil.copy2(PLUGIN_ROOT / "hooks" / fname, plugin / "hooks" / fname)
     if include_card:
         (plugin / "skills" / "orchestration" / "delegation-card.md").write_text(
@@ -120,7 +120,7 @@ def case_fail_open_and_cleanup():
         pending_spec.write_bytes(pending_bytes)
         digest = hashlib.sha256(pending_bytes).hexdigest()
 
-        old_ts = time.time() - (8 * 86400)
+        old_ts = time.time() - (31 * 86400)
         protected_receipt = adv / "receipts" / f"{digest}.json"
         protected_log = adv / "receipts" / f"{digest}.verification-1.log"
         stale_receipt = adv / "receipts" / "deadbeef.json"
@@ -133,6 +133,8 @@ def case_fail_open_and_cleanup():
 
         for f in (protected_receipt, protected_log, stale_receipt, fresh_receipt, stale_running, stale_lock):
             f.write_text("x", encoding="utf-8")
+        recent = time.time() - 29 * 86400
+        os.utime(fresh_receipt, (recent, recent))
         os.utime(protected_receipt, (old_ts, old_ts))
         os.utime(protected_log, (old_ts, old_ts))
         os.utime(stale_receipt, (old_ts, old_ts))
@@ -168,13 +170,44 @@ def case_fail_open_and_cleanup():
         os.utime(victim_receipt2, (old_ts, old_ts))
         run_hook(plugin, {"conversationId": "c4", "rootConversationId": "c4", "cwd": str(cwd)}, home)
         assert victim_receipt2.exists(), "deleted receipt when pending dir was a dangling symlink"
-    print("PASS session-start fail-open and 7-day cleanup with symlink & pending protection")
+    print("PASS session-start fail-open and 30-day cleanup with symlink & pending protection")
+
+
+def case_independent_home_cleanup():
+    with tempfile.TemporaryDirectory() as tmp:
+        plugin = setup_plugin(tmp)
+        home = Path(tmp) / "home"
+        markers = home / ".gemini-advisor" / "reminded"
+        markers.mkdir(parents=True)
+        cwd = Path(tmp) / "repo"
+        cwd.mkdir()
+        for days in (29, 31):
+            marker = markers / str(days)
+            marker.touch()
+            timestamp = time.time() - days * 86400
+            os.utime(marker, (timestamp, timestamp))
+        link = markers / "link"
+        link.symlink_to(markers / "31")
+        payload = {"conversationId": "main", "cwd": str(cwd)}
+        run_hook(plugin, dict(payload, rootConversationId="parent"), home)
+        assert (markers / "31").exists()
+        assert run_hook(plugin, payload, home, {"GEMINI_ADVISOR_SKIP_CARD": "1"}) == {}
+        assert not (markers / "31").exists() and (markers / "29").exists()
+        assert link.is_symlink() and not (cwd / ".gemini-advisor").exists()
+        outside = home / "outside"
+        markers.rename(outside)
+        markers.symlink_to(outside, target_is_directory=True)
+        os.utime(outside / "29", (timestamp, timestamp))
+        run_hook(plugin, payload, home)
+        assert (outside / "29").exists()
+    print("PASS independent home marker cleanup and link protection")
 
 
 def main():
     case_injection_and_skip()
     case_fail_open_and_cleanup()
-    print("2/2 passed, 0 failed")
+    case_independent_home_cleanup()
+    print("3/3 passed, 0 failed")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Offline process-boundary tests for dispatch.mjs and wait-receipt.mjs."""
-import hashlib
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from test_runner_contract import check_routing, routing_fixture
+from test_runner_contract import REMOVED, check_routing, routing_fixture, runner_env
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -42,7 +42,6 @@ def setup_plugin_fixture(tmp, *, include_scenes=True):
         "wait-receipt.mjs",
         "run-codex.mjs",
         "runner-common.mjs",
-        "routing-profile.mjs",
     ):
         shutil.copy2(PLUGIN_ROOT / "scripts" / name, scripts / name)
 
@@ -52,11 +51,7 @@ def setup_plugin_fixture(tmp, *, include_scenes=True):
     assert orch_src.is_file()
 
     if include_scenes:
-        for scene in ("plan", "check", "work", "review"):
-            (scenes / f"{scene}.md").write_text(
-                f"## Fixture Scene `{scene}`\nFollow `{scene}` instructions.\n",
-                encoding="utf-8",
-            )
+        shutil.copytree(PLUGIN_ROOT / "skills/orchestration/scenes", scenes, dirs_exist_ok=True)
     return plugin
 
 
@@ -93,7 +88,7 @@ def make_env(tmp, bin_dir, extra=None):
     if GIT:
         path_parts.append(str(Path(GIT).parent))
     path_parts.append("/bin")
-    env = os.environ.copy()
+    env = runner_env()
     env["PATH"] = os.pathsep.join(path_parts)
     env["HOME"] = str(home)
     env["USERPROFILE"] = str(home)
@@ -137,48 +132,66 @@ def case_validation_and_missing_scene():
         assert not call_log.exists()
 
         res = subprocess.run(
-            [NODE, str(dispatch), "--scene", "check", "--cwd", str(cwd), "--objective", "Check", "--main-session-id", "old"],
+            [NODE, str(dispatch), "--scene", "plan", "--cwd", str(cwd), "--objective", "Check", "--main-session-id", "old"],
             capture_output=True, text=True, env=env,
         )
         assert res.returncode == 1 and "unknown argument: --main-session-id" in json.loads(res.stdout)["error"], res
         assert not call_log.exists()
 
+        shutil.copy2(PLUGIN_ROOT / "skills/orchestration/scenes/plan.md", plugin / "skills/orchestration/scenes/plan.md")
         # Missing objective fails loud.
         res = subprocess.run(
-            [NODE, str(dispatch), "--scene", "check", "--cwd", str(cwd)],
+            [NODE, str(dispatch), "--scene", "plan", "--cwd", str(cwd)],
             capture_output=True, text=True, env=env,
         )
         assert res.returncode == 1
         assert json.loads(res.stdout)["ok"] is False
 
-        # Work scene without --verification fails loud.
-        res = subprocess.run(
-            [NODE, str(dispatch), "--scene", "work", "--cwd", str(cwd), "--objective", "Implement feature"],
-            capture_output=True, text=True, env=env,
-        )
-        assert res.returncode == 1
-        assert "verification" in json.loads(res.stdout)["error"]
-
-        # Escalation without --escalate-reason fails loud.
-        res = subprocess.run(
-            [NODE, str(dispatch), "--scene", "check", "--cwd", str(cwd), "--objective", "Check", "--effort", "high"],
-            capture_output=True, text=True, env=env,
-        )
-        assert res.returncode == 1
-        assert "escalate_reason" in json.loads(res.stdout)["error"]
+        for name in ("run-codex.mjs", "dispatch.mjs"):
+            help_result = subprocess.run([NODE, str(dispatch.with_name(name)), "--help"], cwd=cwd, env=env,
+                                         capture_output=True, text=True)
+            assert help_result.returncode == 0 and "Usage" in help_result.stdout
+            assert not (cwd / ".gemini-advisor").exists()
+        cmd = [NODE, str(dispatch), "--scene", "work", "--cwd", str(cwd), "--objective", "Implement"]
+        for flags in (["--scene", "work"], ["--title", "a", "--title", "b"], ["--force", "--force"],
+                      ["--async", "--async"], ["--diff", "--no-diff"], ["--no-diff", "--no-diff"]):
+            bad = subprocess.run(cmd + flags, capture_output=True, text=True, env=env)
+            assert bad.returncode and ("once" in bad.stderr or "mutually exclusive" in bad.stderr), bad
+        bad = subprocess.run(cmd[:3] + ["check"] + cmd[4:], capture_output=True, text=True, env=env)
+        assert bad.returncode and "plan, work, review" in bad.stderr, bad
+        blocked = subprocess.run(cmd + ["--force"], capture_output=True, text=True,
+                                 env={**env, "GEMINI_ADVISOR_LANE_ACTIVE": "1"})
+        assert blocked.returncode and "GEMINI_ADVISOR_LANE_ACTIVE" in blocked.stderr and not call_log.exists()
+        result = subprocess.run(cmd, capture_output=True, text=True, env=env, check=True)
+        summary = json.loads(result.stdout)
+        assert summary["verification_summary"]["status"] == "none_unverified" and summary["verdict"] is None
+        assert summary["verification_summary"]["all_passed"] is None
+        for scene in ("plan", "review", "work"):
+            result = subprocess.run(cmd[:3] + [scene] + cmd[4:] + ["--verification", "echo ran > sentinel"],
+                                    capture_output=True, text=True, env={**env, "CODEX_REPORT": "REJECT"}, check=True)
+            summary = json.loads(result.stdout)
+            assert summary["run_status"] == "complete" and summary["verdict"] == ("REJECT" if scene == "review" else None)
+            assert (cwd / "sentinel").exists() == (scene == "work")
+            assert ("# Verification" in prompt_log.read_text()) == (scene == "work")
+            assert all(label in result.stderr for label in ("run:", "verification:", "[Next]"))
+            if scene != "work":
+                assert "verdict:" in result.stderr and "did not run 1" in result.stderr
+                assert "files, objective or constraints" in summary["verification_summary"]["message"]
+                assert summary["verification_summary"]["status"] == "not_run_report"
+                assert "sentinel" not in prompt_log.read_text()
 
         # --objective-file loads objective cleanly and handles leading --- in text.
         obj_file = Path(tmp) / "objective.md"
         obj_file.write_text("---\nInspect module boundaries.\n", encoding="utf-8")
         res = subprocess.run(
-            [NODE, str(dispatch), "--scene", "check", "--cwd", str(cwd), "--objective-file", str(obj_file)],
+            [NODE, str(dispatch), "--scene", "plan", "--cwd", str(cwd), "--objective-file", str(obj_file)],
             capture_output=True, text=True, env=env,
         )
         assert res.returncode == 0, (res.stdout, res.stderr)
         summary = json.loads(res.stdout)
-        assert summary["ok"] is True and summary["mode"] == "sync" and summary["scene"] == "check"
+        assert summary["ok"] is True and summary["mode"] == "sync" and summary["scene"] == "plan"
         assert "Inspect module boundaries." in prompt_log.read_text(encoding="utf-8")
-    print("ASSERT dispatch validation: missing scene/objective/verification/escalate_reason fail loud; --objective-file works")
+    print("ASSERT dispatch validation: invalid and nested calls blocked, report commands ignored; --objective-file works")
 
 
 def case_sync_report_truncation_images_and_diff():
@@ -216,7 +229,6 @@ def case_sync_report_truncation_images_and_diff():
                 "--cwd", str(cwd),
                 "--objective", "Review dirty tree",
                 "--files", "tracked.py,new_helper.py", "--diff", "HEAD",
-                "--plan-id", "P1", "--unit-names", "a,b", "--unit-names", "c",
                 "--images", "a.png,b.png",
             ],
             capture_output=True, text=True, env=env,
@@ -229,10 +241,10 @@ def case_sync_report_truncation_images_and_diff():
         assert summary["report_excerpt"].count("```") % 2 == 0, summary["report_excerpt"]
         full_receipt = json.loads(Path(summary["receipt_path"]).read_text(encoding="utf-8"))
         assert full_receipt["report"] == long_report
-        assert full_receipt["plan_id"] == "P1" and full_receipt["unit_names"] == ["a", "b", "c"]
+        assert not REMOVED.intersection(full_receipt)
 
         prompt_text = prompt_log.read_text(encoding="utf-8")
-        assert "Fixture Scene `review`" in prompt_text
+        assert "## Scene: `review`" in prompt_text and "default_dial:" not in prompt_text
         assert "diff --git a/tracked.py" in prompt_text
         assert "new_helper.py" in prompt_text
         assert "ignore.json" not in prompt_text
@@ -287,7 +299,8 @@ def case_sync_report_truncation_images_and_diff():
             broken_tmp = Path(tmp) / "broken_launch"
             broken_tmp.mkdir()
             broken_plugin = setup_plugin_fixture(broken_tmp, include_scenes=True)
-            (broken_plugin / "scripts" / "run-codex.mjs").write_text("process.exit(2);\n", encoding="utf-8")
+            broken_runner = broken_plugin / "scripts/run-codex.mjs"
+            broken_runner.write_text(broken_runner.read_text().replace("async function main() {", "async function main() { return 2;"))
             isolated_tmpdir = broken_tmp / "tmpdiff"
             isolated_tmpdir.mkdir()
             broken_env = {**env_short, "TMPDIR": str(isolated_tmpdir), "TEMP": str(isolated_tmpdir), "TMP": str(isolated_tmpdir)}
@@ -295,16 +308,34 @@ def case_sync_report_truncation_images_and_diff():
                 [NODE, str(broken_plugin / "scripts" / "dispatch.mjs"), "--scene", "review", "--cwd", str(cwd), "--objective", "Broken async spawn", "--files", "big_blob.txt", "--diff", "--async"],
                 capture_output=True, text=True, env=broken_env, timeout=6,
             )
-            assert broken_launch.returncode == 1, broken_launch
+            assert broken_launch.returncode == 1 and "exited early" in broken_launch.stderr, broken_launch
+            assert not list((cwd / ".gemini-advisor/pending").glob("*.json"))
             assert list(isolated_tmpdir.glob("gemini-advisor-diff-*.diff")) == [], list(isolated_tmpdir.iterdir())
 
-            # Multiline titles fail before creating a >60KB temp diff file.
+            # Title normalization also works with a temporary diff.
             bad_title_res = subprocess.run(
-                [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Invalid title diff leak check", "--title", "Review\n3", "--files", "big_blob.txt", "--diff", "--async"],
+                [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Review", "--title", "Review\n3", "--diff"],
                 capture_output=True, text=True, env=broken_env, timeout=6,
             )
-            assert bad_title_res.returncode == 1 and "one line" in bad_title_res.stdout, bad_title_res
+            assert bad_title_res.returncode == 0 and "Normalized title" in bad_title_res.stderr, bad_title_res
             assert list(isolated_tmpdir.glob("gemini-advisor-diff-*.diff")) == [], list(isolated_tmpdir.iterdir())
+
+        # A detached runner owns the whole-tree attachment even on interruption.
+        prompt_log.unlink()
+        interrupted = subprocess.run(
+            [NODE, str(dispatch), "--scene", "review", "--cwd", str(cwd), "--objective", "Stop", "--async"],
+            capture_output=True, text=True, env={**env_short, "CODEX_DELAY_SEC": "10", "TMPDIR": tmp}, check=True,
+        )
+        started = json.loads(interrupted.stdout)
+        deadline = time.monotonic() + 6
+        while not prompt_log.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        marker = json.loads(Path(started["running_marker"]).read_text())
+        os.kill(marker["pid"], signal.SIGTERM)
+        while time.monotonic() < deadline and (not Path(started["receipt_path"]).exists() or list(Path(tmp).glob("*.diff"))):
+            time.sleep(0.03)
+        assert json.loads(Path(started["receipt_path"]).read_text())["error_class"] == "interrupted"
+        assert diff_marker in prompt_log.read_text() and not list(Path(tmp).glob("*.diff"))
 
         # Verification failure prints [Next] hint to stderr and exits 1.
         big_file.unlink()
@@ -321,7 +352,7 @@ def case_sync_report_truncation_images_and_diff():
         assert fail_res.returncode == 1
         fail_json = json.loads(fail_res.stdout)
         assert fail_json["ok"] is False and fail_json["error_class"] == "verification_failed"
-        assert fail_json["verification_summary"]["failed"] == 1
+        assert fail_json["verification_summary"]["failed"] == 1 and fail_json["verification_summary"]["status"] == "failed"
         assert "[Next] " in fail_res.stderr, fail_res.stderr
     print("ASSERT dispatch sync: review diff + >60KB cleanup + --images + 8000-char safe truncate + [Next] verified")
 
@@ -354,7 +385,7 @@ def case_review_rounds():
         latest = receipts / (json.loads(second.stdout)["spec_hash"] + ".json")
         latest.write_text(json.dumps({**json.loads(latest.read_text()), "codex_session_id": "new-session"}))
         third = subprocess.run(resume + ["--no-diff"], capture_output=True, text=True, env=env)
-        assert third.returncode == 0 and prompt.read_text().count("=== Round 2 ===") == 1, third
+        assert third.returncode == 0 and prompt.read_text().count("=== Round 3 ===") == 1, third
         assert json.loads(third.stdout)["spec_hash"] != json.loads(second.stdout)["spec_hash"]
     print("ASSERT review rounds: resumed reviews retain the prefix without a session cap")
 
@@ -384,10 +415,10 @@ def case_async_and_wait_receipt_lifecycle():
         res = subprocess.run(
             [
                 NODE, str(dispatch),
-                "--scene", "check",
+                "--scene", "plan",
                 "--cwd", str(cwd),
                 "--objective", "Run async inspection",
-                "--async",
+                "--verification", "echo unsafe > sentinel", "--async",
             ],
             capture_output=True, text=True, env=env, timeout=6,
         )
@@ -396,6 +427,9 @@ def case_async_and_wait_receipt_lifecycle():
         assert launch_elapsed < 2.5, launch_elapsed
         launched = json.loads(res.stdout)
         assert launched["ok"] is True and launched["mode"] == "async", launched
+        assert any("did not run 1" in warning for warning in launched["warnings"])
+        pending = json.loads(Path(launched["pending_path"]).read_text())
+        assert pending["ignored_verification_count"] == 1 and pending["verification"] == []
         spec_hash = launched["spec_hash"]
         assert str(wait_receipt) in launched["await_command"]
         assert f"--spec-hash {spec_hash[:12]} " in launched["await_command"]
@@ -411,7 +445,9 @@ def case_async_and_wait_receipt_lifecycle():
         assert waited["codex_session_id"] == "dispatch-sess-1"
         assert waited["model_used"] == "gpt-6.3-astra"
         assert waited["effort"] == "medium"
-        assert waited["scene"] == "check"
+        assert waited["scene"] == "plan" and waited["verdict"] is None
+        assert waited["run_status"] == "complete" and waited["verification_summary"]["status"] == "not_run_report"
+        assert not (cwd / "sentinel").exists()
         assert waited["report_excerpt"] == "ACCEPT\nAsync report delivered."
         assert waited["truncated"] is False
         assert waited["receipt_path"] == launched["receipt_path"]
@@ -422,7 +458,7 @@ def case_async_and_wait_receipt_lifecycle():
         replay = subprocess.run(
             [
                 NODE, str(dispatch),
-                "--scene", "check",
+                "--scene", "plan",
                 "--cwd", str(cwd),
                 "--objective", "Run async inspection",
                 "--async",
@@ -498,6 +534,12 @@ def case_wait_receipt_error_exit_codes():
             assert waiter.returncode == 0 and json.loads(out)["spec_hash"] == first, err
         clash = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
         assert clash.returncode == 1 and first in clash.stderr and other in clash.stderr, clash
+        historical = {"scene": "work", "error_class": "timeout", "verdict": "old", **dict.fromkeys(REMOVED, "old")}
+        (receipts / f"{first}.json").write_text(json.dumps(historical))
+        summary = json.loads(subprocess.check_output([NODE, str(wait_receipt), "--cwd", str(cwd), "--spec-hash", first], env=env))
+        assert summary["run_status"] == "timeout" and summary["verdict"] is None
+        assert summary["verification_summary"]["status"] == "not_run_aborted"
+        assert summary["verification_summary"]["all_passed"] is None and not REMOVED.intersection(summary)
 
         # 2. Stale marker (>= 180s mtime) -> exit 2.
         stale_hash = "a" * 64
@@ -613,17 +655,17 @@ def case_scoped_review():
         for text in ("deleted file mode", "+linked edit", "unborn file", "untracked content", "outside content", "gbk: invalid UTF-8"):
             assert text in prompt, prompt
         assert "�" not in prompt and "unrelated" not in prompt
-        assert spec["review_files"] == sorted([*files[:3], "repo/child/new file.txt", "gbk", "outside"])
-        assert spec["review_sha256"]["gbk"] == hashlib.sha256((cwd / "gbk").read_bytes()).hexdigest()
-        assert spec["review_sha256"]["repo/tracked.py"] == "<deleted>"
-        assert spec["review_frozen_at"].endswith("Z") and spec["dispatch_id"]
+        assert not REMOVED.intersection(spec) and spec["dispatch_id"]
         (cwd / "gbk").write_text("later")
         receipt = execute(pending)
-        for key in ("dispatch_id", "review_files", "review_frozen_at", "review_sha256", "no_diff"):
+        assert not REMOVED.intersection(receipt)
+        for key in ("dispatch_id", "no_diff"):
             assert receipt[key] == spec[key]
         assert not {"coverage_snapshot", "work_snapshot"}.intersection(spec)
         assert not {"coverage_snapshot", "work_snapshot"}.intersection(receipt)
-        for options, reason in (({}, "non-empty files"), ({"files": ["repo/tracked.py"], "no_diff": True}, "deleted"),
+        _, outside = prepare()
+        assert "Outside a Git work tree" in outside["objective"] and "--files" in outside["objective"]
+        for options, reason in (({"files": ["../other"], "no_diff": True}, "escapes workspace"),
                                 ({"files": files, "diff_ref": "HEAD"}, "failed")):
             result = subprocess.run([NODE, "--input-type=module", "-e",
                 "import {prepareDispatch} from './dispatch.mjs'; await prepareDispatch(JSON.parse(process.argv[1]));",
@@ -641,7 +683,90 @@ def case_scoped_review():
         assert json.loads(old.read_text())["verdict"] == "REJECT"
 
 
+def case_tree_diff():
+    with tempfile.TemporaryDirectory() as tmp:
+        scripts = setup_plugin_fixture(tmp) / "scripts"
+        root = Path(tmp) / "repo"
+        root.mkdir()
+        init_git_repo(root)
+        env = make_env(tmp, Path(tmp), {"TMPDIR": tmp})
+
+        def git(*args):
+            subprocess.run([GIT, *args], cwd=root, check=True, capture_output=True)
+
+        def prepare(cwd=root, failure=None, **options):
+            args = {"scene": "review", "cwd": str(cwd), "objective": "Review", **options}
+            script = ("import {prepareDispatch} from './dispatch.mjs';"
+                      "console.log(JSON.stringify(await prepareDispatch(JSON.parse(process.argv[1]))));")
+            result = subprocess.run([NODE, "--input-type=module", "-e", script, json.dumps(args)],
+                                    cwd=scripts, capture_output=True, text=True, env=env)
+            if failure:
+                assert result.returncode and failure in result.stderr, result
+                return
+            assert result.returncode == 0, result.stderr
+            pending = Path(json.loads(result.stdout)["pendingPath"])
+            return json.loads(pending.read_text())["objective"]
+
+        assert "No Git changes" in prepare()
+        # Force the same slug twice, while allowing distinct dispatch IDs.
+        collide = """
+import crypto from 'node:crypto';
+import {syncBuiltinESMExports} from 'node:module';
+import {prepareDispatch} from './dispatch.mjs';
+import {readFile} from 'node:fs/promises';
+Date.now = () => 123;
+crypto.randomBytes = n => Buffer.alloc(n);
+syncBuiltinESMExports();
+const args = {cwd: process.argv[1], scene: 'plan', objective: 'collision'};
+const {pendingPath} = await prepareDispatch(args);
+const saved = await readFile(pendingPath, 'utf8');
+try {
+  await prepareDispatch(args);
+  throw Error('collision accepted');
+} catch (err) {
+  if (err.code !== 'EEXIST') throw err;
+}
+if (saved !== await readFile(pendingPath, 'utf8')) throw Error('existing spec damaged');
+"""
+        subprocess.run([NODE, "--input-type=module", "-e", collide, str(root)], cwd=scripts, env=env, check=True)
+        sub = root / "sub"
+        sub.mkdir()
+        for name in ("source", "delete", "edit"):
+            (sub / name).write_text(name + "\n")
+        (root / ".gitignore").write_text("ignored\n")
+        git("add", "sub", ".gitignore")
+        git("commit", "-m", "paths")
+        git("mv", "sub/source", "sub/renamed")
+        (sub / "delete").unlink()
+        (sub / "edit").write_text("unstaged edit\n")
+        (sub / "staged").write_text("index content\n")
+        git("add", "sub/staged")
+        (sub / "空 格.txt").write_text("untracked file")
+        (sub / "ignored").write_text("secret")
+        (sub / "binary").write_bytes(b"a\0b")
+        (sub / "invalid").write_bytes(b"\xff")
+        (root / "tracked.py").write_text("outside only")
+        text = prepare(sub)
+        for token in ("rename from", "deleted file mode", "+unstaged edit", "+index content", "空 格.txt",
+                      "+untracked file", "Binary files", "invalid UTF-8"):
+            assert token in text, (token, text)
+        assert "outside only" not in text and "secret" not in text
+        assert "outside only" in prepare()
+        assert "outside only" not in prepare(objective="diff --git a/x b/x")
+        assert "outside only" in prepare(objective="diff --git a/x b/x", diff_ref="HEAD")
+        prepare(failure="Invalid Git base", diff_ref="missing-ref")
+        unborn = Path(tmp) / "unborn"
+        git("init", str(unborn))
+        (unborn / "first").write_text("initial staged")
+        git("-C", str(unborn), "add", "first")
+        text = prepare(unborn)
+        assert "unborn HEAD" in text and "+initial staged" in text, text
+        git("-C", str(unborn), "config", "core.repositoryformatversion", "999")
+        prepare(unborn, failure="git rev-parse failed")
+
+
 CASES = [
+    ("whole tree review", case_tree_diff),
     ("scoped review and raw-byte digests", case_scoped_review),
     ("review rounds", case_review_rounds),
     ("routing contract", case_routing),

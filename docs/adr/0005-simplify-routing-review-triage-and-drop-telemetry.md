@@ -1,6 +1,6 @@
 # 0005 — 1.1.0 精简路由与审查收敛、移除自动台账、解耦标题并收紧上下文预算
 
-- **Status**: accepted（2026-12-12 椰椰确认 1.1.0 范围、测试缝、移除自动台账与维护指南入仓，并完成 `codex` `plan` 场景双轨规划核对，回执 `85f725c5d859ce1b6153a255c5f2c5ddcdc73b4e42b94269eb5b13e4501b4284`；已于 2026-12-12 随 1.1.0 发布；已向 [ADR 0004](0004-swimlane-workflow-native-agy-and-thin-mcp.md) 追加回指；总规格见 [`.scratch/simplify-1-1/spec.md`](../../.scratch/simplify-1-1/spec.md)）
+- **Status**: accepted（2026-12-12 椰椰确认 1.1.0 范围、测试缝、移除自动台账与维护指南入仓，并完成 `codex` `plan` 场景双轨规划核对，回执 `85f725c5d859ce1b6153a255c5f2c5ddcdc73b4e42b94269eb5b13e4501b4284`；已于 2026-12-12 随 1.1.0 发布；已向 [ADR 0004](0004-swimlane-workflow-native-agy-and-thin-mcp.md) 追加回指；总规格见 [`.scratch/simplify-1-1/spec.md`](../../.scratch/simplify-1-1/spec.md)；2026-12-22 追记：其中决策 1 的「偏离默认须带依据」硬拦与决策 2 的 `command-gate.py` 防轮询拦截已由 [ADR 0009](0009-reminders-not-refusals-and-surface-alignment.md) 撤回）
 - **Date**: 2026-12-12
 - **影响范围**:
   - 运行器与薄 MCP：`plugins/gemini-advisor/scripts/` 下修改 `routing-profile.mjs`、`runner-common.mjs`、`run-codex.mjs`、`dispatch.mjs`、`mcp-server.mjs`；**移除** `telemetry.mjs` 与 `flag.py`。

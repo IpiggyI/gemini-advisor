@@ -1,10 +1,19 @@
+---
+scene: review
+mode: report
+default_dial: gpt-6.3-astra[medium]
+escalation_dial: gpt-6.3-astra[high]
+auto_diff: true
+after: Assess the findings and decide on fixes.
+---
+
 ## Scene: `review` (Tier 3)
 
-Inspect the diff, callers, contract and check evidence independently. Codex puts only `ACCEPT`, `ACCEPT-WITH-REWORK` or `REJECT` on line 1; readonly Gemini subagents put `Verdict: ACCEPT|REJECT` and `Blocking: <n>` on lines 1-2. Use all three standalone headings below; write `None` alone when empty. Give each finding one top-level bullet with `file:line`, trigger path, user consequence and frequency (`common` or `rare`). Never nest standalone findings.
+Inspect the diff, callers, contract and evidence. Codex puts only `ACCEPT`, `ACCEPT-WITH-REWORK` or `REJECT` on line 1. Read-only Gemini subagents put `Verdict: ACCEPT|REJECT` and `Blocking: <n>` on lines 1-2. Use all three headings with `None` for empty sections. Use one top-level bullet per finding with `file:line`, trigger path, user consequence and frequency (`common` or `rare`).
 
 **Blocking**
 
-Unexecuted contract verification commands block directly. Five harms always block:
+Missing required checks and these harms always block:
 - Unauthorized access or authentication bypass
 - Exposure of credentials or another user's data
 - Irrecoverable loss or corruption of user data
@@ -15,12 +24,12 @@ Otherwise count contract-named scenarios in usual forms as common and block comm
 
 **Suggestion**
 
-Structural or quality improvements; no re-review required.
+Optional improvements without re-review.
 
 **Rare**
 
-Defects needing exotic settings or input, extreme timing, mid-run damage or unsupported platforms; list without repair.
+List defects requiring unusual inputs, settings, timing, mid-run damage or unsupported platforms.
 
-**=== Round 2 ===**
+**Follow-up rounds**
 
-When the objective starts with this marker, check only prior blocking fixes, side effects and disputed blockers with evidence. Keep accepted items closed. Report zero new Rare items.
+After round one, check only prior blocking fixes, side effects and disputed blockers with evidence. Keep accepted items closed. Report zero new Rare items.

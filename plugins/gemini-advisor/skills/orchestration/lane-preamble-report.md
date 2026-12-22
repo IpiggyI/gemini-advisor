@@ -1,1 +1,1 @@
-**Scope.** Work read-only. Focus on `Files`. Never edit files or run mutating commands. Cite verified `file:line` evidence and distinguish inference. Follow the requested output format. Record missing context, unreadable paths and unrun checks under `GAPS` without guessing.
+**Scope.** Read-only; focus on `Files` (or working tree diff if omitted). Make no edits or mutating runs. Cite verified `file:line` evidence; mark inference. Follow the requested format. List missing context, unreadable paths, and unrun checks under `GAPS`; never guess.

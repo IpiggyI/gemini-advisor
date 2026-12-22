@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gemini-advisor 1.3.0 版本说明书</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23166858'/%3E%3Cpath d='M6 8h5v2.5H8.5v3H11V16H6zm7 0h5v8h-2.5v-5.5H13z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --surface-2: #efede7;
+  --surface-hover: #e7e4dc;
+  --border: #e2dfd7;
+  --border-strong: #cbc6ba;
+  --ink: #181a1f;
+  --ink-2: #464c56;
+  --ink-3: #6c727e;
+
+  --accent: #166858;
+  --accent-bg: #e4f2ee;
+  --accent-bd: #b6dbd0;
+  --agy: #2558b8;
+  --agy-bg: #e8f0fc;
+  --agy-bd: #c2d6f6;
+  --gpt: #12715b;
+  --gpt-bg: #e2f4ee;
+  --gpt-bd: #b2ded0;
+  --gate: #94600d;
+  --gate-bg: #fcf3dd;
+  --gate-bd: #ead29c;
+  --blk: #b63128;
+  --blk-bg: #fdeae8;
+  --blk-bd: #f0c2be;
+  --ok: #1f7545;
+  --ok-bg: #e4f5eb;
+  --ok-bd: #b6dfc5;
+
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --radius-sm: 10px;
+  --radius: 16px;
+  --radius-lg: 22px;
+  --shadow-soft: 0 2px 10px rgba(24, 26, 31, 0.04);
+  color-scheme: light dark;
+  scroll-behavior: smooth;
+  scroll-padding-top: 28px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111316;
+    --surface: #181b20;
+    --surface-2: #20242b;
+    --surface-hover: #282d36;
+    --border: #2a2f38;
+    --border-strong: #3b424f;
+    --ink: #eceae4;
+    --ink-2: #b4b9c2;
+    --ink-3: #838a96;
+
+    --accent: #57c7ad;
+    --accent-bg: #14302a;
+    --accent-bd: #24574c;
+    --agy: #7ba6f7;
+    --agy-bg: #192742;
+    --agy-bd: #2a4370;
+    --gpt: #55cba9;
+    --gpt-bg: #123229;
+    --gpt-bd: #215748;
+    --gate: #e5b95c;
+    --gate-bg: #322713;
+    --gate-bd: #59441f;
+    --blk: #f2887e;
+    --blk-bg: #3b1d1b;
+    --blk-bd: #69312e;
+    --ok: #66cc92;
+    --ok-bg: #143020;
+    --ok-bd: #235438;
+    --shadow-soft: 0 2px 12px rgba(0, 0, 0, 0.25);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111316;
+  --surface: #181b20;
+  --surface-2: #20242b;
+  --surface-hover: #282d36;
+  --border: #2a2f38;
+  --border-strong: #3b424f;
+  --ink: #eceae4;
+  --ink-2: #b4b9c2;
+  --ink-3: #838a96;
+
+  --accent: #57c7ad;
+  --accent-bg: #14302a;
+  --accent-bd: #24574c;
+  --agy: #7ba6f7;
+  --agy-bg: #192742;
+  --agy-bd: #2a4370;
+  --gpt: #55cba9;
+  --gpt-bg: #123229;
+  --gpt-bd: #215748;
+  --gate: #e5b95c;
+  --gate-bg: #322713;
+  --gate-bd: #59441f;
+  --blk: #f2887e;
+  --blk-bg: #3b1d1b;
+  --blk-bd: #69312e;
+  --ok: #66cc92;
+  --ok-bg: #143020;
+  --ok-bd: #235438;
+  --shadow-soft: 0 2px 12px rgba(0, 0, 0, 0.25);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+a { color: inherit; }
+button { font-family: inherit; }
+.tnum { font-variant-numeric: tabular-nums; }
+svg.ic {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 6px;
+  overflow-wrap: anywhere;
+}
+
+pre {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+}
+pre code { background: transparent; border: none; padding: 0; font-size: inherit; }
+
+.layout {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.side {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 20px 16px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.brand-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 14.5px;
+  white-space: nowrap;
+}
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  display: inline-grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+:root[data-theme="dark"] .brand-mark { color: #0b1412; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand-mark { color: #0b1412; }
+}
+
+.ver-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid var(--accent-bd);
+}
+
+.theme-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  background: var(--surface-2);
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.theme-seg button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  border-radius: 8px;
+  padding: 6px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.theme-seg button:hover { color: var(--ink); }
+.theme-seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-soft);
+}
+
+.nav-list { display: flex; flex-direction: column; gap: 3px; }
+.nav-grp {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-3);
+  letter-spacing: 0.04em;
+  padding: 12px 10px 4px;
+}
+.nav-list a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  padding: 7px 10px;
+  border-radius: 10px;
+}
+.nav-list a span.no {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  min-width: 18px;
+}
+.nav-list a:hover { background: var(--surface-2); color: var(--ink); }
+.nav-list a.active { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.nav-list a.active span.no { color: var(--accent); }
+
+.side-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.5;
+}
+
+main { min-width: 0; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 40px 36px 96px; }
+.top-bar { display: none; }
+
+.hero {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 36px 40px;
+  box-shadow: var(--shadow-soft);
+  margin-bottom: 44px;
+}
+.hero-eyebrow { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.chip.acc { background: var(--accent-bg); color: var(--accent); border-color: var(--accent-bd); }
+.chip.agy { background: var(--agy-bg); color: var(--agy); border-color: var(--agy-bd); }
+.chip.gpt { background: var(--gpt-bg); color: var(--gpt); border-color: var(--gpt-bd); }
+.chip.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-bd); }
+.chip.gate { background: var(--gate-bg); color: var(--gate); border-color: var(--gate-bd); }
+.chip.blk { background: var(--blk-bg); color: var(--blk); border-color: var(--blk-bd); }
+
+.hero h1 {
+  margin: 0 0 14px;
+  font-size: clamp(28px, 3.6vw, 40px);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.hero h1 small {
+  display: block;
+  margin-top: 8px;
+  font-size: clamp(16px, 2vw, 20px);
+  font-weight: 500;
+  color: var(--ink-2);
+  letter-spacing: 0;
+}
+.hero-oneliner {
+  font-size: 17.5px;
+  line-height: 1.65;
+  color: var(--ink);
+  font-weight: 500;
+  background: var(--accent-bg);
+  border-left: 4px solid var(--accent);
+  border-radius: 0 12px 12px 0;
+  padding: 15px 18px;
+  margin: 0 0 24px;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.kpi {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.kpi b { display: block; font-size: 24px; line-height: 1.25; color: var(--ink); }
+.kpi b small { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.kpi span { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; }
+
+.jump-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.jump {
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.jump:hover { border-color: var(--accent-bd); background: var(--accent-bg); }
+.jump b { font-size: 14px; line-height: 1.3; }
+.jump small { font-size: 12px; color: var(--ink-3); line-height: 1.4; }
+
+.part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 56px 0 28px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--border);
+}
+.part-no {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-bd);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.part h2 { margin: 0; font-size: 22px; }
+.part p { margin: 0 0 0 auto; font-size: 13.5px; color: var(--ink-3); }
+
+.sec { margin-bottom: 50px; }
+.sec-head { margin-bottom: 18px; }
+.sec-head h3 {
+  margin: 0 0 8px;
+  font-size: 23px;
+  line-height: 1.3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sec-no {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--ink-2);
+}
+.sec-lede { margin: 0; font-size: 15.5px; color: var(--ink-2); max-width: 820px; }
+
+.g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.g3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.g4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-soft);
+}
+.card h4 { margin: 0 0 8px; font-size: 16px; line-height: 1.35; }
+.card p { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.65; }
+
+.role-card { border-top: 4px solid var(--border-strong); display: flex; flex-direction: column; gap: 10px; }
+.role-card.you { border-top-color: var(--accent); }
+.role-card.gemini { border-top-color: var(--agy); }
+.role-card.codex { border-top-color: var(--gpt); }
+.role-card.hooks { border-top-color: var(--gate); }
+.role-meta {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  margin-top: auto;
+}
+
+.tbl-title {
+  margin: 22px 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tbl-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+table.data-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  background: var(--surface);
+}
+table.data-tbl th, table.data-tbl td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.6;
+}
+table.data-tbl th {
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+table.data-tbl tr:last-child td { border-bottom: 0; }
+
+.callout-warn {
+  margin-top: 14px;
+  background: var(--gate-bg);
+  border: 1px solid var(--gate-bd);
+  border-left: 4px solid var(--gate);
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.sim-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-soft);
+}
+.sim-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.sim-tab {
+  appearance: none;
+  text-align: left;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 11px 12px;
+  cursor: pointer;
+}
+.sim-tab b { display: block; font-size: 13.5px; margin-bottom: 2px; }
+.sim-tab span { display: block; font-size: 12px; color: var(--ink-3); }
+.sim-tab:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.sim-tab[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); }
+.sim-tab[aria-pressed="true"] b { color: var(--accent); }
+
+.sim-summary {
+  background: var(--surface-2);
+  border-left: 4px solid var(--accent);
+  border-radius: 0 12px 12px 0;
+  padding: 12px 16px;
+  font-size: 14.5px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+.sim-answers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.ans-card {
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 14px;
+  background: var(--bg);
+}
+.ans-card small { display: block; font-size: 12px; font-weight: 700; color: var(--ink-3); margin-bottom: 6px; }
+.ans-card b { display: block; font-size: 14.5px; line-height: 1.4; color: var(--ink); margin-bottom: 6px; }
+.ans-card p { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.55; }
+
+.budget-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-soft);
+}
+.budget-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.budget-total { font-size: 26px; font-weight: 800; }
+.budget-total small { font-size: 14px; font-weight: 600; color: var(--ink-3); }
+.meter-row {
+  display: grid;
+  grid-template-columns: minmax(190px, 280px) minmax(0, 1fr) 128px;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.meter-row:last-child { border-bottom: 0; }
+.meter-name { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.meter-track { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.meter-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+.meter-fill.near { background: var(--gate); }
+.meter-val { text-align: right; font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+
+.ba-list { display: flex; flex-direction: column; gap: 12px; }
+.ba-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: stretch;
+  gap: 12px;
+  box-shadow: var(--shadow-soft);
+}
+.ba-topic { font-size: 15px; font-weight: 700; display: flex; align-items: center; }
+.ba-old, .ba-new { border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; }
+.ba-old { background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--border); }
+.ba-old > strong:first-child { display: block; font-size: 11px; color: var(--ink-3); margin-bottom: 2px; }
+.ba-new { background: var(--ok-bg); color: var(--ink); border: 1px solid var(--ok-bd); }
+.ba-new > strong:first-child { display: block; font-size: 11px; color: var(--ok); margin-bottom: 2px; }
+
+.upgrade-card { display: flex; flex-direction: column; gap: 10px; }
+.up-num {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid var(--accent-bd);
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 14px;
+}
+.cmd-line {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.cmd-line code { background: transparent; border: 0; padding: 0; font-size: 12px; }
+.copy-btn {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+  border-radius: 9px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.copy-btn:hover { background: var(--surface-2); color: var(--ink); }
+.copy-btn.copied { background: var(--ok-bg); border-color: var(--ok-bd); color: var(--ok); }
+
+details.tech-drawer {
+  margin-top: 16px;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+details.tech-drawer[open] { border-style: solid; border-color: var(--accent-bd); }
+details.tech-drawer > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 12px 18px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface-2);
+  user-select: none;
+}
+details.tech-drawer > summary::-webkit-details-marker { display: none; }
+details.tech-drawer > summary:hover { color: var(--ink); background: var(--surface-hover); }
+details.tech-drawer[open] > summary {
+  background: var(--accent-bg);
+  color: var(--accent);
+  border-bottom: 1px solid var(--accent-bd);
+}
+details.tech-drawer > summary::after { content: "▾"; font-size: 14px; color: var(--ink-3); }
+details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: var(--accent); }
+.drawer-body {
+  padding: 16px 20px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  line-height: 1.65;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.drawer-body ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.drawer-body p { margin: 0; }
+
+.src-note {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ink-3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.foot {
+  margin-top: 56px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--ink-3);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+@media (max-width: 1080px) {
+  .layout { grid-template-columns: 1fr; }
+  .side { display: none; }
+  .top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 18px;
+  }
+  .wrap { padding: 24px 18px 72px; }
+  .kpi-grid, .jump-grid, .g4, .sim-answers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sim-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ba-row { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 720px) {
+  .hero { padding: 24px 20px; }
+  .g2, .g3, .sim-tabs, .jump-grid, .kpi-grid, .sim-answers { grid-template-columns: 1fr; }
+  .meter-row { grid-template-columns: 1fr; gap: 6px; }
+  .meter-val { text-align: left; }
+  .part { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .part p { margin: 0; }
+}
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true">
+  <defs>
+    <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4l1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4l1.4-1.4"/></symbol>
+    <symbol id="ic-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="ic-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor" stroke="none"/></symbol>
+  </defs>
+</svg>
+
+<header class="top-bar" aria-label="快捷工具栏">
+  <a class="brand" href="#top"><span class="brand-mark">ga</span>gemini-advisor <span class="ver-pill">v1.3.0</span></a>
+  <div class="theme-seg" role="group" aria-label="主题切换">
+    <button type="button" data-theme-set="auto" aria-pressed="true"><svg class="ic"><use href="#ic-auto"/></svg>跟随</button>
+    <button type="button" data-theme-set="light" aria-pressed="false"><svg class="ic"><use href="#ic-sun"/></svg>浅色</button>
+    <button type="button" data-theme-set="dark" aria-pressed="false"><svg class="ic"><use href="#ic-moon"/></svg>深色</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side" aria-label="章节导航">
+    <div class="brand-row">
+      <a class="brand" href="#top"><span class="brand-mark">ga</span>gemini-advisor</a>
+      <span class="ver-pill">v1.3.0</span>
+    </div>
+    <div class="theme-seg" role="group" aria-label="主题切换">
+      <button type="button" data-theme-set="auto" aria-pressed="true"><svg class="ic"><use href="#ic-auto"/></svg>跟随</button>
+      <button type="button" data-theme-set="light" aria-pressed="false"><svg class="ic"><use href="#ic-sun"/></svg>浅色</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false"><svg class="ic"><use href="#ic-moon"/></svg>深色</button>
+    </div>
+    <nav class="nav-list" aria-label="目录">
+      <div class="nav-grp">第一部分 · 当前行为</div>
+      <a href="#s-overview"><span class="no">01</span>核心分工与判断卡摘要</a>
+      <a href="#s-hooks"><span class="no">02</span>三个钩子与两次提醒</a>
+      <a href="#s-approval"><span class="no">03</span>拍板、豁免与按风险审查</a>
+      <a href="#s-scenes"><span class="no">04</span>三场景、拒绝边界与结果</a>
+      <a href="#s-budget"><span class="no">05</span>文档体积与周期复盘</a>
+      <div class="nav-grp">第二部分 · 升级指南</div>
+      <a href="#c-feel"><span class="no">06</span>体感对比（以前与现在）</a>
+      <a href="#c-removed"><span class="no">07</span>删除清单与迁移指南</a>
+      <a href="#c-upgrade"><span class="no">08</span>安装升级与验收命令</a>
+    </nav>
+    <div class="side-foot">
+      离线单文件中文说明书，零外链资源。<br>
+      基线：<code>16653fe</code> → <code>1.3.0</code>
+    </div>
+  </aside>
+
+  <main id="top">
+    <div class="wrap">
+      <section class="hero">
+        <div class="hero-eyebrow">
+          <span class="chip acc">版本 1.3.0</span>
+          <span class="chip ok">提醒不硬拦</span>
+          <span class="chip gpt">三场景：plan / work / review</span>
+          <span class="chip agy">ADR 0009 · ADR 0010</span>
+        </div>
+        <h1>gemini-advisor 1.3.0<small>把硬拦截改成一次性温和提醒，并落地代码优于散文的文字自检</small></h1>
+        <p class="hero-oneliner">现在没有任何钩子会拒绝工具调用或解析回复文字拦路。常查的规则、拨盘、拒绝边界与体积数字均已直接摊开为可见表格，无需反复展开抽屉。</p>
+        <div class="kpi-grid">
+          <div class="kpi"><b class="tnum">3 <small>个</small></b><span>生命周期钩子，零 <code>PreToolUse</code></span></div>
+          <div class="kpi"><b class="tnum">3 <small>个</small></b><span>Codex 场景（<code>plan</code>、<code>work</code>、<code>review</code>）</span></div>
+          <div class="kpi"><b class="tnum">3 <small>类</small></b><span>运行器硬拒绝，其余宽松执行</span></div>
+          <div class="kpi"><b class="tnum">94.7<small>%</small></b><span>12 份随包文档 <code>11,369 / 12,000</code></span></div>
+        </div>
+        <div class="jump-grid">
+          <a class="jump" href="#s-overview"><b>看判断卡摘要</b><small>每个区块规定什么、对你意味着什么</small></a>
+          <a class="jump" href="#s-hooks"><b>看钩子与提醒</b><small>何时触发、去重方式与归属提醒</small></a>
+          <a class="jump" href="#s-scenes"><b>看三场景与拒绝</b><small>拨盘表、三类拒绝与三段结果</small></a>
+          <a class="jump" href="#c-removed"><b>看删除与迁移</b><small>旧组件、旧字段与旧规格处理</small></a>
+        </div>
+      </section>
+
+      <div class="part">
+        <span class="part-no">第一部分</span>
+        <h2>1.3.0 现在怎么工作</h2>
+        <p>常查内容直接以表格展示；极少数低频边界才放入折叠区</p>
+      </div>
+
+      <section class="sec" id="s-overview">
+        <div class="sec-head">
+          <h3><span class="sec-no">01</span>核心分工与判断卡摘要</h3>
+          <p class="sec-lede">你在会话或仓库指令里说清楚的要求压过默认建议；判断卡只在开工时递给模型看一眼，不作为任何工具的准入门槛。</p>
+        </div>
+        <div class="g4">
+          <div class="card role-card you">
+            <h4>你（最终拍板方）</h4>
+            <p>用 <code>ask_question</code> 点选批准，或直接打字说明免审与分工。</p>
+            <div class="role-meta">不解析口令格式，不怕逗号与位置</div>
+          </div>
+          <div class="card role-card gemini">
+            <h4>Gemini 主会话</h4>
+            <p>负责需求边界、并发只读调研、常规自读差异与验收收尾。</p>
+            <div class="role-meta">收到提醒可改派，也可一句话说明继续</div>
+          </div>
+          <div class="card role-card codex">
+            <h4>Codex 三场景</h4>
+            <p>仅保留规划 <code>plan</code>、实现 <code>work</code> 与只读审查 <code>review</code>。</p>
+            <div class="role-meta">默认 <code>gpt-6.3-astra[medium]</code></div>
+          </div>
+          <div class="card role-card hooks">
+            <h4>三个轻量钩子</h4>
+            <p>开场注卡清理、写入后提醒一次、收尾遗留待验收提醒一次。</p>
+            <div class="role-meta">异常与缺 Python 一律放行</div>
+          </div>
+        </div>
+
+        <h4 class="tbl-title">判断卡摘要（<code>skills/orchestration/delegation-card.md</code>，每块一行）</h4>
+        <div class="tbl-wrap">
+          <table class="data-tbl">
+            <thead><tr><th>区块</th><th>规定了什么</th><th>对你意味着什么</th></tr></thead>
+            <tbody>
+              <tr><td><strong>归属说明</strong></td><td>用 <code>Unit:</code> 行或三列表格写明执行方与依据，仅供查看，不是门禁。</td><td>不会再因为没写表或表格格式有出入而拦住改文件。</td></tr>
+              <tr><td><strong>提醒读法</strong></td><td>两个钩子各提醒一次且不拒绝动作；勿为消掉提醒而补写或重写判断行。</td><td>主代理可以改派、处理，也可以用一句话说明原因后继续。</td></tr>
+              <tr><td><strong>委派默认</strong></td><td>无依赖宽读取并发 <code>research</code>；文件不相交后端并发异步 <code>scene=work</code>；<code>swarm</code> 查 <code>lanes-swarm.md</code>。</td><td>多模块独立任务默认并行推进，减少串行等待。</td></tr>
+              <tr><td><strong>拍板与审查</strong></td><td>方案拍板用 <code>ask_question</code>；默认自读差异（触发细则见 <code>plan-gate.md</code>）。</td><td>日常小改免强审；需要升级审查或分三段汇报时按 <code>plan-gate.md</code> 与 <code>SKILL.md</code> 执行。</td></tr>
+              <tr><td><strong>五项决策门</strong></td><td>前 3 项先咨询 <code>codex</code> <code>scene=plan</code> 再请你批；第 4 项直接请你批；第 5 项两次失败先只读诊断。</td><td>只有真正伤筋动骨或连败两次才停下来拉你拍板。</td></tr>
+              <tr><td><strong>声明与覆写</strong></td><td>会话或仓库声明（含免审）压过默认；<code>orchestrate throughout</code> 全委派，<code>do it yourself this time</code> 全自改，均保留决策门。</td><td>你提前说过的免审或分工会被直接尊重。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="sec" id="s-hooks">
+        <div class="sec-head">
+          <h3><span class="sec-no">02</span>三个钩子与两次提醒</h3>
+          <p class="sec-lede">每个提醒都有固定前缀并靠用户主目录下的独占标记去重：同一处只提醒一次，绝不拒绝工具调用，也不会卡死回合。</p>
+        </div>
+        <div class="tbl-wrap">
+          <table class="data-tbl">
+            <thead><tr><th>钩子脚本</th><th>宿主事件与超时</th><th>触发条件</th><th>行为与去重清理</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><code>session-start.py</code></td>
+                <td><code>SessionStart</code> · <span class="tnum">20s</span></td>
+                <td>父会话启动时执行（跳过子代理）。</td>
+                <td>注入判断卡；独立清理工作区与主目录下超过 <strong>30 天</strong>的运行标记、回执与提醒标记（保留待验收规格关联文件）。</td>
+              </tr>
+              <tr>
+                <td><code>judgment-reminder.py</code></td>
+                <td><code>PostInvocation</code> · <span class="tnum">10s</span></td>
+                <td>本次调用存在成功完成的交付物写入，且最近判断行为 <code>who=self</code> 或整场无判断行。</td>
+                <td>注入一次系统消息（前缀 <code>gemini-advisor judgment reminder:</code>），不阻断工具。<code>who=self</code> 按声明步骤与原文去重，无行按会话去重。</td>
+              </tr>
+              <tr>
+                <td><code>receipt-reminder.py</code></td>
+                <td><code>Stop</code> · <span class="tnum">20s</span></td>
+                <td>正常结束回合时，工作区或本会话派发目录下有未完成回执且运行标记不新鲜（≥ <span class="tnum">180s</span>）的待验收规格。</td>
+                <td>返回一次 <code>continue</code>（前缀 <code>gemini-advisor receipt reminder:</code>）并附重跑命令；在 <code>continuationActive=true</code> 或非正常终止时直接放行。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout-warn">
+          <strong>关于共享工作区里的待验收规格归属：</strong><code>receipt-reminder.py</code> <strong>无法自动区分</strong>哪份待验收规格由哪个会话排队。它只列出文件、状态和重跑命令，并统一提醒「勿删勿重跑其他会话的规格」。动手删除或重跑前，请先自行确认该规格确属当前会话。
+        </div>
+
+        <details class="tech-drawer">
+          <summary>低频边界 · 豁免路径与缺 Python 回退</summary>
+          <div class="drawer-body">
+            <ul>
+              <li><strong>豁免写入</strong>：子代理、工作区外路径、临时路径、外部运行标记、协调件目录（<code>.scratch/</code>、<code>.memory/</code>、<code>.gemini-advisor/</code>、<code>.trellis/</code>、<code>.agent-discuss/</code>、<code>docs/adr/</code>、<code>docs/agents/</code>）及根文件 <code>CONTEXT.md</code>、<code>AGENTS.md</code>、<code>GEMINI.md</code>。</li>
+              <li><strong>标记与启动器</strong>：去重标记独占创建于 <code>~/.gemini-advisor/reminded/</code>，创建失败写入 stderr 并放行。跨平台启动器 <code>run-hook.sh</code> 与 <code>run-hook.cmd</code> 只放行上述 3 个钩子，缺 Python 或异常时退出码恒为 <code>0</code>。详见 <code>plugins/gemini-advisor/hooks.json</code> 与 <code>hooks/unit_rules.py</code>。</li>
+            </ul>
+          </div>
+        </details>
+      </section>
+
+      <section class="sec" id="s-approval">
+        <div class="sec-head">
+          <h3><span class="sec-no">03</span>拍板、豁免与按风险审查</h3>
+          <p class="sec-lede">选一个常见情景看清处理流程；下方表格同时给出五项决策门与评审触发标准。</p>
+        </div>
+
+        <div class="sim-box">
+          <div class="sim-tabs" role="group" aria-label="场景模拟器">
+            <button type="button" class="sim-tab" data-sim="waiver" aria-pressed="true"><b>明确免审小改</b><span>事先说了不交叉审</span></button>
+            <button type="button" class="sim-tab" data-sim="normal" aria-pressed="false"><b>常规开发</b><span>新功能或跨模块</span></button>
+            <button type="button" class="sim-tab" data-sim="risky" aria-pressed="false"><b>高代价风险</b><span>认证、计费、数据丢失</span></button>
+            <button type="button" class="sim-tab" data-sim="parallel" aria-pressed="false"><b>并行开发</b><span>多个独立文件</span></button>
+            <button type="button" class="sim-tab" data-sim="pending" aria-pressed="false"><b>遗留待验收</b><span>收尾还有旧规格</span></button>
+          </div>
+          <div class="sim-summary" id="sim-summary"></div>
+          <div class="sim-answers" id="sim-answers"></div>
+        </div>
+
+        <h4 class="tbl-title">五项决策门与按风险评审触发（<code>plan-gate.md</code> 与 <code>scenes/review.md</code>）</h4>
+        <div class="tbl-wrap">
+          <table class="data-tbl">
+            <thead><tr><th>场景</th><th>去向与要求</th><th>停止或升级条件</th></tr></thead>
+            <tbody>
+              <tr><td>决策门 1–3（架构/迁移/API/重构、推翻既定方案、改公共接口或跨模块依赖）</td><td>先咨询 <code>codex</code> <code>scene=plan</code>，经 <code>ask_question</code> 请你批准（盲双轨可选）。</td><td>直接打字回复时，遇撤销立刻停受影响动作；遇否定、条件或存疑先复述确认。</td></tr>
+              <tr><td>决策门 4（放宽验收标准）</td><td>直接经 <code>ask_question</code> 请你批准。</td><td>琐碎调整、文案润色与单行配置跳过决策门。</td></tr>
+              <tr><td>决策门 5（同一实现或检查失败两次）</td><td>重试前先用携带两次失败证据的只读 <code>plan</code> 契约或只读子代理复核诊断。</td><td>不包含审查同处两轮阻断（按下方停补规则走）。</td></tr>
+              <tr><td>日常改动验收</td><td>主代理完成回执日志检查与差异自读。</td><td>无需强派独立读者或跨厂商审查。</td></tr>
+              <tr><td>高代价风险或你点名审查</td><td>检查排不掉数据丢失、权限认证、计费或不可逆外部写入时，另请上下文干净的读者并写明会伤到谁。</td><td>仅你点名时必须跨厂商；对应车道不可用时停下告知。</td></tr>
+              <tr><td>审查发现定级与停补</td><td>分为 <code>Blocking</code>、<code>Suggestion</code>、<code>Rare</code>；返工前写一句用户后果与频率，只修确认阻断。</td><td>同一机制两次阻断时停补（删/退、仅简化一次或问你）；两轮后仍有阻断交你裁定。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="sec" id="s-scenes">
+        <div class="sec-head">
+          <h3><span class="sec-no">04</span>三场景、拒绝边界与结果交回</h3>
+          <p class="sec-lede">无需下拉试算：三张表直接看清全部场景拨盘、哪些输入真会被拒、以及返回的三段式结果。</p>
+        </div>
+
+        <h4 class="tbl-title">表 A · 三场景与拨盘（<code>routing-profile.md</code> 与 <code>scenes/*.md</code>）</h4>
+        <div class="tbl-wrap">
+          <table class="data-tbl">
+            <thead><tr><th>场景 / 通道</th><th>模式</th><th>默认拨盘</th><th>推荐升级或说明</th></tr></thead>
+            <tbody>
+              <tr><td>Codex <code>plan</code></td><td><code>report</code>（只读）</td><td><code>gpt-6.3-astra[medium]</code></td><td><code>gpt-6.3-astra[high*, xhigh]</code>；兼作两次失败后的诊断复核。</td></tr>
+              <tr><td>Codex <code>work</code></td><td><code>implement</code>（写入）</td><td><code>gpt-6.3-astra[medium]</code></td><td><code>gpt-6.3-astra[high*, xhigh]</code>；按声明文件前后哈希计算改动。</td></tr>
+              <tr><td>Codex <code>review</code></td><td><code>report</code>（只读）</td><td><code>gpt-6.3-astra[medium]</code></td><td><code>gpt-6.3-astra[high*, xhigh]</code>；省 <code>files</code> 时采集 <code>cwd</code> 整树差异。</td></tr>
+              <tr><td>Gemini 评审（独立节）</td><td>只读子代理</td><td><code>gemini-4-hydrogen[high*, xhigh]</code></td><td>常规 <code>Model="flash"</code>，深度 <code>Model="pro"</code>；<code>swarm</code> 轻壳优先 <code>gemini-4-hydrogen[high]</code>。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h4 class="tbl-title">表 B · 三类拒绝与宽松执行（<code>scripts/dispatch.mjs</code>、<code>run-codex.mjs</code>、<code>mcp-server.mjs</code>）</h4>
+        <div class="tbl-wrap">
+          <table class="data-tbl">
+            <thead><tr><th>情况</th><th>处理方式</th><th>诊断与提示位置</th></tr></thead>
+            <tbody>
+              <tr><td>嵌套车道递归（<code>GEMINI_ADVISOR_LANE_ACTIVE=1</code>）</td><td><span class="chip blk">硬拒绝</span> 传 <code>--force</code> 也不可绕过。</td><td>立即报错退出。</td></tr>
+              <tr><td>300 秒失败冷却期</td><td><span class="chip blk">拒绝</span> 可传 <code>--force</code> 或 <code>force: true</code> 覆盖。</td><td>返回冷却剩余秒数与覆写提示。</td></tr>
+              <tr><td>无效或冲突输入（含已删除旧字段与旧 <code>check</code> 场景）</td><td><span class="chip blk">拒绝</span> 以运行器报错为准（完整参数见 <code>--help</code>）。</td><td>MCP <code>advisor_status</code> 仅必填 <code>cwd</code>（<code>spec_hash</code> 可选，省略列出待验收、运行中与近期回执）；CLI <code>dispatch.mjs</code> 可省 <code>cwd</code>（默认当前目录），<code>--files</code>、<code>--images</code>、<code>--verification</code> 可重复传入。</td></tr>
+              <tr><td>类型互转、标题规范化、清单外 <code>model</code>/<code>effort</code>/<code>service_tier</code></td><td><span class="chip ok">宽松执行</span> 未知型号省强度时不传强度参数。</td><td>同步写 stderr，异步写入返回的 <code>warnings</code> 数组。</td></tr>
+              <tr><td><code>plan</code> / <code>review</code> 传入 <code>verification</code></td><td><span class="chip gate">跳过执行</span> 照常派发但绝不跑命令。</td><td>写入 stderr、异步 <code>warnings</code> 与结束摘要，提示改在正文或约束里传已有结果。</td></tr>
+              <tr><td><code>work</code> 省略 <code>verification</code></td><td><span class="chip ok">静默执行</span> <strong>不发启动警告</strong>。</td><td>结束时在验证结果状态里标为 <code>none_unverified</code>，表明运行器未执行验证。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h4 class="tbl-title">表 C · 三段式结果交回（<code>formatReceiptSummary</code>）</h4>
+        <div class="tbl-wrap">
+          <table class="data-tbl">
+            <thead><tr><th>结果维度</th><th>常见取值与含义</th><th>注意事项</th></tr></thead>
+            <tbody>
+              <tr><td><strong>运行状态</strong></td><td><code>complete</code>、<code>spec_invalid</code>、<code>codex_unavailable</code>、<code>timeout</code>、<code>empty_report</code> 等。</td><td>仅真正空白的报告记为 <code>empty_report</code>，不再因首行缺少裁决词而判失败。</td></tr>
+              <tr><td><strong>验证结果</strong></td><td><code>passed</code>、<code>failed</code>、<code>none_unverified</code>、<code>not_run_report</code>、<code>not_run_aborted</code>。</td><td>与运行状态分开汇报；运行成功不等于已通过测试。</td></tr>
+              <tr><td><strong>评审判词</strong></td><td>仅 <code>review</code> 场景解析（<code>ACCEPT</code> / <code>ACCEPT-WITH-REWORK</code> / <code>REJECT</code>；缺失时回退首行非空文本）。</td><td>主代理按风险与证据重判，不把判词直接等同于返工指令。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="tech-drawer">
+          <summary>低频边界 · 差异附件、复用窗口与源码入口</summary>
+          <div class="drawer-body">
+            <ul>
+              <li><strong>差异采集</strong>：<code>review</code> 传 <code>files</code> 时逐文件找最近 <code>.git</code>（未跟踪、非 Git 或仓外附全文）；省略时按 <code>cwd</code> 采集整树差异与未跟踪非忽略文件，非 Git 目录提示补传 <code>files</code> 并只读继续。超 <code>60 KiB</code> 的内联差异改写临时文件传入。</li>
+              <li><strong>复用与续审</strong>：自上次 <code>lane_finished_at</code> 起 1 小时的续用窗口与每份契约 3 次尝试目标由主代理维护，运行器不硬拒超窗或第 3 轮续审（仍加轮次前缀）。</li>
+              <li><strong>协议与键名全表以源文件为准</strong>：<code>plugins/gemini-advisor/scripts/dispatch.mjs</code>、<code>run-codex.mjs</code>、<code>runner-common.mjs</code>、<code>mcp-server.mjs</code> 与 <code>wait-receipt.mjs</code>。</li>
+            </ul>
+          </div>
+        </details>
+      </section>
+
+      <section class="sec" id="s-budget">
+        <div class="sec-head">
+          <h3><span class="sec-no">05</span>文档体积与周期复盘</h3>
+          <p class="sec-lede">按 ADR 0010 先下调上限再做深度去复述裁剪：12 份随包文档从基线 15,933 降到 11,369（新上限 12,000，缩减 28.6%）；<code>README.md</code> 首次纳入 9,000 上限并降至 8,762。</p>
+        </div>
+
+        <div class="budget-card">
+          <div class="budget-head">
+            <div>
+              <strong style="font-size:15px">随包文档与 <code>README.md</code> 预算（<code>tests/test_context_budget.py</code>）</strong>
+              <div style="font-size:13px;color:var(--ink-3)">基线 <code>1.2.1</code>（<code>16653fe</code>）随包总量 <code>15,933</code> 字符、<code>README.md</code> 为 <code>10,560</code> 字符；严禁按实测反推放宽上限。</div>
+            </div>
+            <div class="budget-total tnum">11,369 <small>/ 12,000 字符（94.7%）</small></div>
+          </div>
+          <div id="budget-meters"></div>
+        </div>
+
+        <h4 class="tbl-title">14 天观察与文字自检复盘（<code>docs/agents/periodic-review.md</code> 与 <code>session-residue-audit.md</code>）</h4>
+        <div class="tbl-wrap">
+          <table class="data-tbl">
+            <thead><tr><th>检查方向</th><th>看什么真实数据</th><th>触发后的动作</th></tr></thead>
+            <tbody>
+              <tr><td>1.3.0 提醒效果（ADR 0009）</td><td>用户明确要求与执行不符次数、该审未审酿成后果案例、明显选错型号/强度次数；检索 <code>gemini-advisor judgment reminder:</code> 与 <code>gemini-advisor receipt reminder:</code> 统计发出、改派或处理、继续、未知与 <code>who=self</code> 占比。</td><td>14 天后由你按数据决定保留、调整或删除两个提醒。</td></tr>
+              <tr><td>上限与去复述健康度（ADR 0010）</td><td>是否必须删独立规则才守住上限；是否因规则只在另一份文件里而漏做 ≥ 1 例；阅读新版说明书是否仍需频繁点开折叠区。</td><td>上限承压交你拍板；漏做则放回被需要处；版式不便则重议可见表格规则。</td></tr>
+              <tr><td>会话残留与文档卫生</td><td>定期按 <code>session-residue-audit.md</code> 过两轴七类残留；每次提交前跑 <code>tests/test_doc_hygiene.py</code>。</td><td>删掉无成本防错的冗余否定句与放错层的历史叙事。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="part">
+        <span class="part-no">第二部分</span>
+        <h2>从 1.2.1 升级到 1.3.0 变了什么</h2>
+        <p><code>1.2.1</code>（<code>16653fe</code>）→ <code>1.3.0</code>（ADR 0009 · ADR 0010）</p>
+      </div>
+
+      <section class="sec" id="c-feel">
+        <div class="sec-head">
+          <h3><span class="sec-no">06</span>体感对比（以前与现在）</h3>
+          <p class="sec-lede">日常使用中最直接的 6 项变化。</p>
+        </div>
+        <div class="ba-list">
+          <div class="ba-row">
+            <div class="ba-topic">1. 豁免交叉审查</div>
+            <div class="ba-old"><strong>1.2.1 以前</strong>提前说了不审，批准后钩子仍强迫派发 Codex 审查。</div>
+            <div class="ba-new"><strong>1.3.0 现在</strong>会话或仓库免审声明压过默认规则，零强迫。</div>
+          </div>
+          <div class="ba-row">
+            <div class="ba-topic">2. 批准表达方式</div>
+            <div class="ba-old"><strong>1.2.1 以前</strong>正则抓句首 <code>批准 P&lt;n&gt;</code>，多逗号或放句中即拦截。</div>
+            <div class="ba-new"><strong>1.3.0 现在</strong>改走 <code>ask_question</code> 点选；打字由主代理读语义，无钩子解析文字。</div>
+          </div>
+          <div class="ba-row">
+            <div class="ba-topic">3. 钩子行为</div>
+            <div class="ba-old"><strong>1.2.1 以前</strong>3 个 <code>PreToolUse</code> 门禁加 <code>Stop</code> 硬拦，随时打断工作。</div>
+            <div class="ba-new"><strong>1.3.0 现在</strong>改为两个一次性提醒，从不拒绝工具调用。</div>
+          </div>
+          <div class="ba-row">
+            <div class="ba-topic">4. 场景与拒绝</div>
+            <div class="ba-old"><strong>1.2.1 以前</strong>4 场景，必填验证命令、升级理由、超窗理由与固定白名单。</div>
+            <div class="ba-new"><strong>1.3.0 现在</strong>删 <code>check</code> 留 3 场景；只留防递归、冷却与无效输入 3 类拒绝。</div>
+          </div>
+          <div class="ba-row">
+            <div class="ba-topic">5. 随包文档体积</div>
+            <div class="ba-old"><strong>1.2.1 以前</strong>13 份随包文档 <code>15,933</code> 字符，<code>README.md</code> <code>10,560</code> 无上限，规则多处复述。</div>
+            <div class="ba-new"><strong>1.3.0 现在</strong>12 份共 <code>11,369 / 12,000</code>，<code>README.md</code> <code>8,762 / 9,000</code>，每条规则只留一处。</div>
+          </div>
+          <div class="ba-row">
+            <div class="ba-topic">6. 说明书阅读体验</div>
+            <div class="ba-old"><strong>1.2.1 以前</strong>常查表格收进抽屉或下拉控件，正文混入键名清单与行号。</div>
+            <div class="ba-new"><strong>1.3.0 现在</strong>常查内容直接摊开可见表格，最多 1 个折叠区放低频边界。</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec" id="c-removed">
+        <div class="sec-head">
+          <h3><span class="sec-no">07</span>删除清单与迁移指南</h3>
+          <p class="sec-lede">升级后遇到旧字段、旧场景或旧测试路径报错时，照这张表一次处理完。</p>
+        </div>
+        <div class="tbl-wrap">
+          <table class="data-tbl">
+            <thead><tr><th>类别</th><th>已删除或变更内容</th><th>迁移处理方式</th></tr></thead>
+            <tbody>
+              <tr><td>钩子与脚本</td><td>删除 <code>plan-gate.py</code>、<code>edit-gate.py</code>、<code>command-gate.py</code>、<code>receipt-gate.py</code>、<code>gate_core.py</code>、<code>gemini_adapter.py</code> 与 <code>routing-profile.mjs</code>。</td><td>重装插件并重开会话；<code>SessionStart</code> 自动清理期延长至 30 天并独立清理 <code>~/.gemini-advisor/reminded/</code>。</td></tr>
+              <tr><td><code>check</code> 场景</td><td>删除中英两份 <code>scenes/check.md</code>。</td><td>历史遗留的 <code>check</code> 待验收规格会被运行器拒绝；请确认归属后删掉旧规格，改用只读 <code>plan</code> 契约重新派发。</td></tr>
+              <tr><td>7 个旧字段与派生字段</td><td>移除 <code>plan_id</code>、<code>unit_names</code>、<code>review_sha256</code>、<code>review_files</code>、<code>review_frozen_at</code>、<code>allow_stale_reuse_reason</code>、<code>escalate_reason</code> 与 <code>escalated</code>；保留 <code>receipt_version: 1</code>。</td><td>新入口按未知输入拒绝并给迁移提示；历史回执只读兼容。旧待验收规格须先确认确属当前会话，放弃的删去，需续跑的去掉旧字段后重派。</td></tr>
+              <tr><td>旧测试集</td><td>删除 <code>tests/replay/</code> 及 6 个旧门禁/适配器测试文件。</td><td>新增 4 个钩子与路由测试以及 <code>tests/test_doc_hygiene.py</code>；旧规格 <code>light-gate-1-2</code> 与 <code>review-triage-path-b</code> 已补齐 <code>Status: resolved</code>。</td></tr>
+              <tr><td>决策记录索引</td><td>新增 <code>docs/adr/0009-reminders-not-refusals-and-surface-alignment.md</code> 与 <code>docs/adr/0010-code-over-prose-text-self-check-and-manual-tables.md</code>。</td><td>ADR 0004 至 0008 的 <code>Status</code> 行已追加 2026-12-22 回指。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="sec" id="c-upgrade">
+        <div class="sec-head">
+          <h3><span class="sec-no">08</span>安装升级与验收命令</h3>
+          <p class="sec-lede">代码合入并推送 <code>main</code> 后，按这 3 步完成双端对齐与实机冒烟。</p>
+        </div>
+        <div class="g3">
+          <div class="card upgrade-card">
+            <span class="up-num">1</span>
+            <h4>发布前严格校验</h4>
+            <p>确认下方 17 条验证命令全过（Linux 下两份 <code>.cjs</code> 脚本打印 <code>SKIP</code>）。</p>
+            <div class="cmd-line">
+              <code>agy plugin validate plugins/gemini-advisor --strict --json</code>
+              <button type="button" class="copy-btn" data-copy="agy plugin validate plugins/gemini-advisor --strict --json">复制</button>
+            </div>
+          </div>
+          <div class="card upgrade-card">
+            <span class="up-num">2</span>
+            <h4>双端更新安装</h4>
+            <p>推送后在 WSL 与 Windows 各执行一次更新；本地试装可传入 <code>./plugins/gemini-advisor</code>。</p>
+            <div class="cmd-line">
+              <code>agy plugin install https://github.com/IpiggyI/gemini-advisor</code>
+              <button type="button" class="copy-btn" data-copy="agy plugin install https://github.com/IpiggyI/gemini-advisor">复制</button>
+            </div>
+          </div>
+          <div class="card upgrade-card">
+            <span class="up-num">3</span>
+            <h4>新会话实机冒烟</h4>
+            <p>核验免审不被强派、逗号或句中批准不拦、两个提醒各发一次与嵌套调用被拒。</p>
+            <div class="cmd-line">
+              <code>请调用 advisor_doctor 检查版本与三场景模板</code>
+              <button type="button" class="copy-btn" data-copy="请调用 advisor_doctor 检查版本与三场景模板">复制</button>
+            </div>
+          </div>
+        </div>
+
+        <h4 class="tbl-title">完整 17 条验证命令（<code>docs/agents/plugin-release.md</code>）</h4>
+        <pre><code>agy plugin validate plugins/gemini-advisor --strict --json
+python3 tests/test_zh_mirror.py
+python3 tests/test_shipped_wording.py
+python3 tests/test_context_budget.py
+python3 tests/test_gate_list_parity.py
+python3 tests/test_routing_defaults.py
+python3 tests/test_doc_hygiene.py
+python3 tests/test_hook_launcher.py
+python3 tests/test_session_start.py
+python3 tests/test_judgment_reminder.py
+python3 tests/test_receipt_reminder.py
+python3 tests/test_dispatch.py
+python3 tests/test_runner_contract.py
+python3 tests/test_runner_lifecycle.py
+python3 tests/test_mcp_server.py
+node tests/test_hooks_windows.cjs
+node tests/test_runner_lifecycle_windows.cjs</code></pre>
+        <div class="src-note">原生 Windows 端须单独跑通最后两条 <code>.cjs</code> 测试后再标记 Windows 验收完成。</div>
+      </section>
+
+      <footer class="foot">
+        <span>gemini-advisor 1.3.0 版本说明书 · 离线自包含中文单文件（零外链资源）</span>
+        <span class="tnum">声明日期 2026-12-22 · 基线 16653fe → 1.3.0</span>
+      </footer>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  const root = document.documentElement;
+  const themeBtns = document.querySelectorAll('[data-theme-set]');
+  function applyTheme(mode) {
+    if (mode === 'light' || mode === 'dark') {
+      root.setAttribute('data-theme', mode);
+    } else {
+      root.removeAttribute('data-theme');
+      mode = 'auto';
+    }
+    themeBtns.forEach(btn => {
+      btn.setAttribute('aria-pressed', btn.dataset.themeSet === mode ? 'true' : 'false');
+    });
+    try { localStorage.setItem('ga-manual-theme-130', mode); } catch (_) {}
+  }
+  let savedTheme = 'auto';
+  try { savedTheme = localStorage.getItem('ga-manual-theme-130') || 'auto'; } catch (_) {}
+  applyTheme(savedTheme);
+  themeBtns.forEach(btn => btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet)));
+
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.copy-btn');
+    if (!btn) return;
+    const text = btn.dataset.copy || '';
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch (__) {}
+      ta.remove();
+    }
+    if (ok) {
+      btn.classList.add('copied');
+      btn.textContent = '已复制';
+      clearTimeout(btn._timer);
+      btn._timer = setTimeout(() => { btn.classList.remove('copied'); btn.textContent = '复制'; }, 1400);
+    }
+  });
+
+  const simData = {
+    waiver: {
+      summary: '你已明确说不用交叉审查，主会话按声明直接修改并自读差异，不会被钩子强逼派发 Codex。',
+      answers: [
+        ['要不要拦截？', '绝不拦截', '没有 PreToolUse 门禁，也没有钩子解析回复文字。'],
+        ['会提醒吗？', '最多一次', '按 who=self 写入交付物后会递一次提醒；一句话说明免审即继续。'],
+        ['要交叉审查吗？', '不需要', '会话或仓库免审声明压过默认规则。'],
+        ['怎么交回？', '三段式说清', '分开说明运行状态、验证结果与判词。']
+      ]
+    },
+    normal: {
+      summary: '新功能或跨模块改动先展示 Unit 分工表，经 ask_question 点选批准后再开工。',
+      answers: [
+        ['怎么拍板？', 'ask_question 选择题', '直接打字由主代理读语义：撤销先停，否定或条件先复述。'],
+        ['要不要盲双轨？', '改为可选', '值得或你点名时才派只读 codex scene=plan。'],
+        ['日常谁审查？', '主代理自读差异', '先读回执和日志，再核对差异、接口与测试意图。'],
+        ['怎么收尾？', '遗留规格提醒一次', 'Stop 只提醒不硬拦，说完一次就放行。']
+      ]
+    },
+    risky: {
+      summary: '现有检查排不掉高代价错误（数据丢失、权限认证、计费、不可逆外部写入）时，另请上下文干净的读者。',
+      answers: [
+        ['谁来审查？', '独立干净读者', '可用 advisor_review 或只读 Gemini 子代理，写明会伤到谁。'],
+        ['必须跨厂商吗？', '仅你点名时必须', '未点名时干净读者即可；点名后不可用则停下告知。'],
+        ['怎么定级？', '只修确认阻断', '返工前写一句用户后果与频率。'],
+        ['两轮还挡？', '停补问你', '请你决定接受已知问题、继续返工或改方案。']
+      ]
+    },
+    parallel: {
+      summary: '独立调研并发 research，文件不相交的后端工作并发异步 scene=work，不互相阻塞。',
+      answers: [
+        ['派发怎么写？', '异步并行派发', '经 advisor_dispatch 或 scripts/dispatch.mjs 启动，不轮询。'],
+        ['swarm 隔离？', 'Git 用 share / branch', '非 Git 且无共享锁的不相交写可用 inherit。'],
+        ['怎么核归属？', '按声明文件哈希', 'scene=work 对声明文件做前后 SHA-256，非 Git 同样可用。'],
+        ['防递归锁？', '子进程自动拒派', '运行器注入 GEMINI_ADVISOR_LANE_ACTIVE=1 防嵌套调用。']
+      ]
+    },
+    pending: {
+      summary: '收尾时若有未完成且运行标记不新鲜的待验收规格，receipt-reminder.py 会提醒一次，但不会自动分辨归属。',
+      answers: [
+        ['先做什么？', '先人工确认归属', '脚本无法区分规格由哪个会话排队，务必核对后再处理。'],
+        ['别人的规格？', '勿删勿重跑', '确认属于其他会话时保持原状。'],
+        ['自己的规格？', '按提示重跑或放弃', '冷却期加 --force 重跑，确认放弃则删去旧规格。'],
+        ['会卡死吗？', '绝不会', '独占标记去重且尊重 continuationActive，旧文件 30 天自动清理。']
+      ]
+    }
+  };
+  const simTabs = Array.from(document.querySelectorAll('.sim-tab'));
+  const simSummary = document.getElementById('sim-summary');
+  const simAnswers = document.getElementById('sim-answers');
+  function escHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function renderSim(key) {
+    const d = simData[key] || simData.waiver;
+    simTabs.forEach(t => t.setAttribute('aria-pressed', t.dataset.sim === key ? 'true' : 'false'));
+    simSummary.textContent = d.summary;
+    simAnswers.innerHTML = d.answers.map(([q, a, note]) =>
+      `<div class="ans-card"><small>${escHtml(q)}</small><b>${escHtml(a)}</b><p>${escHtml(note)}</p></div>`
+    ).join('');
+  }
+  simTabs.forEach(t => t.addEventListener('click', () => renderSim(t.dataset.sim)));
+  renderSim('waiver');
+
+  const budgets = [
+    ['skills/orchestration/SKILL.md', 2174, 2350],
+    ['skills/orchestration/delegation-card.md', 1487, 1550],
+    ['skills/orchestration/scenes/review.md', 1428, 1450],
+    ['skills/orchestration/lanes-swarm.md', 1234, 1300],
+    ['skills/orchestration/runners.md', 1184, 1200],
+    ['skills/orchestration/plan-gate.md', 1068, 1150],
+    ['skills/orchestration/routing-profile.md', 1050, 1100],
+    ['skills/orchestration/scenes/plan.md', 407, 430],
+    ['rules/AGENTS.md', 375, 400],
+    ['skills/orchestration/lane-preamble.md', 368, 370],
+    ['skills/orchestration/scenes/work.md', 323, 340],
+    ['skills/orchestration/lane-preamble-report.md', 271, 280],
+    ['README.md（独立上限）', 8762, 9000]
+  ];
+  document.getElementById('budget-meters').innerHTML = budgets.map(([name, used, cap]) => {
+    const pct = Math.min(100, (used / cap) * 100);
+    const near = pct >= 97 ? 'near' : '';
+    return `<div class="meter-row">
+      <div class="meter-name">${name}</div>
+      <div class="meter-track" title="占比 ${pct.toFixed(1)}%"><div class="meter-fill ${near}" style="width:${pct.toFixed(1)}%"></div></div>
+      <div class="meter-val tnum">${used.toLocaleString()} / ${cap.toLocaleString()}</div>
+    </div>`;
+  }).join('');
+
+  const navLinks = Array.from(document.querySelectorAll('.nav-list a[href^="#"]'));
+  const sections = navLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if ('IntersectionObserver' in window && sections.length) {
+    const obs = new IntersectionObserver((entries) => {
+      const visible = entries.filter(en => en.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (!visible.length) return;
+      const id = '#' + visible[0].target.id;
+      navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === id));
+    }, { rootMargin: '-15% 0px -70% 0px', threshold: 0 });
+    sections.forEach(sec => obs.observe(sec));
+  }
+})();
+</script>
+</body>
+</html>

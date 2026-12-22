@@ -1,5 +1,12 @@
-## Scene: `work` (Implementation)
+---
+scene: work
+mode: implement
+default_dial: gpt-6.3-astra[medium]
+escalation_dial: gpt-6.3-astra[high]
+auto_diff: false
+after: Inspect changes and checks.
+---
 
-Read immediate callers and local conventions first. Reuse shared helpers. Limit edits to the requested change, including comments and formatting.
+## Scene: `work`
 
-Run each `Verification` command once after your final edit unless an external prerequisite blocks it. Fix in-scope failures and report remaining gaps.
+Read callers and conventions. Reuse helpers. Stay in scope. After edits, run each available check once. Fix in-scope failures and report gaps.

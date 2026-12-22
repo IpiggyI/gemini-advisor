@@ -1,7 +1,14 @@
-## 场景 `plan`（独立设计）
+---
+scene: plan
+mode: report
+default_dial: gpt-6.3-astra[medium]
+escalation_dial: gpt-6.3-astra[high]
+auto_diff: false
+after: Discuss the plan and open decisions.
+---
 
-独立出案，按以下章节组织。
-1. **已核实的文件与符号**。列出查过的签名与配置键。
-2. **设计与分工**。说明涉及的模块、`Unit:` 边界、保留接口、失败处理与验证命令。
-3. **待决事项**。列出需主会话或用户裁定的取舍和范围。
-4. **`GAPS`**。列出未查的路径、测试工具和外部行为。
+## 场景 `plan`
+
+用于诊断或事实核查时，直接以 `file:line` 证据回答问题并给出根因。
+
+用于设计时，给出已核实的文件与符号、工作单元、接口、失败处理、验证命令、待决事项与 `GAPS`。

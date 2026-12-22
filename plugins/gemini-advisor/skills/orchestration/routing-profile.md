@@ -1,15 +1,14 @@
 # Gemini Advisor routing profile
 
-This user routing profile was declared on 2026-12-19, anchored to `gpt-6.3-astra` and `gemini-4-hydrogen`.
+This user routing profile was declared on 2026-12-22, anchored to `gpt-6.3-astra` and `gemini-4-hydrogen`.
 
 ## Codex scenes
 
-Omitted `model` or `effort` uses the scene `Default`. `Escalation` recommends upgrades. Non-default values (including `low` or out-of-profile) need safe identifiers and non-empty `escalate_reason`. Codex CLI decides availability.
+Use the scene default unless specified. For an unknown model, Codex CLI selects omitted effort. Escalation is optional. Codex CLI decides availability.
 
 | Scene | Mode | Default | Escalation |
 |---|---|---|---|
 | plan | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
-| check | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
 | work | implement | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
 | review | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
 
@@ -22,4 +21,4 @@ Omitted `model` or `effort` uses the scene `Default`. `Escalation` recommends up
 
 ## Session reuse windows
 
-- codex lane: 1 hour from `lane_finished_at`.
+- The main agent enforces 1 hour from `lane_finished_at` for Codex session reuse.

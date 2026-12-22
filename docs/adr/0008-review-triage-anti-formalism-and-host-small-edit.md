@@ -1,6 +1,6 @@
 # 0008 — 审查定级收敛、反形式主义路由与方式 B 宿主层无表小改
 
-- **Status**: accepted（`P11` 首轮 B1 已通过；阻断项 B2 按椰椰 2026-12-20 指示记录并跳过，待后续复盘归因）
+- **Status**: accepted（`P11` 首轮 B1 已通过；阻断项 B2 按椰椰 2026-12-20 指示记录并跳过，待后续复盘归因；2026-12-22 追记：决策 3 的方式 B 宿主层无表小改通道与决策 4 的撤销口令解析定论已由 [ADR 0009](0009-reminders-not-refusals-and-surface-alignment.md) 撤回）
 - **Date**: 2026-12-19
 - **影响范围**:
   - 钩子宿主层（预期）：`plugins/gemini-advisor/hooks/gemini_adapter.py`、`edit-gate.py`、`plan-gate.py`（`gate_core.py` 保持零改动）。

@@ -1,6 +1,6 @@
 # 0006 — 门禁核心层：编号分工表批准、会话基线验收覆盖与读取只记录
 
-- **Status**: accepted（2026-12-15 椰椰批准总规格 [`.scratch/gate-enforcement-audit/spec.md`](../../.scratch/gate-enforcement-audit/spec.md)，并裁决三项：只认中文三个口令；`rules/AGENTS.md` 与 `plan-gate.md` 的字符预算各提高不超过 20%，总预算不变；第 1 步小修先在 `gate-core` 分支单独提交。方案经 Gemini 车道盲双轨核对，回执 `fbb3084b5887b651d2f35c0dbcd077ed3fdeaae8e4d17600967221a7f53030e2`；尚未发布；决策 1、5、6、8 已由 [ADR 0007](0007-approved-plan-gate-and-cross-vendor-review.md) 取代，决策 2、4、7、10 由其局部修订）
+- **Status**: accepted（2026-12-15 椰椰批准总规格 [`.scratch/gate-enforcement-audit/spec.md`](../../.scratch/gate-enforcement-audit/spec.md)，并裁决三项：只认中文三个口令；`rules/AGENTS.md` 与 `plan-gate.md` 的字符预算各提高不超过 20%，总预算不变；第 1 步小修先在 `gate-core` 分支单独提交。方案经 Gemini 车道盲双轨核对，回执 `fbb3084b5887b651d2f35c0dbcd077ed3fdeaae8e4d17600967221a7f53030e2`；尚未发布；决策 1、5、6、8 已由 [ADR 0007](0007-approved-plan-gate-and-cross-vendor-review.md) 取代，决策 2、4、7、10 由其局部修订；2026-12-22 追记：其余编号分工表、口令解析、持续拒绝与 `gate_core.py` 已由 [ADR 0009](0009-reminders-not-refusals-and-surface-alignment.md) 撤回）
 - **Date**: 2026-12-15
 - **影响范围**:
   - 钩子：新增 `plugins/gemini-advisor/hooks/gate_core.py`、`gemini_adapter.py`、`read-gate.py`；改写 `edit-gate.py`、`plan-gate.py`、`command-gate.py`、`receipt-gate.py`、`session-start.py`、`unit_rules.py`、`run-hook.sh`、`run-hook.cmd` 与 `plugins/gemini-advisor/hooks.json`。

@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
 // Cooldown, long-prompt temp-file fallback, and review auto-diff patterns follow agent-cast (MIT).
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { constants, createWriteStream } from "node:fs";
-import { access, lstat, mkdir, open, readFile, readdir, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { constants, createWriteStream, realpathSync } from "node:fs";
+import { access, lstat, mkdir, open, readFile, readdir, readlink, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
 
 export const OUTPUT_TAIL_LENGTH = 2_000;
 const LOG_QUEUE_LIMIT = 16 * 1024 * 1024;
@@ -13,7 +15,7 @@ export const PROCESS_GRACE_MS = 2_000;
 // A stopped CLI gets this long after SIGINT to close its session before SIGKILL.
 export const INTERRUPT_GRACE_MS = 5_000;
 export const HEARTBEAT_MS = 60_000;
-// Keep in step with hooks/receipt-gate.py and wait-receipt.mjs.
+// Keep in step with hooks/receipt-reminder.py and wait-receipt.mjs.
 export const MARKER_STALE_MS = 180_000;
 export const COOLDOWN_MS = 300_000;
 export const MAX_BRIEF_CHARS = 8_000;
@@ -48,10 +50,102 @@ export function requirePositiveNumber(value, name) {
   }
 }
 
-export function validateTitle(title) {
-  requireString(title, "title", { nonEmpty: true });
-  if (/[\r\n\u2028\u2029]/u.test(title)) throw new Error("title must fit on one line");
-  if ([...title].length > 80) throw new Error("title must contain at most 80 Unicode code points");
+export const SCENES = ["plan", "work", "review"];
+export const MIGRATION_HINT = "Remove unsupported fields and put task context in objective or constraints.";
+
+export function isMainModule(url) {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(fileURLToPath(url)) === realpathSync(path.resolve(process.argv[1]));
+  } catch {
+    return false;
+  }
+}
+
+export function guardLane() {
+  if (process.env.GEMINI_ADVISOR_LANE_ACTIVE === "1") {
+    throw new Error("Recursive dispatch blocked (GEMINI_ADVISOR_LANE_ACTIVE=1)");
+  }
+}
+
+export async function readSceneTemplate(scene) {
+  if (!SCENES.includes(scene)) throw new Error(`scene must be one of: ${SCENES.join(", ")}`);
+  const url = new URL(`../skills/orchestration/scenes/${scene}.md`, import.meta.url);
+  const text = (await readFile(url, "utf8")).replace(/\r\n/g, "\n");
+  const match = /^---\n([\s\S]+?)\n---\n([\s\S]+)$/u.exec(text);
+  const fields = Object.create(null);
+  for (const line of match?.[1].split("\n") ?? []) {
+    const entry = /^([a-z_]+): +(.+)$/.exec(line);
+    if (!entry || Object.hasOwn(fields, entry[1])) throw new Error(`Invalid frontmatter in ${scene}.md`);
+    fields[entry[1]] = entry[2].trim();
+  }
+  const dial = /^([\w.-]+)\[([\w-]+)\]$/u;
+  const defaults = dial.exec(fields.default_dial);
+  if (fields.scene !== scene || fields.mode !== (scene === "work" ? "implement" : "report")
+    || !defaults || !dial.test(fields.escalation_dial) || fields.auto_diff !== String(scene === "review")
+    || !fields.after || !match[2].trim()) throw new Error(`Invalid frontmatter or body in ${scene}.md`);
+  return { ...fields, auto_diff: fields.auto_diff === "true", model: defaults[1], effort: defaults[2], body: match[2].trim() };
+}
+
+export function reportVerificationMessage(count) {
+  return count ? `Report mode did not run ${count} verification command(s). Pass existing results via files, objective or constraints.`
+    : "Report mode does not run verification commands.";
+}
+
+export function normalizeFields(input, mode, warnings) {
+  for (const key of ["profile", "resume_session_id"]) {
+    if (input[key] !== undefined) requireString(input[key], key, { nonEmpty: true });
+  }
+  for (const key of ["no_diff", "force", "async"]) {
+    if (input[key] !== undefined && typeof input[key] !== "boolean") throw new Error(`${key} must be boolean`);
+  }
+  for (const key of ["timeout_sec", "idle_timeout_sec"]) {
+    if (input[key] !== undefined) requirePositiveNumber(input[key], key);
+  }
+  const result = { ...input, images: input.images === undefined ? [] : input.images };
+  requireStringArray(result.images, "images", { nonEmptyItems: true });
+  for (const key of ["files", "verification"]) {
+    let value = input[key] === undefined ? [] : input[key];
+    if (typeof value === "string") {
+      warnings.push(`Converted ${key} to a one-item array.`);
+      value = [value];
+    }
+    requireStringArray(value, key, { nonEmptyItems: true });
+    result[key] = value;
+  }
+  for (const key of ["interfaces", "constraints"]) {
+    let value = input[key] === undefined ? "" : input[key];
+    if (Array.isArray(value)) {
+      requireStringArray(value, key, { nonEmptyItems: true });
+      warnings.push(`Joined ${key} with newlines.`);
+      value = value.join("\n");
+    }
+    requireString(value, key);
+    result[key] = value;
+  }
+  result.title = normalizeTitle(input.title, input.objective, warnings);
+  const count = input.ignored_verification_count === undefined ? 0 : input.ignored_verification_count;
+  if (!Number.isSafeInteger(count) || count < 0 || (mode !== "report" && count)) {
+    throw new Error("Invalid ignored_verification_count");
+  }
+  result.ignored_verification_count = count;
+  if (mode === "report" && result.verification.length) {
+    result.ignored_verification_count = result.verification.length;
+    result.verification = [];
+    warnings.push(reportVerificationMessage(result.ignored_verification_count));
+  }
+  return result;
+}
+
+function normalizeTitle(title, objective, warnings) {
+  if (title !== undefined) {
+    requireString(title, "title");
+    const chars = [...title.trim().split(/[\r\n\u2028\u2029]/u).map((line) => line.trim()).filter(Boolean).join(" ")];
+    const text = chars.length > 80 ? chars.slice(0, 79).join("") + "…" : chars.join("");
+    if (!text || title !== text) warnings.push("Normalized title to a non-empty single line of up to 80 characters.");
+    if (text) return text;
+  }
+  return deriveTitle(objective) || undefined;
 }
 
 const TITLE_BOILERPLATE_RE = /^(?:(?:please\s+)?independently\s+review|please\s+(?:review|inspect|check|implement|fix)|re-?verify(?:\s+all)?)\s+/iu;
@@ -78,11 +172,11 @@ export function hashSpec(raw) {
 }
 
 export function createDeadlineTimer(delayMs, callback) {
-  const deadline = Date.now() + delayMs;
+  const deadline = performance.now() + delayMs;
   let handle;
 
   const schedule = () => {
-    const remaining = deadline - Date.now();
+    const remaining = deadline - performance.now();
     if (remaining <= 0) {
       callback();
       return;
@@ -117,7 +211,7 @@ export function monitorProcess(runtime, child, onExit = () => {}) {
     resolveDone(result);
   };
   const stop = (delayMs = PROCESS_GRACE_MS) => {
-    const deadline = Date.now() + delayMs;
+    const deadline = performance.now() + delayMs;
     if (settled || deadline >= drainDeadline) return;
     clearTimeout(drainTimer);
     drainDeadline = deadline;
@@ -220,14 +314,14 @@ export function signalProcessGroup({ diagnostic }, child, signal) {
 }
 
 export async function processGroupExits(pid, waitMs) {
-  const deadline = Date.now() + waitMs;
+  const deadline = performance.now() + waitMs;
   for (;;) {
     try {
       process.kill(-pid, 0);
     } catch (error) {
       if (error?.code === "ESRCH") return true;
     }
-    if (Date.now() >= deadline) return false;
+    if (performance.now() >= deadline) return false;
     await new Promise((resolve) => { setTimeout(resolve, 100); });
   }
 }
@@ -364,7 +458,9 @@ async function nearestRepository(dir) {
 async function git(runtime, root, args, allowMissing = false) {
   const result = await captureProcess(runtime, "git", [
     "--no-optional-locks", "--literal-pathspecs", "-C", root, "-c", "core.quotePath=false", ...args,
-  ], { rawOutput: true }, 15_000);
+  ], { rawOutput: true, env: { ...process.env, LC_ALL: "C" } }, 15_000);
+  if (!result.error && args[1] === "--is-inside-work-tree" && result.code === 128
+    && /^fatal: not a git repository (?:\(|$)/u.test(result.stderr)) return null;
   if (!result.error && allowMissing && result.code === 1) return null;
   if (result.error || result.code !== 0) {
     const detail = result.error ? errorMessage(result.error) : (result.stderr.trim() || `exit ${result.code}`);
@@ -373,7 +469,39 @@ async function git(runtime, root, args, allowMissing = false) {
   return result.stdout;
 }
 
-export async function collectReviewDiff(runtime, cwd, baseRef, files) {
+async function collectTreeDiff(runtime, cwd, baseRef) {
+  const inside = await git(runtime, cwd, ["rev-parse", "--is-inside-work-tree"]);
+  if (inside === null || inside.toString().trim() === "false") return null;
+  if (inside.toString().trim() !== "true") throw new Error(`Invalid git rev-parse output in ${cwd}`);
+  const ref = baseRef || "HEAD";
+  let tree = await git(runtime, cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{tree}`], true);
+  const unborn = !tree;
+  if (unborn) {
+    if (ref !== "HEAD") throw new Error(`Invalid Git base ref: ${ref}`);
+    const branch = await git(runtime, cwd, ["symbolic-ref", "-q", "HEAD"]);
+    if (await git(runtime, cwd, ["show-ref", "--verify", "--quiet", branch.toString().trim()], true)) {
+      throw new Error("Cannot resolve HEAD tree");
+    }
+    tree = await git(runtime, cwd, ["hash-object", "-t", "tree", "--stdin"]);
+  }
+  const diff = await git(runtime, cwd, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary",
+    tree.toString().trim(), "--", "."]);
+  const chunks = diff.length ? [decodeDiff(cwd, diff)] : [];
+  const names = await git(runtime, cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--", "."]);
+  for (const file of new TextDecoder("utf-8", { fatal: true }).decode(names).split("\0")) {
+    if (!file || file.startsWith(`${STATE_DIR_NAME}/`)) continue;
+    const absolute = path.resolve(cwd, file);
+    relativePath(cwd, absolute);
+    const info = await lstat(absolute);
+    if (info.isDirectory()) continue;
+    if (!info.isFile() && !info.isSymbolicLink()) throw new Error(`Cannot read untracked path: ${file}`);
+    const bytes = info.isSymbolicLink() ? await readlink(absolute, { encoding: "buffer" }) : await readFile(absolute);
+    chunks.push(formatUntrackedDiff(file, bytes));
+  }
+  return { chunks, baseRef: unborn ? "empty tree (unborn HEAD)" : ref };
+}
+
+async function collectScopedDiff(runtime, cwd, baseRef, files) {
   const chunks = [];
   const refs = new Map();
   const ref = baseRef || "HEAD";
@@ -394,7 +522,28 @@ export async function collectReviewDiff(runtime, cwd, baseRef, files) {
       chunks.push(bytes === null ? `${file}: <deleted>` : formatUntrackedDiff(file, bytes));
     }
   }
-  const attachment = { baseRef: ref };
+  return { chunks, baseRef: ref };
+}
+
+export async function writeExclusive(file, contents) {
+  const handle = await open(file, "wx", 0o600);
+  try {
+    try {
+      await handle.writeFile(contents, "utf8");
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    await unlink(file);
+    throw error;
+  }
+}
+
+export async function collectReviewDiff(runtime, cwd, baseRef, files = []) {
+  const result = files.length ? await collectScopedDiff(runtime, cwd, baseRef, files)
+    : await collectTreeDiff(runtime, cwd, baseRef);
+  if (!result) return null;
+  const { chunks, ...attachment } = result;
 
   const fullDiff = chunks.join("\n\n");
   const byteLength = Buffer.byteLength(fullDiff, "utf8");
@@ -405,7 +554,7 @@ export async function collectReviewDiff(runtime, cwd, baseRef, files) {
     tmpdir(),
     `gemini-advisor-diff-${process.pid}-${randomBytes(8).toString("hex")}.diff`,
   );
-  await writeFile(diffPath, `${fullDiff}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
+  await writeExclusive(diffPath, `${fullDiff}\n`);
   return { ...attachment, inlineText: null, tempDiffPath: diffPath, byteLength };
 }
 
@@ -496,7 +645,7 @@ export function parseReviewFindings(report) {
   const lines = report.split(/\r\n|[\r\n\u2028\u2029]/u);
   const firstLine = lines.find((line) => line.trim()).trim();
   const verdictMatch = /^(?:\*\*(ACCEPT-WITH-REWORK|REJECT|ACCEPT)\*\*|(ACCEPT-WITH-REWORK|REJECT|ACCEPT))$/u.exec(firstLine);
-  const verdict = verdictMatch?.[1] ?? verdictMatch?.[2] ?? null;
+  const verdict = verdictMatch?.[1] ?? verdictMatch?.[2] ?? firstLine;
   let blockingCount = 0;
   let suggestionCount = 0;
   let activeSection = null;
@@ -641,30 +790,6 @@ export function truncateMarkdown(text, maxChars = MAX_BRIEF_CHARS) {
   return { text: `${head}${suffix}`, truncated: true };
 }
 
-export async function latestLaneActivity(cwd, sessionId, sessionIdKey) {
-  const directory = path.join(cwd, STATE_DIR_NAME, "receipts");
-  let entries;
-  try {
-    entries = await readdir(directory, { withFileTypes: true });
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    throw new Error(`Make the receipt directory ${directory} readable (${errorMessage(error)})`);
-  }
-  let latest = null;
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
-    try {
-      const receipt = JSON.parse(await readFile(path.join(directory, entry.name), "utf8"));
-      if (receipt?.[sessionIdKey] !== sessionId || typeof receipt.lane_finished_at !== "string") continue;
-      const finishedAt = Date.parse(receipt.lane_finished_at);
-      if (Number.isFinite(finishedAt) && (latest === null || finishedAt > latest)) latest = finishedAt;
-    } catch {
-      continue;
-    }
-  }
-  return latest;
-}
-
 function formatDuration(ms) {
   const seconds = Math.floor(ms / 1_000);
   return `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
@@ -725,7 +850,7 @@ export async function acquireRunningMarker(runtime, state, specPath, progress) {
     }
   } catch (error) {
     diagnostic(
-      `could not write running marker ${markerPath}: ${errorMessage(error)}; the receipt gate will not see this run`,
+      `could not write running marker ${markerPath}: ${errorMessage(error)}; the receipt reminder cannot detect this run`,
     );
     return async () => {};
   }

@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from test_runner_contract import (
-    NODE, base_spec, copy_runner, fake_git, fake_report_cli, process_is_running, run_runner,
+    NODE, runner_env, base_spec, copy_runner, fake_git, fake_report_cli, process_is_running, run_runner,
     write_executable,
 )
 
@@ -24,7 +24,7 @@ def case_direct_prompt():
         cwd = Path(tmp) / "work"
         prompt = Path(tmp) / "prompt"
         objective = "Review\n" + "检查😀" * 20000
-        result, receipt = run_runner(runner, cwd, base_spec(scene="check", objective=objective), bin_dir, {
+        result, receipt = run_runner(runner, cwd, base_spec(scene="plan", objective=objective), bin_dir, {
             "TMPDIR": str(Path(tmp) / "missing"), "CALL_LOG": str(Path(tmp) / "calls"),
             "PROMPT_LOG": str(prompt),
         })
@@ -85,10 +85,9 @@ raise SystemExit(7 if mode == "nonzero" else 0)
             result, receipt = run_runner(
                 runner, cwd,
                 base_spec(
-                    scene="check" if mode == "drain" else "work",
+                    scene="plan" if mode == "drain" else "work",
                     model="gpt-6.3-astra",
                     effort="medium" if mode == "kill_failed" else "high",
-                    **({"escalate_reason": "lifecycle pipe test"} if mode != "kill_failed" else {}),
                     **({"timeout_sec": 0.3} if mode == "timeout" else {}),
                     **({"idle_timeout_sec": 0.3} if mode == "idle" else {}),
                     **({"timeout_sec": 0.5, "idle_timeout_sec": 0.3}
@@ -292,7 +291,7 @@ def case_concurrent_work():
             spec.write_text(json.dumps(base_spec(files=[name], verification=[
                 "for i in 1 2 3 4 5; do test -f one && test -f two && exit 0; sleep 0.2; done; exit 1"
             ])))
-            env = dict(os.environ, HOME=tmp, PATH=tmp + os.pathsep + os.environ["PATH"], WRITE_FILE=name,
+            env = dict(runner_env(), HOME=tmp, PATH=tmp + os.pathsep + os.environ["PATH"], WRITE_FILE=name,
                        CALL_LOG=str(cwd / "calls"), PROMPT_LOG=str(cwd / (name + ".prompt")))
             jobs[name] = subprocess.Popen([NODE, str(runner), "--cwd", str(cwd), "--spec", str(spec)],
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline process-boundary tests for the Codex runner and routing-profile.mjs."""
+"""Offline process-boundary tests for the Codex runner."""
 import hashlib
 import json
 import os
@@ -20,7 +20,7 @@ NODE = shutil.which("node")
 
 
 def base_spec(**overrides):
-    scene = overrides.get("scene") or ("check" if overrides.get("mode") == "report" else "work")
+    scene = overrides.get("scene") or ("plan" if overrides.get("mode") == "report" else "work")
     spec = {
         "scene": scene,
         "objective": "exercise the runner contract",
@@ -33,24 +33,14 @@ def base_spec(**overrides):
     return spec
 
 
-def fixture_profile():
-    return """# Fixture routing profile
+REMOVED = {"plan_id", "unit_names", "review_sha256", "review_files", "review_frozen_at",
+           "allow_stale_reuse_reason", "escalate_reason", "escalated"}
 
-Declared on 2026-12-12, anchored to `gpt-6.3-astra` and `gemini-4-hydrogen`.
 
-## Codex scenes
-
-| Scene | Mode | Default | Escalation |
-|---|---|---|---|
-| plan | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
-| check | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
-| work | implement | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
-| review | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
-
-## Session reuse windows
-
-- codex lane: 1 hour
-"""
+def runner_env():
+    env = os.environ.copy()
+    env.pop("GEMINI_ADVISOR_LANE_ACTIVE", None)
+    return env
 
 
 def copy_runner(tmp, name="run-codex.mjs", *, preamble=True, report_preamble=True):
@@ -58,11 +48,13 @@ def copy_runner(tmp, name="run-codex.mjs", *, preamble=True, report_preamble=Tru
     scripts = plugin / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     shutil.copy2(PLUGIN_ROOT / "plugin.json", plugin / "plugin.json")
-    for script_name in {name, "routing-profile.mjs", "runner-common.mjs"}:
+    for script_name in {name, "runner-common.mjs"}:
         shutil.copy2(PLUGIN_ROOT / "scripts" / script_name, scripts / script_name)
     orch = plugin / "skills" / "orchestration"
     orch.mkdir(parents=True, exist_ok=True)
-    (orch / "routing-profile.md").write_text(fixture_profile(), encoding="utf-8")
+    source = PLUGIN_ROOT / "skills" / "orchestration"
+    shutil.copytree(source / "scenes", orch / "scenes", dirs_exist_ok=True)
+    shutil.copy2(source / "routing-profile.md", orch / "routing-profile.md")
     if preamble:
         (orch / "lane-preamble.md").write_text("STUB LANE PREAMBLE", encoding="utf-8")
     if report_preamble:
@@ -102,7 +94,7 @@ def run_runner(runner, cwd, spec, path_dir, env_extra=None, *, pending=False, ti
     spec_path.write_text(json.dumps(spec), encoding="utf-8")
     home_dir = Path(cwd).parent / "home"
     home_dir.mkdir(parents=True, exist_ok=True)
-    env = os.environ.copy()
+    env = runner_env()
     env["PATH"] = os.pathsep.join((str(path_dir), str(Path(sys.executable).parent)))
     env["HOME"] = str(home_dir)
     env["USERPROFILE"] = str(home_dir)
@@ -178,6 +170,7 @@ with open(os.environ["CALL_LOG"], "a") as handle:
     handle.write(json.dumps(args) + "\\n")
 if args == ["--version"]:
     raise SystemExit(0)
+assert os.environ.get("GEMINI_ADVISOR_LANE_ACTIVE") == "1"
 if os.environ.get("REPORT_PRE_SESSION_FAILURE"):
     raise SystemExit(1)
 prompt = sys.stdin.read()
@@ -190,89 +183,6 @@ for text in json.loads(os.environ.get("REPORT_CHUNKS", '["intermediate message",
 print(json.dumps({"type": "turn.completed"}))
 """,
     )
-
-
-def case_routing_profile_parser():
-    module = PLUGIN_ROOT / "scripts" / "routing-profile.mjs"
-    with tempfile.TemporaryDirectory() as tmp:
-        profile = Path(tmp) / "profile.md"
-        text = fixture_profile().replace(
-            "gpt-6.3-astra[high*, xhigh]",
-            "bare-model › gpt-6.3-astra[xhigh, high*, xhigh]",
-        )
-        profile.write_text(text, encoding="utf-8")
-        result = subprocess.run([NODE, str(module), "--dump", str(profile)], capture_output=True, text=True)
-        assert result.returncode == 0, result.stderr
-        parsed = json.loads(result.stdout)
-        assert set(parsed) == {"scenes", "codexReuseWindowMs"}, parsed
-        assert parsed["codexReuseWindowMs"] == 3_600_000, parsed
-        scenes = parsed["scenes"]
-        assert set(scenes) == {"plan", "check", "work", "review"}, scenes
-        for scene_name, entry in scenes.items():
-            expected_mode = "implement" if scene_name == "work" else "report"
-            assert entry["mode"] == expected_mode, (scene_name, entry)
-            assert entry["defaultDials"] == ["gpt-6.3-astra[medium]"], entry
-            assert entry["defaultPick"]["dial"] == "gpt-6.3-astra[medium]", entry
-            assert entry["escalationDials"] == sorted(set(entry["escalationDials"])), entry
-            assert {"bare-model", "gpt-6.3-astra[high]", "gpt-6.3-astra[xhigh]"} == set(entry["escalationDials"])
-            assert all("*" not in dial for dial in entry["escalationDials"])
-
-        # Check validateSceneSpec export directly.
-        resolve_res = subprocess.run(
-            [NODE, "--input-type=module", "-e",
-             "import { readFileSync } from 'node:fs'; import { parseRoutingProfile, validateSceneSpec } from %r;"
-             "const p = parseRoutingProfile(readFileSync(%r, 'utf8'));"
-             "console.log(JSON.stringify({def: validateSceneSpec({scene:'work'}, p),"
-             "escBad: validateSceneSpec({scene:'review', effort:'high'}, p),"
-             "invalidReasons: [' ', false].map(escalateReason => "
-             "validateSceneSpec({scene:'review', effort:'high', escalateReason}, p)),"
-             "escOk: validateSceneSpec({scene:'review', effort:'high', escalateReason:'high-risk diff'}, p)}));"
-             % (str(module), str(profile))],
-            capture_output=True, text=True,
-        )
-        assert resolve_res.returncode == 0, resolve_res.stderr
-        resolved = json.loads(resolve_res.stdout)
-        assert resolved["def"]["valid"] and not resolved["def"]["escalated"]
-        assert resolved["def"]["effectiveEffort"] == "medium"
-        assert not resolved["escBad"]["valid"] and resolved["escBad"]["escalated"]
-        assert resolved["escOk"]["valid"] and resolved["escOk"]["escalated"]
-        for invalid in resolved["invalidReasons"]:
-            assert invalid == {
-                "valid": False, "escalated": True, "effectiveMode": None,
-                "effectiveModel": None, "effectiveEffort": None,
-                "message": "escalate_reason must be a non-empty string when supplied.",
-            }, invalid
-
-        # Real EN and ZH shipped routing profiles must parse identically and contain no low dials.
-        real_profiles = [
-            PLUGIN_ROOT / "skills" / "orchestration" / "routing-profile.md",
-            REPO_ROOT / "docs" / "zh" / "skills" / "orchestration" / "routing-profile.md",
-        ]
-        dumped_real = []
-        for real_path in real_profiles:
-            res = subprocess.run([NODE, str(module), "--dump", str(real_path)], capture_output=True, text=True)
-            assert res.returncode == 0, (real_path, res.stderr)
-            obj = json.loads(res.stdout)
-            for sc, row in obj["scenes"].items():
-                assert "gpt-6.3-astra[low]" not in row["defaultDials"] + row["escalationDials"], (sc, row)
-            dumped_real.append(obj)
-        assert dumped_real[0] == dumped_real[1], dumped_real
-
-        for malformed in (
-            "invalid",
-            text.replace("| review |", "| work |"),
-            text.replace("xhigh, high*, xhigh", "high,,medium"),
-            text.replace("## Codex scenes", "## Other scenes"),
-            text.replace("- codex lane: 1 hour", ""),
-            text + "\n" + text,
-        ):
-            profile.write_text(malformed, encoding="utf-8")
-            result = subprocess.run([NODE, str(module), "--dump", str(profile)], capture_output=True, text=True)
-            assert result.returncode == 1 and str(profile) in result.stderr, (malformed[:40], result)
-        profile.unlink()
-        result = subprocess.run([NODE, str(module), "--dump", str(profile)], capture_output=True, text=True)
-        assert result.returncode == 1 and str(profile) in result.stderr
-    print("ASSERT parser: Codex scenes table; validateSceneSpec; sorted dials; EN/ZH real profiles; malformed rejected")
 
 
 def routing_fixture(tmp):
@@ -295,55 +205,41 @@ def routing_fixture(tmp):
     }
 
 
-def check_routing(invoke, env, *, schema=False):
+def check_routing(invoke, env):
     model = "gpt-6.3-astra"
     other = "provider/v2:new_model-1.0"
     calls = Path(env["CALL_LOG"])
     spawns = Path(env["SPAWN_LOG"])
-    for overrides, expected_model, effort, escalated in (
-        ({}, model, "medium", False),
-        ({"model": model}, model, "medium", False),
-        ({"effort": "medium"}, model, "medium", False),
-        ({"model": other}, other, "medium", True),
-        ({"effort": "low"}, model, "low", True),
-        ({"effort": "high"}, model, "high", True),
-        ({"effort": "new_tier-2"}, model, "new_tier-2", True),
+    for overrides, expected_model, effort in (
+        ({}, model, "medium"), ({"model": model}, model, "medium"),
+        ({"model": other}, other, None), ({"model": other, "effort": "low"}, other, "low"),
+        ({"effort": "high"}, model, "high"), ({"effort": "new_tier-2"}, model, "new_tier-2"),
+        ({"service_tier": "future"}, model, "medium"),
     ):
-        if escalated:
-            overrides["escalate_reason"] = "explicit request"
         receipt = invoke(overrides)
-        assert isinstance(receipt, dict), (overrides, receipt)
-        assert receipt["error_class"] == "complete", receipt
-        assert receipt["escalated"] is escalated, receipt
+        assert isinstance(receipt, dict) and receipt["error_class"] == "complete", receipt
+        assert receipt["receipt_version"] == 1 and not REMOVED.intersection(receipt)
         assert (receipt["model_requested"], receipt["model_used"], receipt["effort"]) == (expected_model, expected_model, effort), receipt
         args = json.loads(calls.read_text().splitlines()[-1])
         assert args[args.index("--model") + 1] == expected_model, args
-        assert f"model_reasoning_effort={effort}" in args, args
+        if effort is None:
+            assert not any(a.startswith("model_reasoning_effort=") for a in args), args
+        else:
+            assert f"model_reasoning_effort={effort}" in args, args
+        if "service_tier" in overrides:
+            assert "service_tier=future" in args
         calls.unlink()
         spawns.unlink()
 
-    check_invalid_routes(invoke, model, other, schema=schema)
+    for key in REMOVED:
+        error = invoke({key: "old"})
+        assert "unknown" in error.lower() and "Remove unsupported" in error and key.replace("_", "-") in error.replace("_", "-"), error
+    for key in ("model", "effort", "service_tier"):
+        for value in ("", " ", "abc\ndef", "abc\rdef", None, 7):
+            error = invoke({key: value})
+            assert key in error, (key, value, error)
     assert not spawns.exists() and not calls.exists()
     assert not list(Path(env["TMPDIR"]).glob("gemini-advisor-diff-*.diff"))
-
-
-def check_invalid_routes(invoke, model, other, *, schema=False):
-    for overrides, dial in (({"model": other}, f"{other}[medium]"), ({"effort": "low"}, f"{model}[low]"),
-                            ({"effort": "xhigh"}, f"{model}[xhigh]"), ({"effort": "ultra"}, f"{model}[ultra]")):
-        error = invoke(overrides)
-        assert error == (f"Non-default dial {dial} for scene review requires a non-empty escalate_reason. "
-                         f"Omit overrides to use {model}[medium]."), error
-    for key, message, values in (
-        ("model", "model must be a non-empty identifier.", ["", " ", "-bad", "x;y", None, 7]),
-        ("effort", "effort must be a non-empty identifier.", ["", " ", "x/y", "x&y", None, ["low"]]),
-        ("escalate_reason", "escalate_reason must be a non-empty string when supplied.", ["", " ", None, False]),
-    ):
-        for value in values:
-            error = invoke({key: value})
-            expected = f"{key} must be string" if schema and not isinstance(value, str) else message
-            assert error == expected, (key, value, error)
-    error = invoke({"effort": "low", "escalate_reason": "  "})
-    assert error == "escalate_reason must be a non-empty string when supplied.", error
 
 
 def case_runner_routing():
@@ -380,6 +276,7 @@ def case_route_validation():
         missing_scene = dict(spec)
         del missing_scene["scene"]
         invalid = [
+            ("removed scene", dict(spec, scene="check"), "plan, work, review"),
             ("missing scene", missing_scene, "scene"),
             ("unknown scene", dict(spec, scene="unknown"), "scene"),
             ("work with report mode", dict(spec, scene="work", mode="report"), "requires mode implement"),
@@ -393,7 +290,7 @@ def case_route_validation():
             assert receipt["lane_finished_at"] is None, (label, receipt)
             assert not call_log.exists(), label + " spawned CLI"
 
-        for scene_name, mode_name in (("plan", "report"), ("check", "report"), ("work", "implement"), ("review", "report")):
+        for scene_name, mode_name in (("plan", "report"), ("work", "implement"), ("review", "report")):
             legal = base_spec(
                 scene=scene_name,
                 mode=mode_name,
@@ -401,35 +298,21 @@ def case_route_validation():
             )
             result, receipt = run_runner(runner, cwd, legal, bin_dir, env)
             assert result.returncode == 0 and receipt["error_class"] == "complete", (scene_name, result.stderr, receipt)
-            assert (receipt["scene"], receipt["mode"], receipt["escalated"]) == (scene_name, mode_name, False)
+            assert (receipt["scene"], receipt["mode"]) == (scene_name, mode_name)
             assert (receipt["model_used"], receipt["effort"]) == ("gpt-6.3-astra", "medium")
             if scene_name == "work":
                 lane = datetime.fromisoformat(receipt["lane_finished_at"])
                 finished = datetime.fromisoformat(receipt["finished_at"])
                 assert (finished - lane).total_seconds() >= 2, receipt
 
-        esc_spec = base_spec(
-            scene="review",
-            model="gpt-6.3-astra",
-            effort="xhigh",
-            escalate_reason="critical security boundary change",
-        )
-        result, receipt = run_runner(runner, cwd, esc_spec, bin_dir, env)
-        assert result.returncode == 0 and receipt["error_class"] == "complete", (result.stderr, receipt)
-        assert receipt["escalated"] is True
-        assert receipt["escalate_reason"] == "critical security boundary change"
-        assert receipt["effort"] == "xhigh"
-
-        call_log.unlink()
         profile.unlink()
-        result, receipt = run_runner(runner, cwd, spec, bin_dir, env)
-        assert receipt["error_class"] == "spec_invalid" and str(profile) in result.stderr
-        assert not call_log.exists() and receipt["lane_finished_at"] is None
-        profile.write_text("invalid profile", encoding="utf-8")
-        result, receipt = run_runner(runner, cwd, spec, bin_dir, env)
-        assert receipt["error_class"] == "spec_invalid" and str(profile) in result.stderr
-        assert not call_log.exists()
-        print("ASSERT route codex: 4 scenes + escalate_reason; invalid routes spawn-free; lane_finished_at precedes verification by >=2s")
+        result, receipt = run_runner(runner, cwd, base_spec(effort="xhigh"), bin_dir, env)
+        assert result.returncode == 0 and receipt["effort"] == "xhigh", receipt
+        call_log.unlink()
+        result, receipt = run_runner(runner, cwd, base_spec(force=True), bin_dir,
+                                     {**env, "GEMINI_ADVISOR_LANE_ACTIVE": "1"}, extra_args=["--force"])
+        assert result.returncode and "GEMINI_ADVISOR_LANE_ACTIVE" in receipt["reason"] and not call_log.exists()
+        print("ASSERT routes: three scenes, independent defaults, recursion rejected before spawn")
 
 
 def case_mode_validation():
@@ -444,10 +327,9 @@ def case_mode_validation():
         invalid_specs = [
             base_spec(mode=mode) for mode in ("", "REPORT", "other", None, 7, True, [], {})
         ] + [
-            base_spec(**mode, verification=[]) for mode in ({}, {"mode": "implement"})
-        ] + [
             base_spec(mode="report", **fields)
-            for fields in ({"files": None}, {"verification": None}, {"verification": [""]})
+            for fields in ({"files": None}, {"verification": None}, {"verification": [""]},
+                           {"interfaces": [" "]}, {"constraints": [1]}, {"effort": "bad\0value"})
         ]
         for spec in invalid_specs:
             result, receipt = run_runner(
@@ -458,7 +340,7 @@ def case_mode_validation():
             assert receipt["scene"] == spec["scene"]
             assert receipt["mode"] == (spec["mode"] if isinstance(spec.get("mode"), str) else None), receipt
             assert all(receipt[key] is None for key in ("model", "model_requested", "model_used", "effort")), receipt
-    print("ASSERT mode validation: invalid=spawn-free implement verification=unchanged")
+    print("ASSERT mode validation: invalid=spawn-free")
 
 
 def case_report_and_implement_modes():
@@ -489,14 +371,15 @@ def case_report_and_implement_modes():
             spec = base_spec(files=files)
             if mode is not None:
                 spec["mode"] = mode
-                spec["scene"] = "check" if mode == "report" else "work"
+                spec["scene"] = "plan" if mode == "report" else "work"
             if mode == "report":
                 spec["verification"] = []
             if expected == "verification_failed":
                 spec["verification"] = ["false"]
+                expected = "complete"
             elif expected == "verification_diff":
                 spec["verification"] = ["echo changed > changed"]
-                expected = "unexpected_diff"
+                expected = "complete"
             if resume:
                 spec["resume_session_id"] = "resume-123"
                 seed_prior_receipt(cwd, "resume-123")
@@ -605,6 +488,16 @@ def case_runner_owns_verification_list():
         assert "# Verification" not in prompt
         assert "```bash\n\n```" not in prompt
         assert new_sentence not in prompt
+        for scene in ("plan", "review", "work"):
+            spec = base_spec(scene=scene, verification="echo ran > sentinel", interfaces=["a", "b"], constraints=["c"])
+            result, receipt = run_runner(runner, cwd, spec, bin_dir,
+                                         {"CALL_LOG": str(Path(tmp) / "calls"), "PROMPT_LOG": str(prompt_log)})
+            assert result.returncode == 0 and (cwd / "sentinel").exists() == (scene == "work"), receipt
+            assert receipt["ignored_verification_count"] == int(scene != "work")
+            assert ("# Verification" in prompt_log.read_text()) == (scene == "work")
+            assert ("sentinel" in prompt_log.read_text()) == (scene == "work")
+            if scene != "work":
+                assert "did not run 1" in result.stderr and not receipt["verification"]
     print("ASSERT runner owns verification: section and sentence iff non-empty; list runs once")
 
 
@@ -667,7 +560,7 @@ def case_empty_report():
                     spec = base_spec()
                     if mode is not None:
                         spec["mode"] = mode
-                        spec["scene"] = "check" if mode == "report" else "work"
+                        spec["scene"] = "plan" if mode == "report" else "work"
                     result, receipt = run_runner(
                         runner, cwd, spec, bin_dir,
                         {"CALL_LOG": str(Path(tmp) / "calls"),
@@ -705,79 +598,21 @@ def case_schema_defaults_and_validation():
             "gpt-6.3-astra", "gpt-6.3-astra", "medium",
         )
 
-        # Omitted effort follows the scene default even when another model marks high.
-        legacy_cell = (
-            "gpt-6.2-astra[medium*, high] › gpt-6.2-sol[medium, high*, xhigh] › "
-            "gpt-6-astra[medium*, high] › gpt-6.1-sol[medium, high*, xhigh]"
-        )
-        legacy_table = "| Scene | Mode | Default | Escalation |\n|---|---|---|---|\n" + "".join(
-            "| %s | %s | %s | — |\n" % (sc, "implement" if sc == "work" else "report", legacy_cell)
-            for sc in ("plan", "check", "work", "review")
-        )
-        legacy_profile = "## Codex scenes\n\n" + legacy_table + "\n## Session reuse windows\n\n- codex lane: 1 hour\n"
-        fixture_profile_path = codex.parent.parent / "skills" / "orchestration" / "routing-profile.md"
-        saved_profile = fixture_profile_path.read_text(encoding="utf-8")
-        fixture_profile_path.write_text(legacy_profile, encoding="utf-8")
-        try:
-            for model_name in ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol"):
-                cooldown_file.unlink(missing_ok=True)
-                _, legacy_rec = run_runner(codex, cwd, base_spec(model=model_name), bin_dir)
-                assert (legacy_rec["error_class"], legacy_rec["model_requested"], legacy_rec["model_used"], legacy_rec["effort"]) == (
-                    "codex_unavailable", model_name, model_name, "medium",
-                ), legacy_rec
-                assert legacy_rec["fallback_reason"] is None and not legacy_rec["escalated"]
+        for model in ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra"):
             cooldown_file.unlink(missing_ok=True)
-            _, effort_only = run_runner(codex, cwd, base_spec(effort="xhigh", escalate_reason="requested"), bin_dir)
-            assert (effort_only["model_used"], effort_only["effort"], effort_only["escalated"]) == (
-                "gpt-6.2-astra", "xhigh", True,
-            ), effort_only
-        finally:
-            fixture_profile_path.write_text(saved_profile, encoding="utf-8")
-
-        # The shipped profile requires a reason for other models and low effort.
-        real_runner = PLUGIN_ROOT / "scripts" / "run-codex.mjs"
+            result, receipt = run_runner(codex, cwd, base_spec(model=model), bin_dir)
+            assert receipt["error_class"] == "codex_unavailable" and receipt["effort"] == "medium", receipt
+            assert receipt["model_used"] == model and "Unknown model" not in result.stderr
         cooldown_file.unlink(missing_ok=True)
-        _, real_def = run_runner(real_runner, cwd, base_spec(), bin_dir)
-        assert real_def["error_class"] == "codex_unavailable" and real_def["model_used"] == "gpt-6.3-astra" and real_def["effort"] == "medium", real_def
-        cooldown_file.unlink(missing_ok=True)
-        _, real_esc = run_runner(
-            real_runner, cwd,
-            base_spec(model="gpt-6.3-astra", effort="high", escalate_reason="complex patch"),
-            bin_dir,
-        )
-        assert real_esc["error_class"] == "codex_unavailable" and real_esc["escalated"] is True, real_esc
-        for rejected in (
-            base_spec(model="gpt-6.2-sol"),
-            base_spec(model="gpt-6.1-sol"),
-            base_spec(model="gpt-6.3-astra", effort="low"),
-        ):
-            _, rej_rec = run_runner(real_runner, cwd, rejected, bin_dir)
-            assert rej_rec["error_class"] == "spec_invalid", (rejected, rej_rec)
-
         fake_codex(bin_dir)
-        fake_git(bin_dir)
-        call_log = Path(tmp) / "retired-model-calls"
-        cli_env = {
-            "CALL_LOG": str(call_log),
-            "PROMPT_LOG": str(Path(tmp) / "retired-model-prompt"),
-        }
-        for invalid_model in ("gpt-6-luna", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-sol", "gpt-5.6-terra"):
-            _, receipt = run_runner(codex, cwd, base_spec(model=invalid_model), bin_dir, cli_env)
-            assert receipt["error_class"] == "spec_invalid", receipt
-            assert not call_log.exists(), "%s spawned codex" % invalid_model
-
-        for invalid_effort in ("ultra", "persistent"):
-            _, res = run_runner(codex, cwd, base_spec(effort=invalid_effort), bin_dir, cli_env)
-            assert res["error_class"] == "spec_invalid", (invalid_effort, res)
-            assert not call_log.exists()
-
+        call_log = Path(tmp) / "calls"
+        cli_env = {"CALL_LOG": str(call_log), "PROMPT_LOG": str(Path(tmp) / "prompt")}
         _, unknown = run_runner(codex, cwd, base_spec(surprise=True, files=["scope/"]), bin_dir)
         assert unknown["error_class"] == "spec_invalid"
         assert unknown["spec_files"] == ["scope/"]
-        missing = base_spec()
-        del missing["files"]
-        _, receipt = run_runner(codex, cwd, missing, bin_dir)
-        assert receipt["error_class"] == "spec_invalid" and receipt["spec_files"] == [], receipt
+        _, receipt = run_runner(codex, cwd, {"scene": "work", "objective": "Do work"}, bin_dir, cli_env)
+        assert receipt["error_class"] == "complete" and receipt["verification"] == [], receipt
+        call_log.unlink()
 
         for spec, args, reason in (
             (base_spec(), ["--main-session-id", "old"], "unknown argument: --main-session-id"),
@@ -799,7 +634,7 @@ def case_schema_defaults_and_validation():
         ):
             _, res = run_runner(codex, cwd, bad_spec, bin_dir)
             assert res["error_class"] == "spec_invalid"
-        print("ASSERT schema: independent scene defaults; non-default overrides without a reason rejected before spawn")
+        print("ASSERT schema: independent scene defaults; optional verification and known model defaults")
 
 
 def case_preamble_missing_is_spawn_free():
@@ -1038,7 +873,7 @@ def run_codex_mode(tmp, spec, mode):
 def case_codex_no_model_switch_boundaries():
     with tempfile.TemporaryDirectory() as tmp:
         receipt, attempts = run_codex_mode(
-            tmp, base_spec(model="future-model", effort="ultra", escalate_reason="requested"), "fail_before_session",
+            tmp, base_spec(model="future-model", effort="ultra"), "fail_before_session",
         )
         assert len(attempts) == 1 and "future-model" in attempts[0] and "model_reasoning_effort=ultra" in attempts[0]
         assert receipt["error_class"] == "codex_failed" and receipt["fallback_reason"] is None, receipt
@@ -1055,14 +890,14 @@ def case_codex_no_model_switch_boundaries():
     with tempfile.TemporaryDirectory() as tmp:
         receipt, attempts = run_codex_mode(
             tmp,
-            base_spec(model="gpt-6.3-astra", effort="high", escalate_reason="boundary test"),
+            base_spec(model="gpt-6.3-astra", effort="high"),
             "fail_before_session",
         )
         assert len(attempts) == 1
         assert receipt["model_requested"] == "gpt-6.3-astra"
         assert receipt["model_used"] == "gpt-6.3-astra"
         assert receipt["effort"] == "high"
-        assert receipt["escalated"] is True
+        assert "escalated" not in receipt
         assert receipt["fallback_reason"] is None
         assert "model_reasoning_effort=high" in attempts[0]
 
@@ -1131,7 +966,7 @@ def case_idle_diagnostic():
         for mode in ("initial_gap", "event_gap", "no_events"):
             result, receipt = run_runner(
                 runner, cwd,
-                base_spec(model="gpt-6.3-astra", effort="high", escalate_reason="idle check"),
+                base_spec(model="gpt-6.3-astra", effort="high"),
                 bin_dir, {"STREAM_MODE": mode},
             )
             assert receipt["receipt_version"] == 1
@@ -1184,7 +1019,7 @@ def case_interrupted_receipt_and_process_tree():
                 spec_path.write_bytes(raw)
                 home_dir = Path(tmp) / "home"
                 home_dir.mkdir(parents=True, exist_ok=True)
-                env = os.environ.copy()
+                env = runner_env()
                 env.update({
                     "PATH": os.pathsep.join((str(bin_dir), str(Path(sys.executable).parent))),
                     "HOME": str(home_dir),
@@ -1313,7 +1148,7 @@ def run_deadline(spec, env_extra, *, pending=True, timeout=8, dirty=False):
 
 def case_idle_and_wall_deadlines():
     idle = 0.5
-    spec_model = {"model": "gpt-6.3-astra", "effort": "high", "escalate_reason": "deadline check"}
+    spec_model = {"model": "gpt-6.3-astra", "effort": "high"}
     live_env = {
         "DEADLINE_MODE": "live",
         "DEADLINE_INTERVAL": "0.08",
@@ -1426,10 +1261,14 @@ def case_scoped_digests():
         result, receipt = run_runner(runner, cwd, spec, bin_dir, {**env, "WRITE_FILE": "owned"}, pending=True)
         assert result.returncode == 0 and receipt["error_class"] == "complete", receipt
         assert not pending.exists() and receipt["changed_files"] == ["deleted", "new", "owned"]
-        assert receipt["dirty_baseline"] is None and receipt["review_files"] is None
+        assert receipt["dirty_baseline"] is None and not REMOVED.intersection(receipt)
         assert "work_snapshot" not in receipt and "coverage_snapshot" not in receipt
         report = base_spec(mode="report", files=["owned"], verification=["echo again > owned"])
         _, receipt = run_runner(runner, cwd, report, bin_dir, env)
+        assert receipt["error_class"] == "complete" and receipt["changed_files"] == []
+        assert (cwd / "owned").read_text() == "modified" and receipt["ignored_verification_count"] == 1
+        (cwd / "owned").write_text("before report")
+        _, receipt = run_runner(runner, cwd, report, bin_dir, {**env, "WRITE_FILE": "owned"})
         assert receipt["error_class"] == "unexpected_diff" and receipt["changed_files"] == ["owned"]
         spec = base_spec(files=["owned"], verification=["chmod 000 owned"])
         result, receipt = run_runner(runner, cwd, spec, bin_dir, env, pending=True)
@@ -1443,7 +1282,7 @@ def case_scoped_digests():
 
 
 def case_title():
-    invalid_titles = ("", " \t", None, 7, True, [], {}, "a\rb", "a\nb", "a\u2028b", "a\u2029b", "😀" * 81)
+    invalid_titles = (None, 7, True, [], {})
     with tempfile.TemporaryDirectory() as tmp:
         bin_dir = Path(tmp) / "bin"
         bin_dir.mkdir()
@@ -1493,6 +1332,12 @@ def case_title():
         if call_log.exists():
             call_log.unlink()
 
+        for title, expected in (("  ", "exercise the runner con…"), ("  a \r\n b  ", "a b"),
+                                ("a\u2028b", "a b"), ("😀" * 81, "😀" * 79 + "…")):
+            result, receipt = run_runner(runner, cwd, base_spec(title=title), bin_dir, env)
+            assert result.returncode == 0 and "Normalized title" in result.stderr, result
+            assert prompt_log.read_text().splitlines()[0] == "[车道] " + expected
+        call_log.unlink()
         for title in invalid_titles:
             result, receipt = run_runner(runner, cwd, base_spec(title=title), bin_dir, env)
             assert result.returncode != 0, title
@@ -1788,8 +1633,8 @@ def case_images_and_zh_findings():
                 base_spec(scene="review"),
                 bin_dir, {**env, "REPORT_CHUNKS": json.dumps([bad_opening])},
             )
-            assert neg_res.returncode != 0 and neg_rec["error_class"] == "empty_report" and neg_rec["verdict"] is None, (bad_opening, neg_rec)
-            assert "first non-empty line" in neg_rec["reason"], neg_rec
+            assert neg_res.returncode == 0 and neg_rec["error_class"] == "complete", neg_rec
+            assert neg_rec["verdict"] == bad_opening.splitlines()[0], neg_rec
     print("ASSERT images & review findings: image validation, bilingual counts and first non-empty verdict")
 
 
@@ -1805,29 +1650,12 @@ def case_session_reuse_window():
         call_log = Path(tmp) / "calls"
         env = {"CALL_LOG": str(call_log), "PROMPT_LOG": str(Path(tmp) / "prompt")}
 
-        res, rec = run_runner(runner, cwd, base_spec(resume_session_id="sess-1"), bin_dir, env)
-        assert res.returncode != 0 and rec["error_class"] == "spec_invalid", rec
-        assert "allow_stale_reuse_reason" in (rec.get("next_action") or ""), rec
-        assert not call_log.exists()
-
-        seed_prior_receipt(cwd, "sess-1", age_sec=3700)
-        res, rec = run_runner(runner, cwd, base_spec(resume_session_id="sess-1"), bin_dir, env)
-        assert res.returncode != 0 and rec["error_class"] == "spec_invalid", rec
-        assert "reuse window" in (rec.get("reason") or ""), rec
-        assert not call_log.exists()
-
-        res, rec = run_runner(
-            runner, cwd,
-            base_spec(resume_session_id="sess-1", allow_stale_reuse_reason="continue interrupted patch"),
-            bin_dir, env,
-        )
-        assert res.returncode == 0 and rec["error_class"] == "complete", (res.stderr, rec)
-        assert rec["allow_stale_reuse_reason"] == "continue interrupted patch"
-
-        seed_prior_receipt(cwd, "sess-fresh", age_sec=60)
-        res, rec = run_runner(runner, cwd, base_spec(resume_session_id="sess-fresh"), bin_dir, env)
-        assert res.returncode == 0 and rec["error_class"] == "complete", (res.stderr, rec)
-    print("ASSERT session reuse window: missing/stale blocked spawn-free; fresh and allow_stale_reuse_reason allowed")
+        for age in (None, 3700, 60):
+            if age is not None:
+                seed_prior_receipt(cwd, "sess-1", age_sec=age)
+            res, rec = run_runner(runner, cwd, base_spec(resume_session_id="sess-1"), bin_dir, env)
+            assert res.returncode == 0 and rec["resumed_from"] == "sess-1", (res.stderr, rec)
+    print("ASSERT resume: missing, stale and fresh receipts all allowed")
 
 
 def case_cooldown_force_and_diagnostics():
@@ -1866,6 +1694,8 @@ def case_cooldown_force_and_diagnostics():
         assert rec3["reason"] is None and rec3["next_action"] is None, rec3
 
         assert not (home_dir / ".gemini-advisor" / "telemetry.jsonl").exists()
+        forced, receipt = run_runner(runner, cwd, base_spec(force=True), bin_dir, env)
+        assert forced.returncode == 0 and receipt["error_class"] == "complete", receipt
 
         # Verify idle_timeout records max_idle_ms inside reason and receipt.
         fake_deadline(bin_dir)
@@ -1914,15 +1744,15 @@ def case_cooldown_force_and_diagnostics():
         victim.write_text("must stay", encoding="utf-8")
         bad_cleanup = subprocess.run(
             [NODE, str(runner), "--cleanup-file", str(victim)],
-            capture_output=True, text=True, env={**os.environ, "HOME": tmp},
+            capture_output=True, text=True, env={**runner_env(), "HOME": tmp},
         )
         assert bad_cleanup.returncode != 0 and victim.exists(), "missing --spec deleted --cleanup-file target"
 
         valid_spec_path = Path(tmp) / "unowned-spec.json"
-        valid_spec_path.write_text(json.dumps(base_spec(scene="check")), encoding="utf-8")
+        valid_spec_path.write_text(json.dumps(base_spec(scene="plan")), encoding="utf-8")
         unowned_cleanup = subprocess.run(
             [NODE, str(runner), "--spec", str(valid_spec_path), "--cwd", str(cwd), "--cleanup-file", str(victim)],
-            capture_output=True, text=True, env={**os.environ, "HOME": tmp, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"},
+            capture_output=True, text=True, env={**runner_env(), "HOME": tmp, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"},
         )
         assert victim.exists(), f"unowned --cleanup-file target was deleted (rc={unowned_cleanup.returncode})"
 
@@ -1934,12 +1764,12 @@ def case_cooldown_force_and_diagnostics():
             bad_title_spec_path = Path(tmp) / "bad-title-spec.json"
             bad_title_spec_path.write_text(json.dumps(base_spec(
                 scene="review",
-                title="Review\n3",
+                title=42,
                 objective=f"Inspect diff at: {owned_diff}",
             )), encoding="utf-8")
             owned_res = subprocess.run(
                 [NODE, str(runner), "--spec", str(bad_title_spec_path), "--cwd", str(cwd), "--cleanup-file", str(owned_diff)],
-                capture_output=True, text=True, env={**os.environ, "HOME": tmp, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"},
+                capture_output=True, text=True, env={**runner_env(), "HOME": tmp, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"},
             )
             assert owned_res.returncode != 0 and not owned_diff.exists(), "owned temp diff leaked on spec_invalid"
         finally:
@@ -1962,7 +1792,6 @@ def case_cooldown_force_and_diagnostics():
 
 
 CASES = [
-    ("routing profile parser", case_routing_profile_parser),
     ("runner routing", case_runner_routing),
     ("route validation", case_route_validation),
     ("mode validation", case_mode_validation),

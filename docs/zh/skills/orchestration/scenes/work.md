@@ -1,5 +1,12 @@
-## 场景 `work`（实现）
+---
+scene: work
+mode: implement
+default_dial: gpt-6.3-astra[medium]
+escalation_dial: gpt-6.3-astra[high]
+auto_diff: false
+after: Inspect changes and checks.
+---
 
-先读直接调用方和本地惯例。复用共享工具。只做请求所需的改动，注释和格式也遵循此范围。
+## 场景 `work`
 
-最后一次编辑后逐条执行 `Verification` 命令各一次，外部前提不满足时除外。修复范围内的失败，报告剩余缺口。
+先读调用方与本地惯例，复用公共工具，保持改动在范围内。编辑完成后运行每条可用检查各一次，修复范围内失败并报告缺口。

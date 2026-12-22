@@ -8,53 +8,20 @@
       }
     ]
   },
-  "plan-gate": {
-    "PreToolUse": [
+  "judgment-reminder": {
+    "PostInvocation": [
       {
-        "matcher": "^exit_plan_mode$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "set _='& hooks\\run-hook.cmd plan-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh plan-gate",
-            "timeout": 10
-          }
-        ]
+        "type": "command",
+        "command": "set _='& hooks\\run-hook.cmd judgment-reminder & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh judgment-reminder",
+        "timeout": 10
       }
     ]
   },
-  "edit-gate": {
-    "PreToolUse": [
-      {
-        "matcher": "^(?:write_file|edit_file)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "set _='& hooks\\run-hook.cmd edit-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh edit-gate",
-            "timeout": 10
-          }
-        ]
-      }
-    ]
-  },
-  "command-gate": {
-    "PreToolUse": [
-      {
-        "matcher": "^(?:run_command|call_mcp_tool)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "set _='& hooks\\run-hook.cmd command-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh command-gate",
-            "timeout": 20
-          }
-        ]
-      }
-    ]
-  },
-  "receipt-gate": {
+  "receipt-reminder": {
     "Stop": [
       {
         "type": "command",
-        "command": "set _='& hooks\\run-hook.cmd receipt-gate & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh receipt-gate",
+        "command": "set _='& hooks\\run-hook.cmd receipt-reminder & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh receipt-reminder",
         "timeout": 20
       }
     ]

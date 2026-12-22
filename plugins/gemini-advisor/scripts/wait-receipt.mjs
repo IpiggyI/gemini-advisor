@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 
-import { realpathSync } from "node:fs";
 import { readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   HEARTBEAT_MS,
   MARKER_STALE_MS,
@@ -11,6 +9,7 @@ import {
   resolveSpecHash,
   STATE_DIR_NAME,
   errorMessage,
+  isMainModule,
   requirePositiveNumber,
   requireString,
 } from "./runner-common.mjs";
@@ -299,15 +298,6 @@ function parseCliArgs(argv) {
   };
 }
 
-function isMainModule() {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(path.resolve(process.argv[1]));
-  } catch {
-    return false;
-  }
-}
-
 async function main() {
   const parsed = parseCliArgs(process.argv.slice(2));
   if (parsed.error) {
@@ -340,6 +330,6 @@ async function main() {
   }
 }
 
-if (isMainModule()) {
+if (isMainModule(import.meta.url)) {
   process.exitCode = await main();
 }

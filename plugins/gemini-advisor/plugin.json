@@ -1,8 +1,8 @@
 {
   "name": "gemini-advisor",
   "displayName": "Gemini Advisor",
-  "version": "1.2.1",
-  "description": "Four-stage swimlane workflow for Antigravity: combines native research subagents, Orchestrator plan-gate, and conditional multi-module swarm with the four Codex scenes (plan, check, work, review) via thin MCP and CLI runners.",
+  "version": "1.3.0",
+  "description": "Four-stage swimlane workflow for Antigravity: combines native research subagents, ask_question plan approval, and conditional multi-module swarm with three Codex scenes (plan, work, review) and non-blocking one-time reminder hooks via thin MCP and CLI runners.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "IpiggyI",

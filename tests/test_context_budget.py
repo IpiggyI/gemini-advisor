@@ -1,24 +1,27 @@
 #!/usr/bin/env python3
-"""Enforce hard character caps on shipped rules, cards, and skill markdown files."""
+"""Enforce pre-set character caps on shipped rules, cards, skill docs, and README.md.
+
+Caps are set before trimming (ADR 0010). Never raise a cap from a measurement.
+"""
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = REPO_ROOT / "plugins" / "gemini-advisor"
 
-TOTAL_BUDGET = 17000
+TOTAL_BUDGET = 12000
+README_BUDGET = 9000
 BUDGETS = (
-    ("rules/AGENTS.md", 600),
-    ("skills/orchestration/delegation-card.md", 1950),
-    ("skills/orchestration/SKILL.md", 3820),
-    ("skills/orchestration/routing-profile.md", 1190),
-    ("skills/orchestration/runners.md", 2170),
-    ("skills/orchestration/plan-gate.md", 1608),
-    ("skills/orchestration/lanes-swarm.md", 1420),
+    ("rules/AGENTS.md", 400),
+    ("skills/orchestration/delegation-card.md", 1550),
+    ("skills/orchestration/SKILL.md", 2350),
+    ("skills/orchestration/routing-profile.md", 1100),
+    ("skills/orchestration/runners.md", 1200),
+    ("skills/orchestration/plan-gate.md", 1150),
+    ("skills/orchestration/lanes-swarm.md", 1300),
     ("skills/orchestration/lane-preamble.md", 370),
     ("skills/orchestration/lane-preamble-report.md", 280),
-    ("skills/orchestration/scenes/plan.md", 460),
-    ("skills/orchestration/scenes/check.md", 470),
+    ("skills/orchestration/scenes/plan.md", 430),
     ("skills/orchestration/scenes/work.md", 340),
     ("skills/orchestration/scenes/review.md", 1450),
 )
@@ -49,7 +52,18 @@ def main():
         failed += 1
     else:
         print(f"PASS  total: {total}/{TOTAL_BUDGET} chars")
-    print(f"{len(BUDGETS)} files checked, {failed} failed")
+    readme = REPO_ROOT / "README.md"
+    if not readme.is_file():
+        print("FAIL  missing README.md")
+        failed += 1
+    else:
+        rlen = len(readme.read_text(encoding="utf-8"))
+        if rlen > README_BUDGET:
+            print(f"FAIL  README.md: {rlen} chars > budget {README_BUDGET}")
+            failed += 1
+        else:
+            print(f"PASS  README.md: {rlen}/{README_BUDGET} chars")
+    print(f"{len(BUDGETS)} shipped files + README.md checked, {failed} failed")
     return 1 if failed else 0
 
 

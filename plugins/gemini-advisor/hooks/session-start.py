@@ -10,10 +10,9 @@ HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
 if HOOK_DIR not in sys.path:
     sys.path.insert(0, HOOK_DIR)
 
-from gemini_adapter import emit as _emit, is_subagent, read_input  # noqa: E402
-from unit_rules import resolve_cwd  # noqa: E402
+from unit_rules import emit as _emit, is_subagent, read_input, resolve_cwd  # noqa: E402
 
-RETENTION_SEC = 7 * 86400
+RETENTION_SEC = 30 * 86400
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 
@@ -64,32 +63,30 @@ def _is_protected_receipt_file(name, protected_digests):
     return False
 
 
+def prune(directory, protected=()):
+    if protected is None or _is_link_or_reparse(directory.parent) or _is_link_or_reparse(directory):
+        return
+    cutoff = time.time() - RETENTION_SEC
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if _is_link_or_reparse(entry.path) or _is_protected_receipt_file(entry.name, protected):
+                    continue
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                    if stat.S_ISREG(st.st_mode) and st.st_mtime < cutoff:
+                        os.unlink(entry.path)
+                except OSError:
+                    continue
+    except OSError as error:
+        print(f"Cannot prune {directory}: {error}", file=sys.stderr)
+
+
 def cleanup_expired(cwd):
     root = Path(cwd) / ".gemini-advisor"
-    if _is_link_or_reparse(root) or not root.is_dir():
-        return
-    protected = _protected_pending_digests(root / "pending")
-    cutoff = time.time() - RETENTION_SEC
-    for subdir in (root / "running", root / "receipts"):
-        if subdir.name == "receipts" and protected is None:
-            continue
-        if _is_link_or_reparse(str(subdir)) or not subdir.is_dir():
-            continue
-        try:
-            with os.scandir(subdir) as entries:
-                for entry in entries:
-                    if _is_link_or_reparse(entry.path) or not entry.is_file(follow_symlinks=False):
-                        continue
-                    if subdir.name == "receipts" and _is_protected_receipt_file(entry.name, protected):
-                        continue
-                    try:
-                        st = entry.stat(follow_symlinks=False)
-                        if st.st_mtime < cutoff:
-                            os.unlink(entry.path)
-                    except OSError:
-                        continue
-        except OSError:
-            continue
+    if not _is_link_or_reparse(root):
+        prune(root / "running")
+        prune(root / "receipts", _protected_pending_digests(root / "pending"))
 
 
 def main():
@@ -103,15 +100,20 @@ def main():
     except (OSError, ValueError) as error:
         print(f"Cannot prune runner files: {error}", file=sys.stderr)
 
+    try:
+        prune(Path.home() / ".gemini-advisor" / "reminded")
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"Cannot prune reminder markers: {error}", file=sys.stderr)
+
     if os.environ.get("GEMINI_ADVISOR_SKIP_CARD") == "1":
         _emit({})
         return
 
-    plugin_root = Path(os.environ.get("PLUGIN_ROOT") or Path(__file__).resolve().parents[1]).resolve()
-    card_path = plugin_root / "skills" / "orchestration" / "delegation-card.md"
     try:
+        plugin_root = Path(os.environ.get("PLUGIN_ROOT") or Path(__file__).resolve().parents[1]).resolve()
+        card_path = plugin_root / "skills" / "orchestration" / "delegation-card.md"
         card_template = card_path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, RuntimeError, ValueError):
         _emit({})
         return
 

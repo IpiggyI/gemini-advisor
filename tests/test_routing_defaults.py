@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Compare scene metadata with the shipped routing table and runner."""
+import re
+from pathlib import Path
+
+
+PLUGIN = Path(__file__).resolve().parents[1] / "plugins/gemini-advisor"
+ORCH = PLUGIN / "skills/orchestration"
+
+
+def preferred_dial(cell):
+    model, efforts = cell.split(" › ")[0].rstrip("]").split("[")
+    options = efforts.split(", ")
+    preferred = options if len(options) == 1 else [item.rstrip("*") for item in options if item.endswith("*")]
+    assert len(preferred) == 1, cell
+    return f"{model}[{preferred[0]}]"
+
+
+def main():
+    profile = (ORCH / "routing-profile.md").read_text(encoding="utf-8")
+    table = profile.split("## Codex scenes")[1].split("\n## ")[0]
+    rows = [line.strip("|").split(" | ") for line in table.splitlines() if line.startswith("| ")]
+    scenes = set()
+    for row in rows[1:]:
+        name, mode, default, escalation = (cell.strip() for cell in row)
+        assert name not in scenes
+        scenes.add(name)
+        text = (ORCH / f"scenes/{name}.md").read_text(encoding="utf-8")
+        opening, metadata, body = text.split("---\n", 2)
+        assert not opening and body.strip()
+        fields = dict(line.split(": ", 1) for line in metadata.splitlines())
+        assert fields["scene"] == name and fields["mode"] == mode
+        assert fields["default_dial"] == preferred_dial(default), fields
+        assert fields["escalation_dial"] == preferred_dial(escalation), fields
+        assert fields["auto_diff"] == str(name == "review").lower() and fields["after"]
+    assert scenes == {"plan", "work", "review"}
+    assert {p.stem for p in (ORCH / "scenes").glob("*.md")} == scenes
+    runner = (PLUGIN / "scripts/run-codex.mjs").read_text(encoding="utf-8")
+    known = runner.split("const KNOWN_MODELS = new Set([")[1].split("]);")[0]
+    candidates = set(re.findall(r"\bgpt-[\w.-]+", profile))
+    assert candidates and candidates <= set(re.findall(r'"([^"]+)"', known)), candidates
+    print("PASS  three scene defaults, escalation choices and GPT candidate coverage")
+
+
+if __name__ == "__main__":
+    main()

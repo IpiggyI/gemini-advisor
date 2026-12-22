@@ -1,6 +1,6 @@
 # 0007 — 轻量获批分工表门禁、去全盘 Git 依赖与严格跨厂商审查
 
-- **Status**: accepted（2026-12-19 完成实施、全部 18 条验证命令与 6 项隔离端到端场景通过，Codex 文档与集成终审阻断项及 Gemini 核心终审均已关闭；2026-12-19 椰椰选定选项 C 简化跨周期摘要重算逻辑，并按 `P6` 将审查失败上限修正为按载体各计 2 次，Windows 桌面端 GUI 实时钩子读取子代理日志待人工核验）
+- **Status**: accepted（2026-12-19 完成实施、全部 18 条验证命令与 6 项隔离端到端场景通过，Codex 文档与集成终审阻断项及 Gemini 核心终审均已关闭；2026-12-19 椰椰选定选项 C 简化跨周期摘要重算逻辑，并按 `P6` 将审查失败上限修正为按载体各计 2 次，Windows 桌面端 GUI 实时钩子读取子代理日志待人工核验；2026-12-22 追记：决策 1–6 的无状态批准周期、强制对面厂商闭环、两轮上限硬停与 `review_sha256` 冻结字段已由 [ADR 0009](0009-reminders-not-refusals-and-surface-alignment.md) 撤回）
 - **Date**: 2026-12-19
 - **影响范围**:
   - 钩子与核心：`plugins/gemini-advisor/hooks.json`、`hooks/gate_core.py`、`hooks/unit_rules.py`、`hooks/gemini_adapter.py`、`hooks/edit-gate.py`、`hooks/plan-gate.py`、`hooks/command-gate.py`、`hooks/receipt-gate.py`、`hooks/session-start.py`、`hooks/run-hook.sh`、`hooks/run-hook.cmd`；**移除** `plugins/gemini-advisor/hooks/read-gate.py`。

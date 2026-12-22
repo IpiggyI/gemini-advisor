@@ -6,10 +6,10 @@ How a change in this repo reaches the installed Antigravity plugin on this machi
 
 Write `docs/manuals/<version>.html` before bumping the version field. The version manual is a self-contained Chinese HTML with two parts: a full description of this version's behaviour, and every change since the previous version (or relative to upstream `fable-advisor 6.6.0` for `0.1.0`). A release does not proceed without it.
 
-Follow the visual, layout, and verification baseline in `docs/manuals/1.1.0.html`:
-- **Visual baseline**: offline single-file HTML with zero external asset URLs and an inline SVG favicon; warm neutral light/dark palettes via `prefers-color-scheme` paired with an explicit `auto`/`light`/`dark` switcher; consistent semantic role colors across badges, cards, and diagrams.
-- **Self-evident layout**: express workflows, decisions, and diffs through layout instead of stacked prose panels (swimlane/flow diagrams, syntax anatomy, grouped decision boards, before/after comparison rows, proportional budget meters, copyable code boxes, and lightweight desktop controls); keep containers single-layer, align figures and counts with `tabular-nums`, and scope inline SVG icon stroke rules strictly to the icon class so diagram SVGs render untouched.
-- **Fact fidelity & verification**: anchor every claim to source files with zero fact loss relative to the release scope. Before bumping the version, verify with Python `html.parser` (valid structure, zero external assets, nav/section anchor parity) and inspect real desktop (`1440×900`) light and dark renders served over local `127.0.0.1` HTTP (running any browser CLI inside a scratch directory outside the repo): confirm 0 console errors, 0 horizontal overflow, 0 diagram label/node overlaps, working interactive controls, and clean visual inspection of screenshots.
+Follow the visible-tables baseline in `docs/manuals/1.3.0.html` ([ADR 0010](../adr/0010-code-over-prose-text-self-check-and-manual-tables.md)):
+- **Visual baseline**: offline single-file HTML with zero external asset URLs and an inline SVG favicon; warm neutral light/dark palettes via `prefers-color-scheme` paired with an explicit `auto`/`light`/`dark` switcher persisted in `localStorage`; consistent semantic role colors across badges, cards, and tables; sticky sidebar with active scroll-spy and responsive mobile header.
+- **Visible tables first**: show commonly consulted facts (judgment-card summary, hooks & reminders, decision gates & review triggers, three scenes & dials, three refusals vs lenient execution, three-part outcomes, budget meters, and deletion/migration tables) directly without dropdown calculators. Use at most one `<details>` fold per section for rare boundary notes. Omit exhaustive key lists and source `:line` anchors (name the source file instead).
+- **Fact fidelity & verification**: cover every behaviour affecting user decisions or actions. Before bumping the version, run Python `html.parser` (valid structure, zero external asset URLs, zero relative file `href`s, unique `id`s, nav/section anchor parity, zero `<select>`, at most one `<details>` per section), run `python3 tests/test_doc_hygiene.py`, and inspect real desktop (`1440×900`) light and dark renders served over local `127.0.0.1` HTTP (running any browser CLI inside a scratch directory outside the repo): confirm 0 console errors, 0 horizontal overflow, working interactive controls (scenario simulator, theme switcher, copy buttons), and clean visual inspection of top and mid-page table screenshots.
 
 ## 1. Bump the version
 
@@ -28,17 +28,16 @@ python3 tests/test_zh_mirror.py
 python3 tests/test_shipped_wording.py
 python3 tests/test_context_budget.py
 python3 tests/test_gate_list_parity.py
+python3 tests/test_routing_defaults.py
+python3 tests/test_doc_hygiene.py
+python3 tests/test_hook_launcher.py
+python3 tests/test_session_start.py
+python3 tests/test_judgment_reminder.py
+python3 tests/test_receipt_reminder.py
+python3 tests/test_dispatch.py
 python3 tests/test_runner_contract.py
 python3 tests/test_runner_lifecycle.py
-python3 tests/test_dispatch.py
 python3 tests/test_mcp_server.py
-python3 tests/test_session_start.py
-python3 tests/test_plan_gate.py
-python3 tests/test_edit_gate.py
-python3 tests/test_command_gate.py
-python3 tests/test_receipt_gate.py
-python3 tests/test_gemini_adapter.py
-python3 tests/test_gate_core_replay.py
 node tests/test_runner_lifecycle_windows.cjs
 node tests/test_hooks_windows.cjs
 ```

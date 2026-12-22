@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from test_runner_contract import check_routing, routing_fixture
+from test_runner_contract import REMOVED, check_routing, routing_fixture, runner_env
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -45,15 +45,13 @@ def setup_plugin_fixture(tmp):
         "wait-receipt.mjs",
         "run-codex.mjs",
         "runner-common.mjs",
-        "routing-profile.mjs",
     ):
         shutil.copy2(PLUGIN_ROOT / "scripts" / name, scripts / name)
 
     shutil.copy2(PLUGIN_ROOT / "skills" / "orchestration" / "routing-profile.md", orch / "routing-profile.md")
     shutil.copy2(PLUGIN_ROOT / "skills" / "orchestration" / "lane-preamble.md", orch / "lane-preamble.md")
     shutil.copy2(PLUGIN_ROOT / "skills" / "orchestration" / "lane-preamble-report.md", orch / "lane-preamble-report.md")
-    for scene in ("plan", "check", "work", "review"):
-        (scenes / f"{scene}.md").write_text(f"## Scene {scene}\nExecute {scene}.\n", encoding="utf-8")
+    shutil.copytree(PLUGIN_ROOT / "skills/orchestration/scenes", scenes, dirs_exist_ok=True)
     return plugin
 
 
@@ -148,7 +146,7 @@ def make_env(tmp, bin_dir, extra=None):
     if GIT:
         path_parts.append(str(Path(GIT).parent))
     path_parts.append("/bin")
-    env = os.environ.copy()
+    env = runner_env()
     env["PATH"] = os.pathsep.join(path_parts)
     env["HOME"] = str(home)
     env["USERPROFILE"] = str(home)
@@ -197,8 +195,12 @@ def case_protocol_tools_doctor_and_dispatch():
             assert tools["advisor_review"]["inputSchema"]["required"] == ["objective"]
             for name in ("advisor_dispatch", "advisor_review"):
                 description = tools[name]["inputSchema"]["properties"]["title"]["description"].lower()
-                assert all(term in description for term in ("session list", "single line", "80", "objective", "chinese", "24", "6-14", "topic + action", "no file paths", "hard limit")), description
-            assert "verification" not in tools["advisor_review"]["inputSchema"]["properties"]
+                assert all(term in description for term in ("session list", "single line", "80", "objective", "chinese", "24", "6-14", "topic + action", "no file paths", "normalized")), description
+                properties = tools[name]["inputSchema"]["properties"]
+                assert not REMOVED.intersection(properties)
+                for field in ("files", "interfaces", "constraints", "verification"):
+                    assert set(properties[field]["type"]) == {"string", "array"}
+                assert "enum" not in properties["service_tier"]
             assert "default" not in tools["advisor_review"]["inputSchema"]["properties"]["base_ref"]
             review_desc = tools["advisor_review"]["description"].lower()
             assert "verification" in review_desc and "constraints" in review_desc, review_desc
@@ -208,9 +210,13 @@ def case_protocol_tools_doctor_and_dispatch():
             assert tools["advisor_status"]["inputSchema"]["required"] == ["cwd"]
             valid = {"cwd": str(cwd), "objective": "Inspect", "no_diff": True}
             for tool, args, hint in (
-                ("advisor_dispatch", {**valid, "scene": "check", "session_id": "s"}, "resume_session_id"),
+                ("advisor_dispatch", {**valid, "scene": "plan", "session_id": "s"}, "resume_session_id"),
                 ("advisor_dispatch", {**valid, "scene": "other"}, "scene"),
                 ("advisor_dispatch", valid, "scene"),
+                ("advisor_dispatch", {**valid, "scene": "check"}, "plan, work, review"),
+                ("advisor_review", {**valid, "files": [""]}, "files"),
+                ("advisor_review", {**valid, "verification": [1]}, "verification"),
+                ("advisor_review", {**valid, "interfaces": {}}, "interfaces"),
                 ("advisor_review", {**valid, "unknown": 1}, "unknown"),
                 ("advisor_review", {**valid, "unit_names": [1]}, "unit_names"),
                 ("advisor_review", {**valid, "async": 1}, "async"),
@@ -233,7 +239,6 @@ def case_protocol_tools_doctor_and_dispatch():
             assert doc["routing_profile"]["valid"] is True
             assert doc["routing_profile"]["scenes"]["review"]["escalation"] == [
                 "gpt-6.3-astra[high]",
-                "gpt-6.3-astra[xhigh]",
             ], doc["routing_profile"]
             assert all(doc["scene_templates"].values())
             codex_calls = [json.loads(line) for line in call_log.read_text(encoding="utf-8").splitlines()]
@@ -245,8 +250,8 @@ def case_protocol_tools_doctor_and_dispatch():
                 "arguments": {
                     "scene": "work",
                     "cwd": str(cwd),
-                    "objective": "Apply change", "plan_id": "P1", "unit_names": ["one"],
-                    "verification": ["true"],
+                    "objective": "Apply change",
+                    "verification": "echo ran > work-sentinel",
                 },
             })
             assert disp_resp["result"]["isError"] is False, disp_resp
@@ -260,20 +265,20 @@ def case_protocol_tools_doctor_and_dispatch():
             )
             assert wait_res.returncode == 0, wait_res.stderr
             work = json.loads(Path(disp["receipt_path"]).read_text())
-            assert work["plan_id"] == "P1" and work["unit_names"] == ["one"]
+            assert not REMOVED.intersection(work) and (cwd / "work-sentinel").exists()
+            assert json.loads(wait_res.stdout)["verification_summary"]["status"] == "passed"
 
             assert not (home / ".gemini-advisor" / "telemetry.jsonl").exists()
 
             # advisor_review auto-collects diff by default and skips when no_diff=true.
             rev1 = client.request(6, "tools/call", {
                 "name": "advisor_review",
-                "arguments": {"cwd": str(cwd), "objective": "Review changes", "async": False, "files": ["app.py"],
-                              "plan_id": "P1", "unit_names": ["one"]},
+                "arguments": {"cwd": str(cwd), "objective": "Review changes", "async": False, "files": "app.py"},
             })
             assert rev1["result"]["isError"] is False, rev1
             assert "diff --git a/app.py" in prompt_log.read_text(encoding="utf-8")
             reviewed = json.loads(Path(json.loads(rev1["result"]["content"][0]["text"])["receipt_path"]).read_text())
-            assert reviewed["plan_id"] == "P1" and reviewed["unit_names"] == ["one"]
+            assert not REMOVED.intersection(reviewed)
             assert prompt_log.read_text().startswith("[车道] Review changes\n")
 
             rev2 = client.request(7, "tools/call", {
@@ -289,7 +294,7 @@ def case_protocol_tools_doctor_and_dispatch():
                 "name": "advisor_review",
                 "arguments": {"cwd": str(cwd), "objective": "Again", "no_diff": True, "async": False, "resume_session_id": "mcp-codex-sess-1"},
             })
-            assert not rev3["result"]["isError"] and prompt_log.read_text().count("=== Round 2 ===") == 1, rev3
+            assert not rev3["result"]["isError"] and prompt_log.read_text().count("=== Round 3 ===") == 1, rev3
 
             state = cwd / ".gemini-advisor" / "state"
             session = state / "sessions" / "test.json"
@@ -322,12 +327,29 @@ def case_protocol_tools_doctor_and_dispatch():
                 assert f"# Constraints\n\n{constraints_note}" in prompt_text
                 assert "# Verification" not in prompt_text
 
-            # advisor_review rejects verification commands (must stay read-only).
-            rev_bad = client.request(71, "tools/call", {
-                "name": "advisor_review",
-                "arguments": {"cwd": str(cwd), "objective": "Try write", "verification": ["touch pwned"]},
-            })
-            assert rev_bad["result"]["isError"] is True and not (cwd / "pwned").exists(), rev_bad
+            for tool, scene in (("advisor_review", None), ("advisor_dispatch", "plan"), ("advisor_dispatch", "review")):
+                args = {"cwd": str(cwd), "objective": "Inspect", "verification": "echo ran > pwned",
+                        "files": "app.py", "interfaces": ["one", "two"], "constraints": ["three", "four"],
+                        "title": "Multi\nline", "async": False}
+                if scene:
+                    args["scene"] = scene
+                reply = client.request(71, "tools/call", {"name": tool, "arguments": args})["result"]
+                assert not reply["isError"] and not (cwd / "pwned").exists(), reply
+                report = json.loads(reply["content"][0]["text"])
+                prompt = prompt_log.read_text()
+                assert "one\ntwo" in prompt and "three\nfour" in prompt and "pwned" not in prompt
+                assert "# Verification" not in prompt and "did not run 1" in report["verification_summary"]["message"]
+                assert report["verdict"] == (None if scene == "plan" else "ACCEPT")
+                assert report["run_status"] == "complete" and report["verification_summary"]["all_passed"] is None
+            args.update({"async": True, "model": "future", "service_tier": "other"})
+            args.pop("scene")
+            reply = client.request(75, "tools/call", {"name": "advisor_review", "arguments": args})["result"]
+            launched = json.loads(reply["content"][0]["text"])
+            for key in ("files", "interfaces", "constraints", "title", "verification", "model", "service_tier", "did not run 1"):
+                assert any(key in warning for warning in launched["warnings"]), launched
+            waited = subprocess.check_output([NODE, str(plugin / "scripts/wait-receipt.mjs"), "--cwd", str(cwd),
+                                              "--spec-hash", launched["spec_hash"], "--poll-ms", "50"], env=env, timeout=8)
+            assert json.loads(waited)["verification_summary"]["status"] == "not_run_report" and not (cwd / "pwned").exists()
 
             # advisor_status single-spec completed + not_found + workspace overview.
             st1 = json.loads(client.request(8, "tools/call", {"name": "advisor_status", "arguments": {"cwd": str(cwd), "spec_hash": spec_hash}})["result"]["content"][0]["text"])
@@ -348,10 +370,14 @@ def case_protocol_tools_doctor_and_dispatch():
             assert st3["recent_receipts"] and "running" in st3 and "pending" in st3, st3
             assert st3["recent_receipts"][0]["codex_session_id"] and st3["recent_receipts"][0]["lane_finished_at"], st3
 
+            recent = next(item for item in st3["recent_receipts"] if item["spec_hash"] == spec_hash)
+            for key in ("run_status", "verification_summary", "verdict"):
+                assert recent[key] == st1[key] == json.loads(wait_res.stdout)[key], recent
+
             # Tampered spec_hash inside an on-disk receipt must NEVER enter await_command.
             tampered_path = cwd / ".gemini-advisor" / "receipts" / "tampered01.json"
             tampered_path.write_text(json.dumps({
-                "spec_hash": "bad; rm -rf /",
+                "spec_hash": "bad; rm -rf /", "plan_id": "legacy", "escalated": False,
                 "scene": "review",
                 "error_class": "complete",
             }), encoding="utf-8")
@@ -359,6 +385,13 @@ def case_protocol_tools_doctor_and_dispatch():
             tampered_entries = [r for r in st_tampered["recent_receipts"] if r["receipt_path"] == str(tampered_path)]
             assert tampered_entries and tampered_entries[0]["await_command"] is None and tampered_entries[0]["spec_hash"] is None, tampered_entries
             tampered_path.unlink()
+            orch = plugin / "skills/orchestration"
+            (orch / "scenes/review.md").write_text("Missing frontmatter")
+            (orch / "routing-profile.md").unlink()
+            diagnosis = client.request(12, "tools/call", {"name": "advisor_doctor"})["result"]
+            doc = json.loads(diagnosis["content"][0]["text"])
+            assert not doc["ok"] and not doc["routing_profile"]["valid"]
+            assert doc["scene_templates"] == {"plan": True, "work": True, "review": False}
         finally:
             code = client.close()
             assert code == 0, (code, client.stderr_lines)
@@ -387,7 +420,7 @@ def case_async_false_timeout_fallback_and_clean_eof():
             t_sync = time.monotonic()
             resp = client.request(2, "tools/call", {
                 "name": "advisor_dispatch",
-                "arguments": {"scene": "check", "cwd": str(cwd), "objective": "Slow sync check", "async": False},
+                "arguments": {"scene": "plan", "cwd": str(cwd), "objective": "Slow sync check", "async": False},
             }, timeout=5.0)
             sync_elapsed = time.monotonic() - t_sync
             assert resp["result"]["isError"] is False, resp
@@ -420,7 +453,7 @@ def case_async_false_timeout_fallback_and_clean_eof():
             t_tiny = time.monotonic()
             resp_tiny = client_tiny.request(2, "tools/call", {
                 "name": "advisor_dispatch",
-                "arguments": {"scene": "check", "cwd": str(cwd), "objective": "Tiny sync deadline", "async": False},
+                "arguments": {"scene": "plan", "cwd": str(cwd), "objective": "Tiny sync deadline", "async": False},
             }, timeout=5.0)
             tiny_elapsed = time.monotonic() - t_tiny
             tiny_data = json.loads(resp_tiny["result"]["content"][0]["text"])
@@ -439,7 +472,7 @@ def case_async_false_timeout_fallback_and_clean_eof():
             "method": "tools/call",
             "params": {
                 "name": "advisor_dispatch",
-                "arguments": {"scene": "check", "cwd": str(cwd), "objective": "Abort on EOF", "async": False},
+                "arguments": {"scene": "plan", "cwd": str(cwd), "objective": "Abort on EOF", "async": False},
             },
         })
         time.sleep(0.25)
@@ -457,6 +490,17 @@ def case_routing():
         cwd, bin_dir, extra = routing_fixture(tmp)
         server = setup_plugin_fixture(tmp) / "scripts" / "mcp-server.mjs"
         env, _ = make_env(tmp, bin_dir, extra)
+        nested = McpClient(server, {**env, "GEMINI_ADVISOR_LANE_ACTIVE": "1"})
+        try:
+            for tool in ("advisor_dispatch", "advisor_review"):
+                args = {"cwd": str(cwd), "objective": "Inspect", "force": True}
+                if tool == "advisor_dispatch":
+                    args["scene"] = "work"
+                result = nested.request(1, "tools/call", {"name": tool, "arguments": args})["result"]
+                assert result["isError"] and "GEMINI_ADVISOR_LANE_ACTIVE" in result["content"][0]["text"]
+                assert not Path(extra["CALL_LOG"]).exists()
+        finally:
+            nested.close()
         client = McpClient(server, env)
         try:
             def invoke(overrides):
@@ -471,7 +515,7 @@ def case_routing():
                     return payload["error"]
                 return json.loads(Path(payload["receipt_path"]).read_text())
 
-            check_routing(invoke, env, schema=True)
+            check_routing(invoke, env)
         finally:
             client.close()
 
