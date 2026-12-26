@@ -168,6 +168,7 @@ def load_transcript_rows(transcript_path):
 _ROLES = {
     alias: role for role, aliases in {
         'self': ('主会话', '主控', '本会话', 'self'),
+        'worker': ('可写子代理', '子代理', 'worker'),
         'swarm': ('蜂群', 'swarm'),
         'research': ('调研', '研究', 'research'),
         'codex': ('codex',),
@@ -212,6 +213,8 @@ def _judgments(text):
         cells = [cell.strip('`').lower() for cell in raw_cells]
         if cells[:3] in (['单元', '执行方', '依据'], ['unit', 'who', 'basis']):
             width = len(cells) if cells[3:] in ([], ['范围'], ['files']) else 0
+        elif cells[:4] in (['单元', '执行方', '评审方', '依据'], ['unit', 'who', 'reviewer', 'basis']):
+            width = len(cells) if cells[4:] in ([], ['范围'], ['files']) else 0
         elif len(cells) == width:
             role = _normalize_role_cell(raw_cells[1])
             if cells[0] and role in _ROLES:

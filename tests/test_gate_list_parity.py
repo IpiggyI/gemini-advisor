@@ -126,8 +126,10 @@ def check_profile_separation(root):
     for scene in ("plan", "work", "review"):
         assert f"| {scene} |" in codex_body, (root, f"missing scene row {scene}")
     assert "| check |" not in codex_body, root
-    assert "gemini-4-hydrogen[high*, xhigh]" not in codex_body, root
-    assert "gemini-4-hydrogen[high*, xhigh]" in gemini_body, root
+    assert "gemini-4-hydrogen[high]" not in codex_body, root
+    assert "gemini-helium[xhigh]" not in codex_body, root
+    assert "gemini-4-hydrogen[high]" in gemini_body, root
+    assert "gemini-helium[xhigh]" in gemini_body, root
     print(f"PASS  {root.relative_to(REPO_ROOT)} three-scene profile separation")
 
 

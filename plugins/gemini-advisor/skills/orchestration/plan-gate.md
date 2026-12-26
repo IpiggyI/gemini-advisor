@@ -1,19 +1,19 @@
 # Planning and decision gate
 
-Follow the numbered gates in `delegation-card.md`.
+Follow gates 1-5 in `delegation-card.md`.
 
 **Planning phase (items 1-3)**
 
-Keep unit ownership clear in `exit_plan_mode`. Blind dual-track `codex` `scene=plan` is optional: pass only user words, requirements, constraints and read scope. Merge agreements, additions, verified exclusions and open choices.
+Put unit table + dispatch/review calls in `exit_plan_mode`. Default blind dual-track `codex` `scene=plan` unless waived: send only user words, goals, constraints, read scope; draft yours first; merge agreements, additions, exclusions, choices.
 
 **Approval**
 
-New features, cross-module changes, and `work` dispatches ask via `ask_question`; the selected option decides. On typed replies, stop affected work on revocation; restate negations, conditions or ambiguity before acting.
+Features, cross-module and `work` confirm table once via `ask_question`; choice decides. Typed replies: stop on revocation; restate negations, conditions, ambiguity.
 
 **Execution phase (item 5)**
 
-5. For implementation or check failures failing twice, send a read-only `plan` contract or readonly subagent carrying both failures. Exclude two-round review blockers; follow `SKILL.md`.
+5. On twice-failed implementation or check failures, send read-only `plan` or subagent with both failures. Exclude review caps; see `SKILL.md`.
 
 ## Review closure
 
-Routine changes get Tier 1-2 self-review. Add a clean reader if asked or checks miss a costly error (data loss, auth, billing, irreversible writes); name who gets hurt. Cross-vendor review is required only when named; if unavailable, stop and report.
+Small edits get Tier 1-2 self-review. Features, cross-module, multi-file behavior edits, or costly-error risks (data loss, auth, billing, irreversible writes) default to batch-end cross-vendor review unless waived: Gemini edits to `advisor_review`, Codex edits to readonly Gemini subagent (`Model="pro"`), splitting `files` by author on mixed edits. Stop if user-named reviewer is unavailable; log and proceed if default.

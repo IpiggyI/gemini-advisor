@@ -92,6 +92,7 @@ class Judgment(HookCase):
                                        '`本会话（self）`', 'self (inline)', '`self` (inline)', '`self (inline)`']),
                              ('codex', ['`codex`（Wave 1 异步）', 'Codex（`work`）', 'codex (Wave 1)（异步）',
                                         '``codex``', '``codex``（Wave 1）']),
+                             ('worker', ['worker', '子代理', '可写子代理', 'worker（self 子代理）']),
                              ('research', ['调研', '研究']),
                              ('work', ['codex 执行', 'codex/work', 'work', 'codex/work (Wave 2)']),
                              ('swarm', ['蜂群']),
@@ -103,11 +104,33 @@ class Judgment(HookCase):
                 self.assertEqual(extract_latest_judgment([planner(SELF), planner(text)]), (who, 1, raw))
         unit = 'Unit: fix who=本会话 basis=patch'
         self.assertEqual(extract_latest_judgment([planner(unit)]), ('self', 0, unit))
+        worker_unit = 'Unit: stats who=worker basis=isolation'
+        self.assertEqual(extract_latest_judgment([planner(worker_unit)]), ('worker', 0, worker_unit))
         table = '| Unit | Who | Basis | Files |\n|---|---|---|---|\n| fix | work | patch | a |'
         self.trace(planner(SELF), planner(table, WRITE), DONE)
         self.assertEqual(self.invoke(), {})
         self.trace(planner(table), planner('Unit: fix who=主控 basis=patch', EDIT), DONE)
         self.check_message(self.invoke(), 'who=self')
+
+    def test_reviewer_tables(self):
+        cases = [
+            ('| 单元 | 执行方 | 评审方 | 依据 |\n|---|---|---|---|\n', 4),
+            ('| Unit | Who | Reviewer | Basis |\n|---|---|---|---|\n', 4),
+            ('| 单元 | 执行方 | 评审方 | 依据 | 范围 |\n|---|---|---|---|---|\n', 5),
+            ('| Unit | Who | Reviewer | Basis | Files |\n|---|---|---|---|---|\n', 5),
+        ]
+        for header, width in cases:
+            extra = ' | a.py' if width == 5 else ''
+            for role in ('worker', 'codex'):
+                with self.subTest(header=header.splitlines()[0], role=role):
+                    table = header + f'| u1 | {role} | review | reason{extra} |'
+                    self.trace(planner(SELF), planner(table, WRITE), DONE)
+                    self.assertEqual(self.invoke(), {})
+            with self.subTest(header=header.splitlines()[0], role='self'):
+                table = header + f'| u1 | worker | codex | iso{extra} |\n| u2 | self | none | ui{extra} |'
+                self.trace(planner(table, WRITE), DONE)
+                self.check_message(self.invoke(conversationId=f'self-{width}-{len(header)}',
+                                               rootConversationId=f'self-{width}-{len(header)}'), 'who=self')
 
     def test_last_annotated_role_controls_reminder(self):
         for role in ['`codex`（Wave 1 异步）', 'Codex（`work`）']:

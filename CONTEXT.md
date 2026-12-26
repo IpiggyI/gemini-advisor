@@ -11,7 +11,7 @@ Antigravity 插件级 `SessionStart` 钩子，fail open。通过 stdin `conversa
 _Avoid_: 用环境变量 `ANTIGRAVITY_CONVERSATION_ID` 判断子代理；创建全盘 Git 基线或 `state/sessions/*.json`；沿用 7 天清理期限；随手跟踪或删除符号链接 / Windows junction。
 
 **判断行提醒（`hooks/judgment-reminder.py`）**:
-Antigravity 插件级 `PostInvocation` 钩子，fail open，绝不拒绝写入。豁免子代理、协调路径、临时路径、工作区外路径与通用外部运行标记正则 `^\.[a-z0-9-]+-advisor/running/[0-9a-f]{64}\.json$`。仅当本次调用（`step_index >= initialNumSteps`）存在关联 `GENERIC` 结果且未失败的交付物 `write_file`/`edit_file`，且最近一条有效判断行（兼容 `Unit:` 行与三/四列中英文分工表）为 `who=self`（或中文主会话）或本会话无判断行时，在 `~/.gemini-advisor/reminded/` 独占创建标记后通过 `injectSteps` 注入一次 `gemini-advisor judgment reminder:` 系统消息（单次调用多写入合并为一条，`who=self` 按步骤位置与原文去重，无判断行按会话去重）。
+Antigravity 插件级 `PostInvocation` 钩子，fail open，绝不拒绝写入。豁免子代理、协调路径、临时路径、工作区外路径与通用外部运行标记正则 `^\.[a-z0-9-]+-advisor/running/[0-9a-f]{64}\.json$`。仅当本次调用（`step_index >= initialNumSteps`）存在关联 `GENERIC` 结果且未失败的交付物 `write_file`/`edit_file`，且最近一条有效判断行（兼容 `Unit:` 行、三/四列无评审方表与四/五列含评审方分工表，识别 `worker` 角色）为 `who=self`（或中文主会话）或本会话无判断行时，在 `~/.gemini-advisor/reminded/` 独占创建标记后通过 `injectSteps` 注入一次 `gemini-advisor judgment reminder:` 系统消息（单次调用多写入合并为一条，`who=self` 按步骤位置与原文去重，无判断行按会话去重）。
 _Avoid_: `edit gate`（`edit-gate.py`，1.3.0 移除）；`plan gate`（`plan-gate.py`，1.3.0 移除）；`command gate`（`command-gate.py`，1.3.0 移除）；输出 `decision`/`permissionDecision`；为了消掉提醒补写或重写判断行；在 `PostToolUse` 用 `overwriteResult` 覆盖工具结果。
 
 **收尾提醒（`hooks/receipt-reminder.py`）**:
@@ -19,13 +19,13 @@ Antigravity 插件级 `Stop` 钩子，fail open。子代理、`continuationActiv
 _Avoid_: `receipt gate`（`receipt-gate.py`，1.3.0 移除）；`read-gate.py`（1.2.0 移除）；未闭环批准周期拦截；两轮非 `ACCEPT` 硬停；在 `USER_CANCELED` 或 `ERROR` 终止态拦截。
 
 **决策类型门**:
-五项决策以 `delegation-card.md` 为准：前三项（架构/迁移/API/重构策略、推翻既定方案、改公共接口或跨模块依赖）先出方案交用户拍板，盲双轨可选；第 4 项放宽验收标准直接交用户；第 5 项同一问题两次失败（仅限实现或检查失败，排除审查同处两轮阻断）用只读 `plan` 契约或只读子代理复核诊断。
+五项决策以 `delegation-card.md` 为准：前三项（架构/迁移/API/重构策略、推翻既定方案、改公共接口或跨模块依赖）除用户免除外默认走盲双轨 `codex` `scene=plan` 并交用户拍板；第 4 项放宽验收标准直接交用户；第 5 项同一问题两次失败（仅限实现或检查失败，排除审查返工上限）用只读 `plan` 契约或只读子代理复核诊断。
 _Avoid_: 与机械脚本门禁混淆；写成按文件行数或步数触发；`check` 场景（1.3.0 移除）。
 
 ### 调度原语与机制
 
 **判断行与方案拍板**:
-主代理用 `Unit: <name> who=<...> basis=<...>` 行或三/四列 Markdown 分工表（`| 单元 | 执行方 | 依据 |` 或 `| Unit | Who | Basis |`）向用户说明归属；这是参考信息，并非工具前提。新功能、跨模块改动与 `work` 派发通过宿主 `ask_question` 选择题取得用户批准；用户直接打字时由主代理按语义判断（撤销先停受影响动作；否定、条件或存疑先复述确认）。用户在本会话或仓库指令文件写明的声明（含免审要求或分工约定）压过冲突的默认规则。
+主代理用 `Unit: <name> who=<...> basis=<...>` 行、三/四列或含评审方的四/五列 Markdown 分工表（`| 单元 | 执行方 | 评审方 | 依据 |` 或 `| Unit | Who | Reviewer | Basis |`）向用户说明归属并在 `exit_plan_mode` 写入具体派发与评审调用；这是参考信息，并非工具前提。新功能、跨模块改动与 `work` 派发通过宿主 `ask_question` 选择题一次确认分工表；用户直接打字时由主代理按语义判断（撤销先停受影响动作；否定、条件或存疑先复述确认）。用户在本会话或仓库指令文件写明的声明（含免审要求或分工约定）压过冲突的默认规则。
 _Avoid_: `Plan-ID: P<n>` 编号强校验；打字口令解析（`批准`/`撤销`/`豁免验收`）；`gate_core.py`、`gemini_adapter.py` 与 `tests/replay/`（1.3.0 移除）；三角色 × 三档 `Route:` 语法。
 
 **判断卡（`delegation-card.md`）**:
@@ -33,7 +33,7 @@ _Avoid_: `Plan-ID: P<n>` 编号强校验；打字口令解析（`批准`/`撤销
 _Avoid_: 在判断卡重复运行器手册或突破 `tests/test_context_budget.py` 的单文件与总预算。
 
 **Codex 三场景（`plan`、`work`、`review`）与 Gemini 评审拨盘**:
-三场景表（`## Codex scenes`）与表外独立 Gemini 评审拨盘 `gemini-4-hydrogen[high*, xhigh]`（常规 `Model="flash"`，深度 `Model="pro"`）定义在 [`plugins/gemini-advisor/skills/orchestration/routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md)。三场景默认均为 `gpt-6.3-astra[medium]`，推荐升级档 `gpt-6.3-astra[high*, xhigh]`。各场景模板顶部 frontmatter 声明 `default_dial` 与 `escalation_dial`，由 `tests/test_routing_defaults.py` 校验一致性；运行器不再按路由档案拒绝派发。
+三场景表（`## Codex scenes`）与表外独立 Gemini 评审拨盘（常规 `Model="flash"` 为 `gemini-4-hydrogen[high]`，深度 `Model="pro"` 为 `gemini-helium[xhigh]`）定义在 [`plugins/gemini-advisor/skills/orchestration/routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md)。三场景默认均为 `gpt-6.3-astra[medium]`，推荐升级档 `gpt-6.3-astra[high*, xhigh]`。各场景模板顶部 frontmatter 声明 `default_dial` 与 `escalation_dial`，由 `tests/test_routing_defaults.py` 校验一致性；运行器不再按路由档案拒绝派发。
 _Avoid_: `check` 场景与 `routing-profile.mjs`（1.3.0 移除）；`escalate_reason` / `escalated` 字段（1.3.0 移除）；将 Gemini 评审拨盘混入 `## Codex scenes` 表格。
 
 **薄 MCP 服务（`codex`）与双模 CLI**:
@@ -45,7 +45,7 @@ _Avoid_: `plan_id`、`unit_names`、`review_sha256`、`review_files`、`review_f
 _Avoid_: 直接对比不同家族的强度名；把静态已知清单混同于路由档案当前生效格。
 
 **续用窗口与返工上限**:
-自前次回执 `lane_finished_at` 起 `1 hour` 内可传 `resume_session_id` 续用同一 Codex 会话；窗口与每张契约同一会话最多 3 次尝试（初派 + 2 次返工）由主代理维护，运行器不再拒绝超窗续用或设硬轮次上限（续审自动加 `=== Round <n> ===`）。
+自前次回执 `lane_finished_at` 起 `1 hour` 内可传 `resume_session_id` 续用同一 Codex 会话；窗口与每张契约/每轮审查周期最多允许 2 轮返工（初派/初审 + 2 次返工或复审，第 3 轮仍有阻断交用户）由主代理维护，运行器不再拒绝超窗续用或设硬轮次上限（续审自动加 `=== Round <n> ===`）。
 _Avoid_: 用包含验证耗时的 `finished_at` 计算续用窗口；`allow_stale_reuse_reason`（1.3.0 移除）。
 
 ### 交付契约、产物与观测
@@ -71,7 +71,7 @@ _Avoid_: 每改动一步就重跑全局耗时验收，或把「归批次」误�
 确定性参数校验、报错与诊断由代码表达，静态散文只留唯一归属处的判断规则与简短指向；第 3 层散文审查只核对未进代码的判断规则与已有引用，不因未穷举代码分支判阻断（[ADR 0010](docs/adr/0010-code-over-prose-text-self-check-and-manual-tables.md)）。随包预算（含 `README.md`）先定上限再裁剪，不按实测值反推放宽；文档卫生由 `tests/test_doc_hygiene.py` 核验，定期按[会话残留审计指南](docs/agents/session-residue-audit.md)清理。
 
 **三级审查与风险触发**:
-日常改动由主代理完成第 1、2 层差异核查。仅当用户要求或现有检查排不掉高代价错误（数据丢失、权限认证、计费、不可逆外部写入）时，另请上下文干净的读者；跨厂商仅在用户点名时必须。主代理按 [`scenes/review.md`](plugins/gemini-advisor/skills/orchestration/scenes/review.md) 重判阻断、建议与罕见；同处连续两轮阻断时停补，两轮后仍有阻断交用户裁定。
+小改由主代理完成第 1、2 层差异核查。新功能、跨模块、多文件行为改动或存在高代价错误风险（数据丢失、权限认证、计费、不可逆外部写入）时，除用户免除外默认在批末跨厂商审查，并按作者选对面厂商（Gemini 改动交 `advisor_review`，Codex 改动交只读 Gemini 子代理 `Model="pro"`，混合改动按作者拆分 `files`）；用户点名审查方不可用时停下告知，默认审查方不可用时记录后继续。主代理按 [`scenes/review.md`](plugins/gemini-advisor/skills/orchestration/scenes/review.md) 重判阻断、建议与罕见；每轮审查周期最多允许 2 轮返工（初审 + 2 次复审，第 3 轮仍有阻断交用户），同一根因两次修补无效时提前停手。
 
 **隔离槽位**:
 在 Git 仓库并行写入互不重叠的模块时复用 `wt-1`、`wt-2`；非 Git 目录无共享锁的不相交写作者允许使用 `swarm` `workspace: "inherit"`，其路径并入合入后评审范围。`@verifier` 仅作蜂群内部质量检查。单一写入、事后只读审查、批次宽检查、串行收尾或几分钟的小修均不建工作树或新开蜂群共享工作者。

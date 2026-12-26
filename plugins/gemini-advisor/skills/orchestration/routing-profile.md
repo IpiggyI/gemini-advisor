@@ -1,6 +1,6 @@
 # Gemini Advisor routing profile
 
-This user routing profile was declared on 2026-12-22, anchored to `gpt-6.3-astra` and `gemini-4-hydrogen`.
+This user routing profile was declared on 2026-12-26, anchored to `gpt-6.3-astra`, `gemini-4-hydrogen`, and `gemini-helium`.
 
 ## Codex scenes
 
@@ -16,7 +16,7 @@ Use the scene default unless specified. For an unknown model, Codex CLI selects 
 
 ## Gemini review
 
-- **Review dial.** `gemini-4-hydrogen[high*, xhigh]` (routine `Model="flash"`, deep `Model="pro"`).
+- **Review dial.** `gemini-4-hydrogen[high]` (routine `Model="flash"`); `gemini-helium[xhigh]` (deep `Model="pro"`).
 - **Swarm shell dial.** Prefer `gemini-4-hydrogen[high]` for lightweight `/swarm` workers calling `scripts/dispatch.mjs`.
 
 ## Session reuse windows

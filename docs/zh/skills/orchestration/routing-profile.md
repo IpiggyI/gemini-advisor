@@ -1,6 +1,6 @@
 # Gemini Advisor 路由档案
 
-本用户路由档案于 2026-12-22 声明，锚定 `gpt-6.3-astra` 与 `gemini-4-hydrogen`。
+本用户路由档案于 2026-12-26 声明，锚定 `gpt-6.3-astra`、`gemini-4-hydrogen` 与 `gemini-helium`。
 
 ## Codex scenes
 
@@ -16,7 +16,7 @@
 
 ## Gemini review
 
-- **Gemini 评审拨盘。** `gemini-4-hydrogen[high*, xhigh]`（常规 `Model="flash"`，深度 `Model="pro"`）。
+- **Gemini 评审拨盘。** `gemini-4-hydrogen[high]`（常规 `Model="flash"`）；`gemini-helium[xhigh]`（深度 `Model="pro"`）。
 - **蜂群命令行拨盘。** 调用 `scripts/dispatch.mjs` 的轻量 `/swarm` 工作者优先用 `gemini-4-hydrogen[high]`。
 
 ## Session reuse windows
