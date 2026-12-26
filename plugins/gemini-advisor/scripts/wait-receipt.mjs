@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFile, stat, unlink } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import {
   HEARTBEAT_MS,
@@ -9,9 +9,12 @@ import {
   resolveSpecHash,
   STATE_DIR_NAME,
   errorMessage,
+  formatLogNote,
   isMainModule,
+  readLogTail,
   requirePositiveNumber,
   requireString,
+  unlinkQuietly,
 } from "./runner-common.mjs";
 import { formatReceiptSummary } from "./dispatch.mjs";
 
@@ -100,6 +103,28 @@ export async function waitForReceipt({
   specHash = resolved;
   const receiptPath = path.join(receiptsDir, `${specHash}.json`);
   const markerPath = path.join(runningDir, `${specHash}.json`);
+  const logPath = path.join(runningDir, `${specHash}.log`);
+
+  const logRemoveError = (message) => process.stderr.write(`[wait-receipt] ${message}\n`);
+
+  async function complete(check) {
+    await unlinkQuietly(markerPath, 0, 50, logRemoveError);
+    if (check.summary.ok) await unlinkQuietly(logPath, 5, 50, logRemoveError);
+    return { status: "completed", exitCode: 0, summary: check.summary, receiptPath };
+  }
+
+  async function withoutReceipt(status, exitCode, message) {
+    const logInfo = await readLogTail(logPath);
+    return {
+      status,
+      exitCode,
+      error: message + formatLogNote(logInfo),
+      receiptPath,
+      runningLog: logInfo?.path ?? null,
+      stderrTail: logInfo?.tail ?? null,
+    };
+  }
+
   let lastHeartbeatAt = startedAt;
   let sawMarker = false;
   let lastParseError = null;
@@ -114,15 +139,7 @@ export async function waitForReceipt({
       };
     }
     const firstCheck = await tryReadReceipt(receiptPath, specHash);
-    if (firstCheck.found) {
-      await unlink(markerPath).catch(() => {});
-      return {
-        status: "completed",
-        exitCode: 0,
-        summary: firstCheck.summary,
-        receiptPath,
-      };
-    }
+    if (firstCheck.found) return complete(firstCheck);
     if (firstCheck.parseError) {
       lastParseError = firstCheck.parseError;
     }
@@ -142,21 +159,9 @@ export async function waitForReceipt({
       const staleAgeMs = now - markerStat.mtimeMs;
       if (staleAgeMs >= staleMs) {
         const recheck = await tryReadReceipt(receiptPath, specHash);
-        if (recheck.found) {
-          await unlink(markerPath).catch(() => {});
-          return {
-            status: "completed",
-            exitCode: 0,
-            summary: recheck.summary,
-            receiptPath,
-          };
-        }
-        return {
-          status: "stale",
-          exitCode: 2,
-          error: `running marker stale (${Math.round(staleAgeMs / 1000)}s without refresh >= ${Math.round(staleMs / 1000)}s) and no receipt exists at ${receiptPath}`,
-          receiptPath,
-        };
+        if (recheck.found) return complete(recheck);
+        return withoutReceipt("stale", 2,
+          `running marker stale (${Math.round(staleAgeMs / 1000)}s without refresh >= ${Math.round(staleMs / 1000)}s) and no receipt exists at ${receiptPath}`);
       }
 
       if (now - lastHeartbeatAt >= HEARTBEAT_MS) {
@@ -173,20 +178,8 @@ export async function waitForReceipt({
     } else if (sawMarker) {
       await sleep(Math.min(pollMs, 250), signal);
       const finalCheck = await tryReadReceipt(receiptPath, specHash);
-      if (finalCheck.found) {
-        return {
-          status: "completed",
-          exitCode: 0,
-          summary: finalCheck.summary,
-          receiptPath,
-        };
-      }
-      return {
-        status: "stale",
-        exitCode: 2,
-        error: `running marker vanished without producing receipt for ${specHash}`,
-        receiptPath,
-      };
+      if (finalCheck.found) return complete(finalCheck);
+      return withoutReceipt("stale", 2, `running marker vanished without producing receipt for ${specHash}`);
     } else {
       if (timeoutMs !== null && elapsedMs >= timeoutMs) {
         return {
@@ -197,28 +190,15 @@ export async function waitForReceipt({
         };
       }
       if (elapsedMs >= startGraceMs) {
-        return {
-          status: "missing",
-          exitCode: 1,
-          error: lastParseError
-            ? `receipt at ${receiptPath} is unreadable JSON (${errorMessage(lastParseError)})`
-            : `neither receipt nor running marker exists for ${specHash} under ${resolvedCwd}`,
-          receiptPath,
-        };
+        return withoutReceipt("missing", 1, lastParseError
+          ? `receipt at ${receiptPath} is unreadable JSON (${errorMessage(lastParseError)})`
+          : `neither receipt nor running marker exists for ${specHash} under ${resolvedCwd}`);
       }
     }
 
     if (timeoutMs !== null && elapsedMs >= timeoutMs) {
       const recheck = await tryReadReceipt(receiptPath, specHash);
-      if (recheck.found) {
-        await unlink(markerPath).catch(() => {});
-        return {
-          status: "completed",
-          exitCode: 0,
-          summary: recheck.summary,
-          receiptPath,
-        };
-      }
+      if (recheck.found) return complete(recheck);
       return {
         status: "timed_out",
         exitCode: 124,

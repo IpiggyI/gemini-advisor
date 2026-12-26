@@ -2,7 +2,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { access, mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
+import { access, mkdir, open, readFile, readdir, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -19,10 +19,13 @@ import {
   reportVerificationMessage,
   expandScopedFiles,
   errorMessage,
+  formatLogNote,
   hashSpec,
   parseReviewFindings,
+  readLogTail,
   requireString,
   truncateMarkdown,
+  unlinkQuietly,
   writeExclusive,
 } from "./runner-common.mjs";
 import { resolveDial, resolveAndCheckImages } from "./run-codex.mjs";
@@ -206,6 +209,17 @@ async function countCompletedReviewRounds(cwd, resumeSessionId) {
   return count;
 }
 
+async function isInsidePluginRoot(dirPath) {
+  let normRoot = await realpath(PLUGIN_ROOT).catch(() => path.resolve(PLUGIN_ROOT));
+  let normTarget = await realpath(dirPath).catch(() => path.resolve(dirPath));
+  if (process.platform === "win32") {
+    normRoot = normRoot.toLowerCase();
+    normTarget = normTarget.toLowerCase();
+  }
+  const rel = path.relative(normRoot, normTarget);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
 export async function prepareDispatch(rawInput) {
   guardLane();
   const unknown = Object.keys(rawInput).filter((key) => !INPUT_KEYS.has(key));
@@ -213,6 +227,9 @@ export async function prepareDispatch(rawInput) {
   if (rawInput.cwd !== undefined) requireString(rawInput.cwd, "cwd", { nonEmpty: true });
   const cwd = path.resolve(rawInput.cwd ?? process.cwd());
   if (!(await stat(cwd)).isDirectory()) throw new Error("cwd must be a directory");
+  if (await isInsidePluginRoot(cwd)) {
+    throw new Error(`cwd cannot be inside the plugin directory (${PLUGIN_ROOT}); pass the target workspace path`);
+  }
   const { scene } = rawInput;
   const template = await readSceneTemplate(scene);
   const warnings = [];
@@ -265,6 +282,7 @@ export async function prepareDispatch(rawInput) {
     const specText = `${JSON.stringify(spec, null, 2)}\n`;
     const specHash = hashSpec(Buffer.from(specText, "utf8"));
     const runningMarker = path.join(cwd, STATE_DIR_NAME, "running", `${specHash}.json`);
+    const runningLog = path.join(cwd, STATE_DIR_NAME, "running", `${specHash}.log`);
     const receiptPath = path.join(cwd, STATE_DIR_NAME, "receipts", `${specHash}.json`);
 
     try {
@@ -284,6 +302,7 @@ export async function prepareDispatch(rawInput) {
       specHash,
       pendingPath,
       runningMarker,
+      runningLog,
       receiptPath,
       warnings,
       after: template.after,
@@ -321,24 +340,30 @@ export async function launchAsyncRun(rawInput) {
       ? Math.min(rawInput.startup_wait_ms, ASYNC_STARTUP_WAIT_MS)
       : ASYNC_STARTUP_WAIT_MS;
 
+  let keepLog = false;
   try {
     const args = buildRunCodexArgs(prepared);
-    const child = spawn(process.execPath, args, {
-      cwd: prepared.cwd,
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    });
-
+    await mkdir(path.dirname(prepared.runningLog), { recursive: true });
+    const logHandle = await open(prepared.runningLog, "w", 0o600);
     let spawnError = null;
     let earlyExitCode = null;
-    child.once("error", (error) => {
-      spawnError = error;
-    });
-    child.once("exit", (code) => {
-      earlyExitCode = code ?? 1;
-    });
-    child.unref();
+    try {
+      const child = spawn(process.execPath, args, {
+        cwd: prepared.cwd,
+        detached: true,
+        stdio: ["ignore", "ignore", logHandle.fd],
+        windowsHide: true,
+      });
+      child.once("error", (error) => {
+        spawnError = error;
+      });
+      child.once("exit", (code) => {
+        earlyExitCode = code ?? 1;
+      });
+      child.unref();
+    } finally {
+      await logHandle.close();
+    }
 
     const deadline =
       typeof rawInput.deadline_ms === "number" && Number.isFinite(rawInput.deadline_ms)
@@ -364,7 +389,17 @@ export async function launchAsyncRun(rawInput) {
     const receiptReady = await fileExists(prepared.receiptPath);
     const markerReady = await fileExists(prepared.runningMarker);
     if (!receiptReady && !markerReady && earlyExitCode !== null) {
-      throw new Error(`run-codex.mjs exited early with code ${earlyExitCode} without receipt or running marker`);
+      keepLog = true;
+      const logInfo = await readLogTail(prepared.runningLog);
+      throw new Error(`run-codex.mjs exited early with code ${earlyExitCode} without receipt or running marker${formatLogNote(logInfo)}`);
+    }
+    if (receiptReady) {
+      try {
+        const receipt = JSON.parse(await readFile(prepared.receiptPath, "utf8"));
+        if (receipt?.error_class === "complete") await unlinkQuietly(prepared.runningLog, 5, 50, runtime.diagnostic);
+      } catch (error) {
+        runtime.diagnostic(`Could not read receipt for log cleanup: ${errorMessage(error)}`);
+      }
     }
 
     return {
@@ -375,12 +410,14 @@ export async function launchAsyncRun(rawInput) {
       spec_hash: prepared.specHash,
       pending_path: prepared.pendingPath,
       running_marker: prepared.runningMarker,
+      running_log: prepared.runningLog,
       receipt_path: prepared.receiptPath,
       await_command: prepared.awaitCommand,
     };
   } catch (error) {
     if (prepared.tempDiffPath) await unlink(prepared.tempDiffPath).catch(() => {});
     await cleanupFailedLaunch(prepared);
+    if (!keepLog) await unlinkQuietly(prepared.runningLog, 5, 50, runtime.diagnostic);
     throw error;
   }
 }

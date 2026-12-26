@@ -74,6 +74,7 @@ const SPEC_KEYS = new Set([
 
 const progress = { phase: "preparing", events: 0, lastEventAt: null, sessionId: null };
 let releaseRunningMarker = async () => {};
+let completedLogPath = null;
 let refreshRunningMarker = () => {};
 const runtime = {
   runner: "codex",
@@ -829,6 +830,7 @@ async function runMainWithArgs(state, parsedArguments) {
 
   const exitCode = await emitReceipt(state);
   if (exitCode === 0) {
+    completedLogPath = path.join(state.cwd, STATE_DIR_NAME, "running", `${state.specHash}.log`);
     const resolvedSpecPath = path.resolve(parsedArguments.specPath);
     const pendingDirectory = path.resolve(state.cwd, STATE_DIR_NAME, "pending");
     const relativeSpecPath = path.relative(pendingDirectory, resolvedSpecPath);
@@ -859,6 +861,13 @@ if (isMainModule(import.meta.url)) {
     process.exitCode = await main();
   } finally {
     await releaseRunningMarker();
+    if (completedLogPath) {
+      await unlink(completedLogPath).catch((error) => {
+        if (!["ENOENT", "EBUSY", "EPERM"].includes(error.code)) {
+          runtime.diagnostic(`Could not clear stderr log ${completedLogPath}: ${errorMessage(error)}`);
+        }
+      });
+    }
     process.removeListener("SIGTERM", onInterrupt);
     process.removeListener("SIGINT", onInterrupt);
   }

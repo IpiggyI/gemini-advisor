@@ -191,8 +191,8 @@ def case_protocol_tools_doctor_and_dispatch():
             assert tools["advisor_dispatch"]["annotations"]["readOnlyHint"] is False
             for ro in ("advisor_review", "advisor_status", "advisor_doctor"):
                 assert tools[ro]["annotations"]["readOnlyHint"] is True, ro
-            assert tools["advisor_dispatch"]["inputSchema"]["required"] == ["scene", "objective"]
-            assert tools["advisor_review"]["inputSchema"]["required"] == ["objective"]
+            assert tools["advisor_dispatch"]["inputSchema"]["required"] == ["scene", "cwd", "objective"]
+            assert tools["advisor_review"]["inputSchema"]["required"] == ["cwd", "objective"]
             for name in ("advisor_dispatch", "advisor_review"):
                 description = tools[name]["inputSchema"]["properties"]["title"]["description"].lower()
                 assert all(term in description for term in ("session list", "single line", "80", "objective", "chinese", "24", "6-14", "topic + action", "no file paths", "normalized")), description
@@ -208,6 +208,14 @@ def case_protocol_tools_doctor_and_dispatch():
             assert "verification" in constraints_desc and "read-only" in constraints_desc, constraints_desc
 
             assert tools["advisor_status"]["inputSchema"]["required"] == ["cwd"]
+            for name in ("advisor_dispatch", "advisor_review"):
+                base = {"objective": "Inspect"}
+                if name == "advisor_dispatch":
+                    base["scene"] = "plan"
+                for fields, hint in (({}, "cwd"), ({"cwd": " "}, "cwd"), ({"cwd": str(plugin)}, "plugin directory")):
+                    bad = client.request(40, "tools/call", {"name": name, "arguments": {**base, **fields}})["result"]
+                    assert bad["isError"] is True and hint in bad["content"][0]["text"], bad
+            assert not (plugin / ".gemini-advisor").exists() and not call_log.exists()
             valid = {"cwd": str(cwd), "objective": "Inspect", "no_diff": True}
             for tool, args, hint in (
                 ("advisor_dispatch", {**valid, "scene": "plan", "session_id": "s"}, "resume_session_id"),
@@ -345,8 +353,10 @@ def case_protocol_tools_doctor_and_dispatch():
             args.pop("scene")
             reply = client.request(75, "tools/call", {"name": "advisor_review", "arguments": args})["result"]
             launched = json.loads(reply["content"][0]["text"])
-            for key in ("files", "interfaces", "constraints", "title", "verification", "model", "service_tier", "did not run 1"):
+            for key in ("files", "title", "verification", "model", "service_tier", "did not run 1",
+                        "Pass existing results via files, objective or constraints."):
                 assert any(key in warning for warning in launched["warnings"]), launched
+            assert not any(warning.startswith("Joined ") or "interfaces" in warning for warning in launched["warnings"]), launched
             waited = subprocess.check_output([NODE, str(plugin / "scripts/wait-receipt.mjs"), "--cwd", str(cwd),
                                               "--spec-hash", launched["spec_hash"], "--poll-ms", "50"], env=env, timeout=8)
             assert json.loads(waited)["verification_summary"]["status"] == "not_run_report" and not (cwd / "pwned").exists()
@@ -385,6 +395,16 @@ def case_protocol_tools_doctor_and_dispatch():
             tampered_entries = [r for r in st_tampered["recent_receipts"] if r["receipt_path"] == str(tampered_path)]
             assert tampered_entries and tampered_entries[0]["await_command"] is None and tampered_entries[0]["spec_hash"] is None, tampered_entries
             tampered_path.unlink()
+            clean_reply = client.request(76, "tools/call", {"name": "advisor_review", "arguments": {
+                "cwd": str(cwd), "objective": "Clean array args", "files": ["app.py"],
+                "interfaces": ["one", "two"], "constraints": ["three", "four"], "no_diff": True, "async": True,
+            }})["result"]
+            assert not clean_reply["isError"], clean_reply
+            clean_launched = json.loads(clean_reply["content"][0]["text"])
+            assert clean_launched["warnings"] == [], clean_launched
+            waited_clean = subprocess.check_output([NODE, str(plugin / "scripts/wait-receipt.mjs"), "--cwd", str(cwd),
+                                                    "--spec-hash", clean_launched["spec_hash"], "--poll-ms", "50"], env=env, timeout=8)
+            assert json.loads(waited_clean)["run_status"] == "complete"
             orch = plugin / "skills/orchestration"
             (orch / "scenes/review.md").write_text("Missing frontmatter")
             (orch / "routing-profile.md").unlink()
@@ -426,6 +446,7 @@ def case_async_false_timeout_fallback_and_clean_eof():
             assert resp["result"]["isError"] is False, resp
             data = json.loads(resp["result"]["content"][0]["text"])
             assert data["ok"] is True and data["status"] == "running_in_background", data
+            assert Path(data["running_log"]) == Path(data["running_marker"]).with_suffix(".log")
             assert sync_elapsed < 1.0, sync_elapsed
             assert "await_command" in data and data["spec_hash"]
 
@@ -458,6 +479,7 @@ def case_async_false_timeout_fallback_and_clean_eof():
             tiny_elapsed = time.monotonic() - t_tiny
             tiny_data = json.loads(resp_tiny["result"]["content"][0]["text"])
             assert resp_tiny["result"]["isError"] is False and tiny_data["status"] == "running_in_background", resp_tiny
+            assert Path(tiny_data["running_log"]) == Path(tiny_data["running_marker"]).with_suffix(".log")
             assert tiny_elapsed < 0.5, (tiny_elapsed, resp_tiny)
         finally:
             assert client_tiny.close() == 0

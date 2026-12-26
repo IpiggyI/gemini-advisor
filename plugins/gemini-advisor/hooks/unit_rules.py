@@ -167,7 +167,7 @@ def load_transcript_rows(transcript_path):
 
 _ROLES = {
     alias: role for role, aliases in {
-        'self': ('主会话', '主控', 'self'),
+        'self': ('主会话', '主控', '本会话', 'self'),
         'swarm': ('蜂群', 'swarm'),
         'research': ('调研', '研究', 'research'),
         'codex': ('codex',),
@@ -176,6 +176,18 @@ _ROLES = {
         'plan': ('codex 规划', '规划', 'plan'),
     }.items() for alias in aliases
 }
+
+
+def _normalize_role_cell(cell):
+    text = cell.strip()
+    match = re.fullmatch(r'(`+)([^`]+)\1', text)
+    if match:
+        text = match[2].strip()
+    text = re.sub(r'(?:\s*(?:\([^()]*\)|（[^（）]*）))+$', '', text).strip()
+    match = re.fullmatch(r'(`+)([^`]+)\1', text)
+    if match:
+        text = match[2].strip()
+    return text.lower()
 
 
 def _judgments(text):
@@ -196,12 +208,14 @@ def _judgments(text):
         if line.startswith('>'):
             width = 0
             continue
-        cells = [cell.strip().strip('`').lower() for cell in line.strip('|').split('|')]
+        raw_cells = [cell.strip() for cell in line.strip('|').split('|')]
+        cells = [cell.strip('`').lower() for cell in raw_cells]
         if cells[:3] in (['单元', '执行方', '依据'], ['unit', 'who', 'basis']):
             width = len(cells) if cells[3:] in ([], ['范围'], ['files']) else 0
         elif len(cells) == width:
-            if cells[0] and cells[1] in _ROLES:
-                yield _ROLES[cells[1]], raw
+            role = _normalize_role_cell(raw_cells[1])
+            if cells[0] and role in _ROLES:
+                yield _ROLES[role], raw
         else:
             width = 0
             match = re.match(r'Unit:.*?\swho=(.+?)(?=\s+\w+=|$)', line.strip('`'), re.I)

@@ -117,7 +117,6 @@ export function normalizeFields(input, mode, warnings) {
     let value = input[key] === undefined ? "" : input[key];
     if (Array.isArray(value)) {
       requireStringArray(value, key, { nonEmptyItems: true });
-      warnings.push(`Joined ${key} with newlines.`);
       value = value.join("\n");
     }
     requireString(value, key);
@@ -398,6 +397,54 @@ export function compareFileDigests(before, after) {
   return [...files].filter((file) => before[file] !== after[file]).sort();
 }
 
+export async function readLogTail(logPath, maxBytes = 4096, maxChars = OUTPUT_TAIL_LENGTH) {
+  let handle;
+  try {
+    handle = await open(logPath, "r");
+    const { size } = await handle.stat();
+    if (!size) return { path: logPath, tail: "" };
+    const length = Math.min(size, maxBytes);
+    const buffer = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buffer, 0, length, size - length);
+    let tail = buffer.toString("utf8", 0, bytesRead);
+    const newline = tail.indexOf("\n");
+    if (size > maxBytes && newline >= 0 && newline < tail.length - 1) {
+      tail = tail.slice(newline + 1);
+    }
+    return { path: logPath, tail: maxChars ? tail.trim().slice(-maxChars) : "" };
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    return { path: logPath, tail: "", readError: errorMessage(error) };
+  } finally {
+    await handle?.close();
+  }
+}
+
+export function formatLogNote(logInfo) {
+  if (!logInfo) return "";
+  const note = `; stderr log: ${logInfo.path}`;
+  if (logInfo.readError) return `${note} (unreadable: ${logInfo.readError})`;
+  if (!logInfo.tail) return `${note} (empty)`;
+  return `${note}\n--- stderr tail ---\n${logInfo.tail}`;
+}
+
+export async function unlinkQuietly(filePath, retries = 5, delayMs = 50, onError = null) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await unlink(filePath);
+      return;
+    } catch (error) {
+      if (error?.code === "ENOENT") return;
+      if (attempt < retries && ["EBUSY", "EPERM"].includes(error?.code)) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      onError?.(`Could not remove ${filePath}: ${errorMessage(error)}`);
+      return;
+    }
+  }
+}
+
 export async function resolveSpecHash(cwd, input) {
   if (typeof input !== "string" || !SAFE_SPEC_HASH_RE.test(input)) {
     throw new Error("spec_hash must match 8–12 or 64 hexadecimal digits");
@@ -410,10 +457,11 @@ export async function resolveSpecHash(cwd, input) {
       if (error.code !== "ENOENT") throw error;
       return [];
     });
+    const pattern = dir === "running" ? /^([a-f0-9]{64})\.(?:json|log)$/ : /^([a-f0-9]{64})\.json$/;
     for (const entry of entries) {
-      if (entry.isFile() && /^[a-f0-9]{64}\.json$/.test(entry.name) && entry.name.startsWith(prefix)) {
-        matches.add(entry.name.slice(0, -5));
-      }
+      if (!entry.isFile() || !entry.name.startsWith(prefix)) continue;
+      const match = pattern.exec(entry.name);
+      if (match) matches.add(match[1]);
     }
   }
   if (matches.size > 1) throw new Error(`Ambiguous spec_hash ${prefix}: ${[...matches].sort().join(", ")}`);

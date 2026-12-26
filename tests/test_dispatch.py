@@ -106,6 +106,27 @@ def init_git_repo(cwd):
     subprocess.run([GIT, "-C", str(cwd), "commit", "-m", "init"], check=True, capture_output=True)
 
 
+def case_plugin_cwd():
+    with tempfile.TemporaryDirectory() as tmp:
+        plugin = setup_plugin_fixture(tmp)
+        fake_codex(tmp)
+        calls = Path(tmp) / "calls.jsonl"
+        env = make_env(tmp, tmp, {"CALL_LOG": str(calls), "PROMPT_LOG": str(Path(tmp) / "prompt")})
+        cmd = [NODE, str(plugin / "scripts/dispatch.mjs"), "--scene", "plan", "--objective", "Inspect"]
+        alias = Path(tmp) / "alias"
+        alias.symlink_to(plugin / "scripts", target_is_directory=True)
+        for target in (plugin, plugin / "scripts", alias, None):
+            args = ["--cwd", str(target)] if target else []
+            result = subprocess.run(cmd + args, cwd=plugin, capture_output=True, text=True, env=env, timeout=6)
+            assert result.returncode == 1 and "plugin directory" in result.stderr, result
+            assert not calls.exists() and not list(plugin.rglob(".gemini-advisor"))
+        sibling = Path(tmp) / "plugin-work"
+        sibling.mkdir()
+        for target in (plugin.parent, sibling):
+            result = subprocess.run(cmd + ["--cwd", str(target)], cwd=plugin, capture_output=True, text=True, env=env, timeout=6)
+            assert result.returncode == 0 and json.loads(result.stdout)["ok"], result
+
+
 def case_validation_and_missing_scene():
     with tempfile.TemporaryDirectory() as tmp:
         plugin = setup_plugin_fixture(tmp, include_scenes=True)
@@ -300,7 +321,8 @@ def case_sync_report_truncation_images_and_diff():
             broken_tmp.mkdir()
             broken_plugin = setup_plugin_fixture(broken_tmp, include_scenes=True)
             broken_runner = broken_plugin / "scripts/run-codex.mjs"
-            broken_runner.write_text(broken_runner.read_text().replace("async function main() {", "async function main() { return 2;"))
+            broken_runner.write_text(broken_runner.read_text().replace(
+                "async function main() {", 'async function main() { console.error("startup diagnostic"); return 2;'))
             isolated_tmpdir = broken_tmp / "tmpdiff"
             isolated_tmpdir.mkdir()
             broken_env = {**env_short, "TMPDIR": str(isolated_tmpdir), "TEMP": str(isolated_tmpdir), "TMP": str(isolated_tmpdir)}
@@ -309,6 +331,9 @@ def case_sync_report_truncation_images_and_diff():
                 capture_output=True, text=True, env=broken_env, timeout=6,
             )
             assert broken_launch.returncode == 1 and "exited early" in broken_launch.stderr, broken_launch
+            broken_log, = (cwd / ".gemini-advisor/running").glob("*.log")
+            assert len(broken_log.stem) == 64 and "startup diagnostic" in broken_log.read_text()
+            assert str(broken_log) in broken_launch.stderr and "startup diagnostic" in broken_launch.stderr
             assert not list((cwd / ".gemini-advisor/pending").glob("*.json"))
             assert list(isolated_tmpdir.glob("gemini-advisor-diff-*.diff")) == [], list(isolated_tmpdir.iterdir())
 
@@ -431,6 +456,8 @@ def case_async_and_wait_receipt_lifecycle():
         pending = json.loads(Path(launched["pending_path"]).read_text())
         assert pending["ignored_verification_count"] == 1 and pending["verification"] == []
         spec_hash = launched["spec_hash"]
+        running_log = Path(launched["running_log"])
+        assert running_log == cwd / ".gemini-advisor/running" / f"{spec_hash}.log" and running_log.is_file()
         assert str(wait_receipt) in launched["await_command"]
         assert f"--spec-hash {spec_hash[:12]} " in launched["await_command"]
 
@@ -452,6 +479,7 @@ def case_async_and_wait_receipt_lifecycle():
         assert waited["truncated"] is False
         assert waited["receipt_path"] == launched["receipt_path"]
         assert not Path(launched["running_marker"]).exists()
+        assert not running_log.exists()
         assert not Path(launched["pending_path"]).exists()
 
         # Identical requests get separate receipts.
@@ -520,6 +548,24 @@ def case_wait_receipt_error_exit_codes():
 
         receipts = running_dir.parent / "receipts"
         receipts.mkdir()
+        orphan_hash = "f" * 64
+        orphan_log = running_dir / f"{orphan_hash}.log"
+        orphan_log.write_text("orphan diagnostic\n")
+        orphan_cmd = [NODE, str(wait_receipt), "--cwd", str(cwd), "--spec-hash", orphan_hash[:12],
+                      "--poll-ms", "20", "--start-grace-ms", "60"]
+        orphan = subprocess.run(orphan_cmd, capture_output=True, text=True, env=env, timeout=5)
+        assert orphan.returncode == 1 and orphan_log.exists(), orphan
+        assert str(orphan_log) in orphan.stderr and "orphan diagnostic" in orphan.stderr, orphan
+        for error_class in ("codex_failed", "complete"):
+            (receipts / f"{orphan_hash}.json").write_text(json.dumps({"error_class": error_class}))
+            result = subprocess.run(orphan_cmd, capture_output=True, text=True, env=env, timeout=5)
+            assert result.returncode == 0 and json.loads(result.stdout)["error_class"] == error_class, result
+            assert orphan_log.exists() == (error_class == "codex_failed")
+        orphan_log.mkdir()
+        unremovable = subprocess.run(orphan_cmd, capture_output=True, text=True, env=env, timeout=5)
+        assert unremovable.returncode == 0 and json.loads(unremovable.stdout)["error_class"] == "complete", unremovable
+        assert "Could not remove" in unremovable.stderr and str(orphan_log) in unremovable.stderr, unremovable
+        orphan_log.rmdir()
         first, other = "d" * 64, "d" * 12 + "e" * 52
         cmd = [NODE, str(wait_receipt), "--cwd", str(cwd), "--spec-hash", first[:8], "--poll-ms", "15",
                "--start-grace-ms", "3000", "--timeout-sec", "4"]
@@ -547,15 +593,21 @@ def case_wait_receipt_error_exit_codes():
         stale_marker.write_text('{"phase":"cli","events":1}\n', encoding="utf-8")
         old_ts = time.time() - 200
         os.utime(stale_marker, (old_ts, old_ts))
-        stale = subprocess.run(
-            [NODE, str(wait_receipt), "--spec-hash", stale_hash, "--cwd", str(cwd), "--poll-ms", "50"],
-            capture_output=True, text=True, env=env, timeout=5,
-        )
-        assert stale.returncode == 2, (stale.returncode, stale.stderr)
+        stale_log = stale_marker.with_suffix(".log")
+        for content, expected in (("x" * 5000 + "\nstale diagnostic\n", "stale diagnostic"), ("", "(empty)")):
+            stale_log.write_text(content)
+            stale = subprocess.run(
+                [NODE, str(wait_receipt), "--spec-hash", stale_hash, "--cwd", str(cwd), "--poll-ms", "50"],
+                capture_output=True, text=True, env=env, timeout=5,
+            )
+            assert stale.returncode == 2 and stale_log.read_text() == content, stale
+            assert str(stale_log) in stale.stderr and expected in stale.stderr and "xxxx" not in stale.stderr, stale
 
         # 3. Vanished marker without receipt -> exit 2.
         vanish_hash = "b" * 64
         vanish_marker = running_dir / f"{vanish_hash}.json"
+        vanish_log = vanish_marker.with_suffix(".log")
+        vanish_log.write_text("vanished diagnostic\n")
         vanish_marker.write_text('{"phase":"cli","events":2}\n', encoding="utf-8")
 
         def delete_soon():
@@ -570,6 +622,7 @@ def case_wait_receipt_error_exit_codes():
         )
         t.join()
         assert vanished.returncode == 2, (vanished.returncode, vanished.stderr)
+        assert vanish_log.exists() and str(vanish_log) in vanished.stderr and "vanished diagnostic" in vanished.stderr
 
         # 4. Fresh marker + --timeout-sec expiry -> exit 124.
         live_hash = "c" * 64
@@ -766,6 +819,7 @@ if (saved !== await readFile(pendingPath, 'utf8')) throw Error('existing spec da
 
 
 CASES = [
+    ("plugin cwd guard", case_plugin_cwd),
     ("whole tree review", case_tree_diff),
     ("scoped review and raw-byte digests", case_scoped_review),
     ("review rounds", case_review_rounds),

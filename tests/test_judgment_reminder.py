@@ -12,6 +12,7 @@ from unit_rules import extract_latest_judgment
 
 SELF = 'Unit: fix who=self basis=small patch'
 WORK = 'Unit: fix who=codex scene=work basis=backend'
+TABLE_HEADER = '| 单元 | 执行方 | 依据 |\n|---|---|---|\n'
 WRITE = dict(name='write_file', args=json.dumps({'Path': 'src/a.py'}))
 EDIT = dict(name='edit_file', args={'TargetFile': 'b.py'})
 READ = dict(name='read_file', args={'Path': 'c.py'})
@@ -87,19 +88,45 @@ class Judgment(HookCase):
         self.check_message(self.invoke(), 'who=self')
 
     def test_roles_and_tables(self):
-        for who, aliases in [('self', ['主会话', '主控']), ('research', ['调研', '研究']),
-                             ('work', ['codex 执行', 'codex/work', 'work']), ('swarm', ['蜂群']),
+        for who, aliases in [('self', ['主会话', '主控', '本会话', '本会话（`self`）', '`本会话`（`self`）',
+                                       '`本会话（self）`', 'self (inline)', '`self` (inline)', '`self (inline)`']),
+                             ('codex', ['`codex`（Wave 1 异步）', 'Codex（`work`）', 'codex (Wave 1)（异步）',
+                                        '``codex``', '``codex``（Wave 1）']),
+                             ('research', ['调研', '研究']),
+                             ('work', ['codex 执行', 'codex/work', 'work', 'codex/work (Wave 2)']),
+                             ('swarm', ['蜂群']),
                              ('plan', ['codex 规划', '规划', 'plan']),
                              ('review', ['交叉审查', 'codex 审查', 'gemini 审查', '审查', 'codex/review', 'review'])]:
             for alias in aliases:
                 raw = f'| 修复 | {alias} | 小改 |'
-                text = '| 单元 | 执行方 | 依据 |\n|---|---|---|\n' + raw
+                text = TABLE_HEADER + raw
                 self.assertEqual(extract_latest_judgment([planner(SELF), planner(text)]), (who, 1, raw))
+        unit = 'Unit: fix who=本会话 basis=patch'
+        self.assertEqual(extract_latest_judgment([planner(unit)]), ('self', 0, unit))
         table = '| Unit | Who | Basis | Files |\n|---|---|---|---|\n| fix | work | patch | a |'
         self.trace(planner(SELF), planner(table, WRITE), DONE)
         self.assertEqual(self.invoke(), {})
         self.trace(planner(table), planner('Unit: fix who=主控 basis=patch', EDIT), DONE)
         self.check_message(self.invoke(), 'who=self')
+
+    def test_last_annotated_role_controls_reminder(self):
+        for role in ['`codex`（Wave 1 异步）', 'Codex（`work`）']:
+            with self.subTest(role=role):
+                table = TABLE_HEADER + f'| 规划 | self | 小改 |\n| 修复 | {role} | 后端 |'
+                self.trace(planner(table, WRITE), DONE)
+                self.assertEqual(self.invoke(), {})
+        for role in ['本会话（`self`）', 'self (inline)']:
+            with self.subTest(role=role):
+                table = TABLE_HEADER + f'| 规划 | codex | 后端 |\n| 修复 | {role} | 小改 |'
+                self.trace(planner(table, WRITE), DONE)
+                self.check_message(self.invoke(), 'who=self')
+
+    def test_invalid_role_cells_preserve_previous_judgment(self):
+        for role in ['委托给 codex（异步）', '待定（self）', '(self)', 'self (unclosed',
+                     'self (inline) extra', 'self（错配)', '`self` and `codex`', 'self (a (b))', '``self`']:
+            with self.subTest(role=role):
+                table = TABLE_HEADER + f'| 修复 | {role} | 小改 |'
+                self.assertEqual(extract_latest_judgment([planner(SELF), planner(table)]), ('self', 0, SELF))
 
     def test_concurrent_claim(self):
         self.trace(planner(SELF, WRITE), DONE)

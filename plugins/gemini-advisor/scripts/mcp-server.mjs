@@ -108,7 +108,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["scene", "objective"],
+      required: ["scene", "cwd", "objective"],
       properties: {
         scene: { type: "string", enum: SCENES },
         cwd: { type: "string" },
@@ -141,7 +141,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["objective"],
+      required: ["cwd", "objective"],
       properties: {
         cwd: { type: "string" },
         objective: { type: "string" },
@@ -240,7 +240,7 @@ async function handleDispatchTool(args, signal) {
     };
   }
 
-  const resolvedCwd = args.cwd ?? process.cwd();
+  const resolvedCwd = path.resolve(args.cwd);
   const remainingWaitMs = deadline - Date.now();
   if (remainingWaitMs <= 0) {
     if (launchPayload.status === "completed") {
@@ -254,6 +254,7 @@ async function handleDispatchTool(args, signal) {
             mode: "sync",
             warnings: launchPayload.warnings,
             ...summary,
+            ...(!summary.ok && { running_log: launchPayload.running_log }),
           },
         };
       } catch {
@@ -270,6 +271,7 @@ async function handleDispatchTool(args, signal) {
         spec_hash: launchPayload.spec_hash,
         pending_path: launchPayload.pending_path,
         running_marker: launchPayload.running_marker,
+        running_log: launchPayload.running_log,
         receipt_path: launchPayload.receipt_path,
         await_command: launchPayload.await_command,
       },
@@ -292,6 +294,7 @@ async function handleDispatchTool(args, signal) {
         mode: "sync",
         warnings: launchPayload.warnings,
         ...waited.summary,
+        ...(!waited.summary.ok && { running_log: launchPayload.running_log }),
       },
     };
   }
@@ -307,6 +310,7 @@ async function handleDispatchTool(args, signal) {
         spec_hash: launchPayload.spec_hash,
         pending_path: launchPayload.pending_path,
         running_marker: launchPayload.running_marker,
+        running_log: launchPayload.running_log,
         receipt_path: launchPayload.receipt_path,
         await_command: launchPayload.await_command,
       },
@@ -319,6 +323,7 @@ async function handleDispatchTool(args, signal) {
       ok: false,
       status: waited.status,
       error: waited.error,
+      running_log: launchPayload.running_log,
       spec_hash: launchPayload.spec_hash,
       receipt_path: launchPayload.receipt_path,
       await_command: launchPayload.await_command,

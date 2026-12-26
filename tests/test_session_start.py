@@ -126,6 +126,8 @@ def case_fail_open_and_cleanup():
         stale_receipt = adv / "receipts" / "deadbeef.json"
         fresh_receipt = adv / "receipts" / "fresh111.json"
         stale_running = adv / "running" / "oldrun.json"
+        stale_log = adv / "running" / ("a" * 64 + ".log")
+        fresh_log = adv / "running" / ("b" * 64 + ".log")
         stale_lock = adv / "state" / "edit-deny-old.lock"
         outside_file = Path(tmp) / "outside.json"
         outside_file.write_text("keep", encoding="utf-8")
@@ -134,6 +136,9 @@ def case_fail_open_and_cleanup():
         for f in (protected_receipt, protected_log, stale_receipt, fresh_receipt, stale_running, stale_lock):
             f.write_text("x", encoding="utf-8")
         recent = time.time() - 29 * 86400
+        for log, timestamp in ((stale_log, old_ts), (fresh_log, recent)):
+            log.write_text("stderr", encoding="utf-8")
+            os.utime(log, (timestamp, timestamp))
         os.utime(fresh_receipt, (recent, recent))
         os.utime(protected_receipt, (old_ts, old_ts))
         os.utime(protected_log, (old_ts, old_ts))
@@ -150,6 +155,8 @@ def case_fail_open_and_cleanup():
         assert fresh_receipt.exists(), "fresh receipt removed"
         assert not stale_receipt.exists(), "stale receipt kept"
         assert not stale_running.exists(), "stale running marker kept"
+        assert not stale_log.exists(), "stale stderr log kept"
+        assert fresh_log.exists(), "fresh stderr log removed"
         assert stale_lock.exists(), "unrelated file removed"
         assert symlink_in_receipts.is_symlink() and outside_file.exists(), "symlink followed or unlinked"
 
