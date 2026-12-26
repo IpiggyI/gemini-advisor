@@ -1,10 +1,10 @@
 # Gemini Advisor routing profile
 
-This user routing profile was declared on 2026-12-26, anchored to `gpt-6.3-astra`, `gemini-4-hydrogen`, and `gemini-helium`.
+Declared on 2026-12-26; anchored to `gpt-6.3-astra`, `gemini-4-hydrogen`, `gemini-helium`, and `gemini-4-neon`.
 
 ## Codex scenes
 
-Use the scene default unless specified. For an unknown model, Codex CLI selects omitted effort. Escalation is optional. Codex CLI decides availability.
+Use scene defaults unless specified; escalation is optional.
 
 | Scene | Mode | Default | Escalation |
 |---|---|---|---|
@@ -12,13 +12,14 @@ Use the scene default unless specified. For an unknown model, Codex CLI selects 
 | work | implement | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
 | review | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
 
-- **Effort notation.** `model[a*, b]` marks default with `*` for multiple efforts; omit `*` for one effort.
+- `model[a*, b]` marks default with `*`; omit `*` for one effort.
 
-## Gemini review
+## Gemini subagents
 
-- **Review dial.** `gemini-4-hydrogen[high]` (routine `Model="flash"`); `gemini-helium[xhigh]` (deep `Model="pro"`).
-- **Swarm shell dial.** Prefer `gemini-4-hydrogen[high]` for lightweight `/swarm` workers calling `scripts/dispatch.mjs`.
+- **Review (Codex edits):** `gemini-4-neon[xhigh]` (`Model="Gemini Neon (XHigh)"`, fallback `Model="pro"`).
+- **Research & swarm shell:** `gemini-4-hydrogen[high]` (`Model="flash"`).
+- **Worker:** `gemini-helium[xhigh]` (`Model="pro"`).
 
-## Session reuse windows
+## Session reuse
 
-- The main agent enforces 1 hour from `lane_finished_at` for Codex session reuse.
+- Reuse Codex sessions within 1 hour of `lane_finished_at`.

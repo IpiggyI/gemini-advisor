@@ -1,8 +1,8 @@
 {
   "name": "gemini-advisor",
   "displayName": "Gemini Advisor",
-  "version": "1.3.0",
-  "description": "Four-stage swimlane workflow for Antigravity: combines native research subagents, ask_question plan approval, and conditional multi-module swarm with three Codex scenes (plan, work, review) and non-blocking one-time reminder hooks via thin MCP and CLI runners.",
+  "version": "1.4.0",
+  "description": "Four-stage swimlane workflow for Antigravity: self-contained delegation card, research/worker isolation, default author-split cross-vendor review, three Codex scenes (plan, work, review), and non-blocking compaction/receipt hooks via thin MCP and CLI runners.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "IpiggyI",
@@ -10,7 +10,7 @@
   },
   "repository": "https://github.com/IpiggyI/gemini-advisor",
   "suggestedPrompts": [
-    "Plan this multi-module feature with Unit assignments and consult codex plan scene before coding",
+    "Plan this multi-module feature with an ownership and reviewer table and consult codex plan scene before coding",
     "Dispatch isolated backend implementation to codex work scene and verify with tier 3 review",
     "Run advisor_review on the current repository diff and close all blocking findings"
   ]

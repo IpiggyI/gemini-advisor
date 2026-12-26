@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Enforce pre-set character caps on shipped rules, cards, skill docs, and README.md.
 
-Caps are set before trimming (ADR 0010). Never raise a cap from a measurement.
+Caps are set before trimming (ADR 0010, revised by ADR 0011). Never raise a cap from a measurement.
 """
 import sys
 from pathlib import Path
@@ -9,16 +9,13 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = REPO_ROOT / "plugins" / "gemini-advisor"
 
-TOTAL_BUDGET = 12000
+TOTAL_BUDGET = 7500
 README_BUDGET = 9000
 BUDGETS = (
-    ("rules/AGENTS.md", 400),
-    ("skills/orchestration/delegation-card.md", 1550),
-    ("skills/orchestration/SKILL.md", 2350),
-    ("skills/orchestration/routing-profile.md", 1100),
-    ("skills/orchestration/runners.md", 1200),
-    ("skills/orchestration/plan-gate.md", 1150),
-    ("skills/orchestration/lanes-swarm.md", 1300),
+    ("rules/AGENTS.md", 320),
+    ("skills/orchestration/delegation-card.md", 2000),
+    ("skills/orchestration/SKILL.md", 1450),
+    ("skills/orchestration/routing-profile.md", 950),
     ("skills/orchestration/lane-preamble.md", 370),
     ("skills/orchestration/lane-preamble-report.md", 280),
     ("skills/orchestration/scenes/plan.md", 430),

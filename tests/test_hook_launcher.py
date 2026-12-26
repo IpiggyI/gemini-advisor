@@ -10,7 +10,7 @@ import unittest
 
 PLUGIN = Path(__file__).resolve().parents[1] / 'plugins' / 'gemini-advisor'
 HOOKS = PLUGIN / 'hooks'
-EVENTS = {'session-start': ('SessionStart', 20), 'judgment-reminder': ('PostInvocation', 10),
+EVENTS = {'session-start': ('SessionStart', 20), 'compaction-card': ('PreInvocation', 10),
           'receipt-reminder': ('Stop', 20)}
 
 
@@ -79,9 +79,8 @@ class Launcher(HookCase):
 
     def test_routes(self):
         self.assertIn('injectSteps', self.launch('session-start'))
-        self.trace(dict(type='PLANNER_RESPONSE', tool_calls=[dict(name='write_file', args={'Path': 'a'})]),
-                   dict(type='GENERIC', status='DONE'))
-        self.assertIn('injectSteps', self.launch('judgment-reminder'))
+        self.trace(dict(type='USER_INPUT', content='hi'), dict(type='CHECKPOINT', content='# Resuming'))
+        self.assertIn('injectSteps', self.launch('compaction-card'))
         pending = self.repo / '.gemini-advisor' / 'pending'
         pending.mkdir(parents=True)
         (pending / 'a.json').write_bytes(b'{}')

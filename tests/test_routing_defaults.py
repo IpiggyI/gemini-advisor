@@ -39,7 +39,16 @@ def main():
     known = runner.split("const KNOWN_MODELS = new Set([")[1].split("]);")[0]
     candidates = set(re.findall(r"\bgpt-[\w.-]+", profile))
     assert candidates and candidates <= set(re.findall(r'"([^"]+)"', known)), candidates
-    print("PASS  three scene defaults, escalation choices and GPT candidate coverage")
+    # Ensure explicit Gemini cross-vendor review model matches across card and profile (EN + ZH).
+    roots = (ORCH, Path(__file__).resolve().parents[1] / "docs/zh/skills/orchestration")
+    models = set()
+    for root in roots:
+        for fname in ("delegation-card.md", "routing-profile.md"):
+            found = re.findall(r'Model="(Gemini [^"]+)"', (root / fname).read_text(encoding="utf-8"))
+            assert len(found) == 1, (root / fname, found)
+            models.add(found[0])
+    assert models == {"Gemini Neon (XHigh)"}, models
+    print("PASS  three scene defaults, escalation choices, GPT candidates and Gemini review model parity")
 
 
 if __name__ == "__main__":

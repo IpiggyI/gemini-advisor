@@ -530,6 +530,7 @@ async function main() {
   [--service-tier <tier>] [--profile <name>] [--timeout-sec <n>] [--idle-timeout-sec <n>]
   [--diff [ref] | --no-diff] [--async] [--force]
 Only work runs verification commands. Repeat --files, --images or --verification as needed.
+Use --force to override the 300s failure cooldown. On Windows CLI, omit --async and run sync in background.
 `);
     return 0;
   }

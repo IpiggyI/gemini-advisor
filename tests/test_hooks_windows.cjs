@@ -13,11 +13,11 @@ if (process.platform !== 'win32') {
 const repoRoot = path.resolve(__dirname, '..');
 const srcPlugin = path.join(repoRoot, 'plugins', 'gemini-advisor');
 const hooksJson = JSON.parse(fs.readFileSync(path.join(srcPlugin, 'hooks.json'), 'utf8'));
-assert.deepEqual(Object.keys(hooksJson).sort(), ['judgment-reminder', 'receipt-reminder', 'session-start']);
+assert.deepEqual(Object.keys(hooksJson).sort(), ['compaction-card', 'receipt-reminder', 'session-start']);
 assert(!JSON.stringify(hooksJson).includes('PreToolUse'));
 const cmds = {
   sessionStart: hooksJson['session-start'].SessionStart[0].command,
-  judgmentReminder: hooksJson['judgment-reminder'].PostInvocation[0].command,
+  compactionCard: hooksJson['compaction-card'].PreInvocation[0].command,
   receiptReminder: hooksJson['receipt-reminder'].Stop[0].command,
 };
 
@@ -131,8 +131,8 @@ try {
   assert.equal(fs.existsSync(freshMarker), true);
   console.log('PASS 1: Windows cmd /c session-start inject + 30d workspace/reminded cleanup');
 
-  // 2. PostInvocation judgment-reminder fires once per self/missing write and never blocks
-  const transcriptPath = path.join(tmpRoot, 'transcript_full.jsonl');
+  // 2. PreInvocation compaction-card re-injects once after CHECKPOINT and never blocks
+  const transcriptPath = path.join(tmpRoot, 'transcript.jsonl');
   const session = {
     conversationId: 'win-conv-1',
     rootConversationId: 'win-conv-1',
@@ -140,41 +140,27 @@ try {
     workspacePaths: [workDir],
     transcriptPath,
   };
-  const targetFile = path.join(workDir, 'src', 'app.js');
   const rows = [
-    {
-      step_index: 0,
-      type: 'PLANNER_RESPONSE',
-      content: 'Unit: app who=self basis=win-test',
-      tool_calls: [{ name: 'write_file', args: { Path: targetFile } }],
-    },
-    {
-      step_index: 1,
-      type: 'GENERIC',
-      status: 'DONE',
-      content: 'Wrote file.',
-    },
+    { step_index: 0, type: 'USER_INPUT', content: 'start' },
+    { step_index: 1, type: 'CHECKPOINT', content: '# Resuming from a compaction' },
   ];
   fs.writeFileSync(transcriptPath, rows.map(r => JSON.stringify(r)).join('\n') + '\n', 'utf8');
-  const rJudge1 = parseOut(runGoCmdHook(cmds.judgmentReminder, {
+  const rCompact1 = parseOut(runGoCmdHook(cmds.compactionCard, {
     ...session,
-    hookEventName: 'PostInvocation',
-    initialNumSteps: 0,
+    hookEventName: 'PreInvocation',
   }));
-  assert.equal(rJudge1.status, 0, rJudge1.stderr);
-  assert.equal(rJudge1.stderr, '', rJudge1.stderr);
-  const j1 = JSON.parse(rJudge1.stdout);
-  assert.match(j1.injectSteps[0].systemMessage.systemMessage, /gemini-advisor judgment reminder:/);
-  assert.equal(j1.terminationBehavior, '');
+  assert.equal(rCompact1.status, 0, rCompact1.stderr);
+  assert.equal(rCompact1.stderr, '', rCompact1.stderr);
+  const c1 = JSON.parse(rCompact1.stdout);
+  assert(c1.injectSteps[0].systemMessage.systemMessage.includes(pluginDir), rCompact1.stdout);
 
-  const rJudge2 = parseOut(runGoCmdHook(cmds.judgmentReminder, {
+  const rCompact2 = parseOut(runGoCmdHook(cmds.compactionCard, {
     ...session,
-    hookEventName: 'PostInvocation',
-    initialNumSteps: 0,
+    hookEventName: 'PreInvocation',
   }));
-  assert.equal(rJudge2.status, 0, rJudge2.stderr);
-  assert.deepEqual(JSON.parse(rJudge2.stdout), {});
-  console.log('PASS 2: Windows cmd /c PostInvocation judgment-reminder one-time inject');
+  assert.equal(rCompact2.status, 0, rCompact2.stderr);
+  assert.deepEqual(JSON.parse(rCompact2.stdout), {});
+  console.log('PASS 2: Windows cmd /c PreInvocation compaction-card one-time inject');
 
   // 3. Stop receipt-reminder emits continue once, then allow on continuationActive and repeat
   fs.writeFileSync(
@@ -237,10 +223,10 @@ try {
   assert.deepEqual(JSON.parse(rNoPyStart.stdout), {});
   assert.match(rNoPyStart.stderr, /session-start skipped: python runtime missing/);
 
-  const rNoPyJudge = parseOut(runGoCmdHook(cmds.judgmentReminder, { hookEventName: 'PostInvocation' }, noPyEnv));
-  assert.equal(rNoPyJudge.status, 0, rNoPyJudge.stderr);
-  assert.deepEqual(JSON.parse(rNoPyJudge.stdout), {});
-  assert.match(rNoPyJudge.stderr, /judgment-reminder skipped: python runtime missing/);
+  const rNoPyCompact = parseOut(runGoCmdHook(cmds.compactionCard, { hookEventName: 'PreInvocation' }, noPyEnv));
+  assert.equal(rNoPyCompact.status, 0, rNoPyCompact.stderr);
+  assert.deepEqual(JSON.parse(rNoPyCompact.stdout), {});
+  assert.match(rNoPyCompact.stderr, /compaction-card skipped: python runtime missing/);
 
   const rNoPyStop = parseOut(runGoCmdHook(cmds.receiptReminder, { hookEventName: 'Stop' }, noPyEnv));
   assert.equal(rNoPyStop.status, 0, rNoPyStop.stderr);

@@ -103,7 +103,7 @@ const TOOLS = [
   {
     name: "advisor_dispatch",
     description:
-      "Dispatch a structured Codex scene task (`plan`, `work`, or `review`). Prefer the default `async: true`, returning immediately with `spec_hash` and `await_command`.",
+      "Dispatch a structured Codex scene task (`plan`, `work`, or `review`). Prefer the default `async: true`, returning immediately with `spec_hash` and `await_command`; run `await_command` in the background (`WaitMsBeforeAsync: 500`) and stop, never poll.",
     annotations: { readOnlyHint: false },
     inputSchema: {
       type: "object",
@@ -136,7 +136,7 @@ const TOOLS = [
   {
     name: "advisor_review",
     description:
-      "Run a read-only Codex code/plan/architecture review for files or the working tree under cwd against HEAD. Set `base_ref` to override it. Put already-run verification commands and results in `constraints`. Prefer the default `async: true`.",
+      "Run a read-only Codex code/plan/architecture review for files or the working tree under cwd against HEAD. Set `base_ref` to override it. Put already-run verification commands and results in `constraints`. Prefer the default `async: true`, then run the returned `await_command` in the background (`WaitMsBeforeAsync: 500`) and stop, never poll.",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",

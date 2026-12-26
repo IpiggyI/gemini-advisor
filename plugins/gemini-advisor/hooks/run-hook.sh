@@ -1,7 +1,7 @@
 #!/bin/sh
 hook="$1"
 case "$hook" in
-  session-start|judgment-reminder) fail_open='{}' ;;
+  session-start|compaction-card) fail_open='{}' ;;
   receipt-reminder) fail_open='{"decision":"allow"}' ;;
   *)
     printf '%s\n' "gemini-advisor unknown hook $hook (fail open)" >&2

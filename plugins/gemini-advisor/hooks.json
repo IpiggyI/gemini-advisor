@@ -8,11 +8,11 @@
       }
     ]
   },
-  "judgment-reminder": {
-    "PostInvocation": [
+  "compaction-card": {
+    "PreInvocation": [
       {
         "type": "command",
-        "command": "set _='& hooks\\run-hook.cmd judgment-reminder & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh judgment-reminder",
+        "command": "set _='& hooks\\run-hook.cmd compaction-card & exit /b & '&& exec /bin/sh ./hooks/run-hook.sh compaction-card",
         "timeout": 10
       }
     ]

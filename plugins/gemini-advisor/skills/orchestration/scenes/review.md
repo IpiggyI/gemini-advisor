@@ -9,7 +9,7 @@ after: Assess the findings and decide on fixes.
 
 ## Scene: `review` (Tier 3)
 
-Inspect the diff, callers, contract and evidence. Codex puts only `ACCEPT`, `ACCEPT-WITH-REWORK` or `REJECT` on line 1. Read-only Gemini subagents put `Verdict: ACCEPT|REJECT` and `Blocking: <n>` on lines 1-2. Use all three headings with `None` for empty sections. Use one top-level bullet per finding with `file:line`, trigger path, user consequence and frequency (`common` or `rare`).
+Inspect diff, callers, contract and evidence. Codex: line 1 only `ACCEPT`, `ACCEPT-WITH-REWORK` or `REJECT`. Gemini subagents: lines 1-2 `Verdict: ACCEPT|REJECT` and `Blocking: <n>`. Use all three headings with `None` for empty sections. Use one top-level bullet per finding with `file:line`, trigger path, user consequence and frequency (`common` or `rare`).
 
 **Blocking**
 
@@ -20,7 +20,7 @@ Missing required checks and these harms always block:
 - Incorrect billing
 - Unapproved irreversible external writes, including sent messages
 
-Otherwise count contract-named scenarios in usual forms as common and block common violations of acceptance criteria, preserved constraints, tests, crashes, wrong results or release failures.
+Otherwise treat contract-named usual scenarios as common; block common violations of acceptance criteria, constraints, tests, crashes, wrong results or release failures.
 
 **Suggestion**
 
@@ -28,7 +28,7 @@ Optional improvements without re-review.
 
 **Rare**
 
-List defects requiring unusual inputs, settings, timing, mid-run damage or unsupported platforms.
+List defects requiring unusual inputs, settings, timing, mid-run damage or unsupported platforms, except the five always-blocking harms above.
 
 **Follow-up rounds**
 

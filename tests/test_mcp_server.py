@@ -206,6 +206,9 @@ def case_protocol_tools_doctor_and_dispatch():
             assert "verification" in review_desc and "constraints" in review_desc, review_desc
             constraints_desc = tools["advisor_review"]["inputSchema"]["properties"]["constraints"]["description"].lower()
             assert "verification" in constraints_desc and "read-only" in constraints_desc, constraints_desc
+            for name in ("advisor_dispatch", "advisor_review"):
+                tool_desc = tools[name]["description"].lower()
+                assert "await_command" in tool_desc and "500" in tool_desc and "never poll" in tool_desc, (name, tool_desc)
 
             assert tools["advisor_status"]["inputSchema"]["required"] == ["cwd"]
             for name in ("advisor_dispatch", "advisor_review"):

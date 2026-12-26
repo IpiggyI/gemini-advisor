@@ -10,9 +10,9 @@
 Antigravity 插件级 `SessionStart` 钩子，fail open。通过 stdin `conversationId != rootConversationId` 豁免 `invoke_subagent` 子代理，支持 `GEMINI_ADVISOR_SKIP_CARD=1` 跳过；在父会话注入展开 `{plugin_root}` 的判断卡 `delegation-card.md`，并用 `lstat` 与重解析点检测独立清理 `<cwd>/.gemini-advisor/{receipts,running}/` 与 `~/.gemini-advisor/reminded/` 中超过 30 天的过期文件（保留待验收规格关联回执与验证日志，不因工作区目录缺失而跳过主目录清理）。
 _Avoid_: 用环境变量 `ANTIGRAVITY_CONVERSATION_ID` 判断子代理；创建全盘 Git 基线或 `state/sessions/*.json`；沿用 7 天清理期限；随手跟踪或删除符号链接 / Windows junction。
 
-**判断行提醒（`hooks/judgment-reminder.py`）**:
-Antigravity 插件级 `PostInvocation` 钩子，fail open，绝不拒绝写入。豁免子代理、协调路径、临时路径、工作区外路径与通用外部运行标记正则 `^\.[a-z0-9-]+-advisor/running/[0-9a-f]{64}\.json$`。仅当本次调用（`step_index >= initialNumSteps`）存在关联 `GENERIC` 结果且未失败的交付物 `write_file`/`edit_file`，且最近一条有效判断行（兼容 `Unit:` 行、三/四列无评审方表与四/五列含评审方分工表，识别 `worker` 角色）为 `who=self`（或中文主会话）或本会话无判断行时，在 `~/.gemini-advisor/reminded/` 独占创建标记后通过 `injectSteps` 注入一次 `gemini-advisor judgment reminder:` 系统消息（单次调用多写入合并为一条，`who=self` 按步骤位置与原文去重，无判断行按会话去重）。
-_Avoid_: `edit gate`（`edit-gate.py`，1.3.0 移除）；`plan gate`（`plan-gate.py`，1.3.0 移除）；`command gate`（`command-gate.py`，1.3.0 移除）；输出 `decision`/`permissionDecision`；为了消掉提醒补写或重写判断行；在 `PostToolUse` 用 `overwriteResult` 覆盖工具结果。
+**压缩后补发判断卡（`hooks/compaction-card.py`）**:
+Antigravity 插件级 `PreInvocation` 钩子，fail open，绝不拒绝动作。豁免子代理、`GEMINI_ADVISOR_SKIP_CARD=1`、无 `conversationId` 或无 `transcriptPath` 情况。若轨迹存在 `CHECKPOINT` 且其后尚无 `# Delegation card` 系统消息，则在 `~/.gemini-advisor/reminded/` 独占创建标记后通过 `injectSteps` 补发一次展开 `{plugin_root}` 的 `delegation-card.md`（与 `session-start.py` 复用 `load_delegation_card()`）。
+_Avoid_: `judgment-reminder.py`（已移除）；`edit-gate.py`、`plan-gate.py`、`command-gate.py`（1.3.0 移除）；日常逐单元 `Unit:` 判断行。
 
 **收尾提醒（`hooks/receipt-reminder.py`）**:
 Antigravity 插件级 `Stop` 钩子，fail open。子代理、`continuationActive=true` 或非 `NO_TOOL_CALL` 终止态直接放行。扫描工作区及轨迹中派发目录的 `.gemini-advisor/pending/*.json`，对没有 `complete` 回执且无新鲜（`< 180s`）运行标记的规格，按 `(norm_root, spec_hash, state)` 在 `~/.gemini-advisor/reminded/` 独占创建标记后合并返回一次 `continue`（前缀 `gemini-advisor receipt reminder:`），列出可执行命令、冷却 `--force` 提示与「非本会话排出的规格勿删勿重跑」说明。与审批、评审或 `REJECT` 无关。
@@ -24,16 +24,16 @@ _Avoid_: 与机械脚本门禁混淆；写成按文件行数或步数触发；`c
 
 ### 调度原语与机制
 
-**判断行与方案拍板**:
-主代理用 `Unit: <name> who=<...> basis=<...>` 行、三/四列或含评审方的四/五列 Markdown 分工表（`| 单元 | 执行方 | 评审方 | 依据 |` 或 `| Unit | Who | Reviewer | Basis |`）向用户说明归属并在 `exit_plan_mode` 写入具体派发与评审调用；这是参考信息，并非工具前提。新功能、跨模块改动与 `work` 派发通过宿主 `ask_question` 选择题一次确认分工表；用户直接打字时由主代理按语义判断（撤销先停受影响动作；否定、条件或存疑先复述确认）。用户在本会话或仓库指令文件写明的声明（含免审要求或分工约定）压过冲突的默认规则。
-_Avoid_: `Plan-ID: P<n>` 编号强校验；打字口令解析（`批准`/`撤销`/`豁免验收`）；`gate_core.py`、`gemini_adapter.py` 与 `tests/replay/`（1.3.0 移除）；三角色 × 三档 `Route:` 语法。
+**方案表与审批拍板**:
+新功能或跨模块改动在计划中写出 `| 单元 | 执行方 | 评审方 | 依据 |`（或英文 `| Unit | Who | Reviewer | Basis |`）及具体派发与评审调用，经宿主 `ask_question` 一次确认；单模块 `work` 派发无需单独弹窗。用户直接打字时由主代理按语义判断（撤销先停受影响动作；否定、条件或存疑先复述确认）。用户在本会话或仓库指令文件写明的声明（含免审要求或分工约定）压过判断卡默认规则。
+_Avoid_: 日常逐单元 `Unit:` 行；`orchestrate throughout` / `do it yourself this time` 固定英文短语；`Plan-ID: P<n>` 编号强校验。
 
 **判断卡（`delegation-card.md`）**:
-`SessionStart` 在父会话注入的精简规则源，涵盖归属说明、两次一次性提醒的读法、并发 `research` 与异步 `scene=work` 默认、拍板与风险触发评审原则、五项决策门、用户声明与覆写原话（`orchestrate throughout` / `do it yourself this time`）。
-_Avoid_: 在判断卡重复运行器手册或突破 `tests/test_context_budget.py` 的单文件与总预算。
+`SessionStart` 与压缩后 `PreInvocation` 在父会话注入的自包含规则源（上限 `2,000` 字符，见 [ADR 0011](docs/adr/0011-four-swimlane-isolation-default-review-and-rework-cap.md)），覆盖常规委派（`research` 含不会亲自改的代码、通用 `worker`、异步 `scene=work`）、规划与 `scene=plan`、批末按作者拆分评审（含 `Model="Gemini Neon (XHigh)"` 与未修发现汇报）、CLI `--help` 兜底与按需加载 `SKILL.md` 触发条件。
+_Avoid_: 突破 `tests/test_context_budget.py` 的单文件与 `7,500` 总预算；重新拆回 `plan-gate.md`、`runners.md`、`lanes-swarm.md`。
 
-**Codex 三场景（`plan`、`work`、`review`）与 Gemini 评审拨盘**:
-三场景表（`## Codex scenes`）与表外独立 Gemini 评审拨盘（常规 `Model="flash"` 为 `gemini-4-hydrogen[high]`，深度 `Model="pro"` 为 `gemini-helium[xhigh]`）定义在 [`plugins/gemini-advisor/skills/orchestration/routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md)。三场景默认均为 `gpt-6.3-astra[medium]`，推荐升级档 `gpt-6.3-astra[high*, xhigh]`。各场景模板顶部 frontmatter 声明 `default_dial` 与 `escalation_dial`，由 `tests/test_routing_defaults.py` 校验一致性；运行器不再按路由档案拒绝派发。
+**Codex 三场景（`plan`、`work`、`review`）与 Gemini 子代理拨盘**:
+三场景表（`## Codex scenes`）与表外 `## Gemini subagents`（跨厂商审 Codex 改动：`gemini-4-neon[xhigh]` / `Model="Gemini Neon (XHigh)"` 回退 `Model="pro"`；调研与蜂群命令行：`gemini-4-hydrogen[high]` / `Model="flash"`；可写 `worker`：`gemini-helium[xhigh]` / `Model="pro"`）定义在 [`plugins/gemini-advisor/skills/orchestration/routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md)。三场景默认均为 `gpt-6.3-astra[medium]`，推荐升级档 `gpt-6.3-astra[high*, xhigh]`。各场景模板顶部 frontmatter 声明 `default_dial` 与 `escalation_dial`，由 `tests/test_routing_defaults.py` 校验一致性（含判断卡与路由档案双语显式评审模型名）。
 _Avoid_: `check` 场景与 `routing-profile.mjs`（1.3.0 移除）；`escalate_reason` / `escalated` 字段（1.3.0 移除）；将 Gemini 评审拨盘混入 `## Codex scenes` 表格。
 
 **薄 MCP 服务（`codex`）与双模 CLI**:
@@ -71,7 +71,7 @@ _Avoid_: 每改动一步就重跑全局耗时验收，或把「归批次」误�
 确定性参数校验、报错与诊断由代码表达，静态散文只留唯一归属处的判断规则与简短指向；第 3 层散文审查只核对未进代码的判断规则与已有引用，不因未穷举代码分支判阻断（[ADR 0010](docs/adr/0010-code-over-prose-text-self-check-and-manual-tables.md)）。随包预算（含 `README.md`）先定上限再裁剪，不按实测值反推放宽；文档卫生由 `tests/test_doc_hygiene.py` 核验，定期按[会话残留审计指南](docs/agents/session-residue-audit.md)清理。
 
 **三级审查与风险触发**:
-小改由主代理完成第 1、2 层差异核查。新功能、跨模块、多文件行为改动或存在高代价错误风险（数据丢失、权限认证、计费、不可逆外部写入）时，除用户免除外默认在批末跨厂商审查，并按作者选对面厂商（Gemini 改动交 `advisor_review`，Codex 改动交只读 Gemini 子代理 `Model="pro"`，混合改动按作者拆分 `files`）；用户点名审查方不可用时停下告知，默认审查方不可用时记录后继续。主代理按 [`scenes/review.md`](plugins/gemini-advisor/skills/orchestration/scenes/review.md) 重判阻断、建议与罕见；每轮审查周期最多允许 2 轮返工（初审 + 2 次复审，第 3 轮仍有阻断交用户），同一根因两次修补无效时提前停手。
+小改由主代理自查。新功能、跨模块、多文件行为改动或存在高代价错误风险（数据丢失、权限认证、计费、不可逆外部写入）时，除用户免除外默认在批末跨厂商审查，并按作者选对面厂商（Gemini 改动交 `advisor_review`，Codex 改动交按 `scenes/review.md` 执行的只读 Gemini `research` 子代理 `Model="Gemini Neon (XHigh)"`，不可用回退 `Model="pro"`，混合改动按作者拆分 `files`）；用户点名审查方不可用时停下告知，默认审查方不可用时说明后继续。仅修确认阻塞项，其余未修发现须向用户报告；五类一律阻断伤害即使少见仍判 `Blocking`。两轮返工或同一根因两次修补无效后问用户。
 
 **隔离槽位**:
 在 Git 仓库并行写入互不重叠的模块时复用 `wt-1`、`wt-2`；非 Git 目录无共享锁的不相交写作者允许使用 `swarm` `workspace: "inherit"`，其路径并入合入后评审范围。`@verifier` 仅作蜂群内部质量检查。单一写入、事后只读审查、批次宽检查、串行收尾或几分钟的小修均不建工作树或新开蜂群共享工作者。

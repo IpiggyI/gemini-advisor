@@ -10,7 +10,7 @@ HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
 if HOOK_DIR not in sys.path:
     sys.path.insert(0, HOOK_DIR)
 
-from unit_rules import emit as _emit, is_subagent, read_input, resolve_cwd  # noqa: E402
+from unit_rules import emit as _emit, is_subagent, load_delegation_card, read_input, resolve_cwd  # noqa: E402
 
 RETENTION_SEC = 30 * 86400
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
@@ -109,19 +109,11 @@ def main():
         _emit({})
         return
 
-    try:
-        plugin_root = Path(os.environ.get("PLUGIN_ROOT") or Path(__file__).resolve().parents[1]).resolve()
-        card_path = plugin_root / "skills" / "orchestration" / "delegation-card.md"
-        card_template = card_path.read_text(encoding="utf-8")
-    except (OSError, RuntimeError, ValueError):
+    card_text = load_delegation_card()
+    if not card_text:
         _emit({})
         return
 
-    if not card_template.strip():
-        _emit({})
-        return
-
-    card_text = card_template.replace("{plugin_root}", str(plugin_root))
     _emit({"injectSteps": [{"systemMessage": {"systemMessage": card_text}}]})
 
 

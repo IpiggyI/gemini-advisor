@@ -28,7 +28,7 @@ after: Assess the findings and decide on fixes.
 
 **Rare**
 
-仅异常输入、设置、时序、运行中破坏或不支持平台触发的缺陷，只列不修。
+仅异常输入、设置、时序、运行中破坏或不支持平台触发的缺陷，但上述五类一律阻断的伤害即使少见仍判 Blocking。
 
 **Follow-up rounds**
 

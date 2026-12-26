@@ -1,42 +1,19 @@
 ---
 name: orchestration
-description: "结合原生 Antigravity 调度与 Codex（plan、work、review）的泳道工作流，经 MCP 或 scripts/dispatch.mjs 驱动。在编辑交付物、swarm 写入或触及决策门前加载。"
+description: "仅在并行写入（swarm 或 Git 工作树）、Codex 派发失败，或同一实现/检查两次失败时加载。"
 ---
 # 编排
 
-主代理负责需求、单元边界、审批与验收。
+## 并行写入与 `swarm`
 
-## 1. 界定任务与决策
+2 个及以上并发模块按互不重叠的文件隔离；不同写作者严禁共用路径。单流写入、只读评审、调研、批次检查或快速修复均不建工作树，也不建 `workspace: "share"` `swarm` 工作者。
 
-范围明确时直接读；根因未明的排查按 `delegation-card.md` 与 `plan-gate.md` 交给 `research`（纯代码）或只读 `self` 子代理（查库、联网或临时脚本）。
+- Git 仓库：使用 `swarm`（`share`/`branch`）或复用固定工作树槽位 `wt-1`/`wt-2`（确认槽位空闲干净；回执与日志移到槽位外；仅在槽位内执行 `git reset --hard <baseline>` 与 `git clean -fd`；任务结束移除槽位；合并验证后再 `kill`）。
+- 非 Git 目录：无共享锁的不相交写作者可用 `inherit`；只读读者用 `inherit`。子代理无 MCP 与钩子：调用 `scripts/dispatch.mjs`。`@verifier` 仅作蜂群内部检查。
 
-## 2. 规划与审批
+## 派发失败与重试
 
-展示单元归属与评审方，按 `plan-gate.md` 取得批准。
-
-## 3. 按单元执行
-
-串行清晰的 `self` 单元（界面、小改与集成）直接改；不相交后端或契约固定工作经 `advisor_dispatch`（`scene=work`、`async=true`）派发；2 个及以上并行非 Codex 或高噪声试错工作隔离进可写 `worker`（`invoke_subagent(TypeName="self", Model="pro", Workspace="inherit")`），其摘要必须带齐最终汇报所需字段。见 `lanes-swarm.md`、`runners.md` 与 `routing-profile.md`。
-
-契约五字段：
-- **`Objective`**：改动或决策。
-- **`Files`**：`work` 写入范围或可选 `review` 差异范围。
-- **`Interfaces`**：须保留的接口。
-- **`Constraints`**：不变量、限制与报告类已有检查结果。
-- **`Verification`**：可选 `work` 命令；报告类场景跳过执行。
-
-同会话每契约力争 3 次尝试（初派加 2 次返工）；超限或能力不足时新开会话或问用户。
-
-## 4. 验收与收尾
-
-1. **第 1 层。** 读回执与日志；输入未变时复用通过结果。
-2. **第 2 层。** 按 `spec_files` 与 `changed_files` 核查差异、接口与测试意图。
-3. **第 3 层。** 合入后跑一次耗时检查；自查或跨厂商审查按 `plan-gate.md` 执行。
-
-**交回。** 分开报告运行状态、验证结果与判词。
-
-### 主代理审查定级
-
-将裁决视为主张，按 `scenes/review.md` 重判级别。返工前用一句话写明用户后果与频率。仅确认阻断触发返工；第 2 轮附证据反驳阻断。闭环规则见 `plan-gate.md`。
-
-每轮审查周期最多允许 2 轮返工（初审加 2 次复审）；第 3 轮仍有阻断时请用户选择接受、返工或重设计。同一根因两次修补无效时提前停手：删除或回退、仅简化一次，或问用户。
+- 运行 `await_command`（`WaitMsBeforeAsync: 500`）后即停；不要轮询或强杀活动运行器。Windows CLI 省略 `--async`，将同步 `dispatch.mjs` 放入后台运行。
+- 失败任务用 `--force` 跳过 300 秒冷却重试，按 `routing-profile.md` 升档，或满 3 次尝试后问用户。
+- 同一实现或检查失败两次时，先派携带两次失败证据的只读 `scene=plan` 或 `research` 子代理诊断。
+- 用户打字回复：遇撤销停下受影响动作；遇否定、条件或含糊处先复述确认。

@@ -4,7 +4,7 @@ set "ERRORLEVEL="
 set "HOOK=%~1"
 set "SCRIPT=%~dp0%HOOK%.py"
 if "%HOOK%"=="session-start" goto probe
-if "%HOOK%"=="judgment-reminder" goto probe
+if "%HOOK%"=="compaction-card" goto probe
 if "%HOOK%"=="receipt-reminder" goto probe
 >&2 echo gemini-advisor unknown hook (fail open)
 echo {"decision":"allow"}

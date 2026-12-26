@@ -6,7 +6,7 @@ How a change in this repo reaches the installed Antigravity plugin on this machi
 
 Write `docs/manuals/<version>.html` before bumping the version field. The version manual is a self-contained Chinese HTML with two parts: a full description of this version's behaviour, and every change since the previous version (or relative to upstream `fable-advisor 6.6.0` for `0.1.0`). A release does not proceed without it.
 
-Follow the visible-tables baseline in `docs/manuals/1.3.0.html` ([ADR 0010](../adr/0010-code-over-prose-text-self-check-and-manual-tables.md)):
+Follow the visible-tables baseline in `docs/manuals/1.4.0.html` (and `1.3.0.html`, [ADR 0010](../adr/0010-code-over-prose-text-self-check-and-manual-tables.md)):
 - **Visual baseline**: offline single-file HTML with zero external asset URLs and an inline SVG favicon; warm neutral light/dark palettes via `prefers-color-scheme` paired with an explicit `auto`/`light`/`dark` switcher persisted in `localStorage`; consistent semantic role colors across badges, cards, and tables; sticky sidebar with active scroll-spy and responsive mobile header.
 - **Visible tables first**: show commonly consulted facts (judgment-card summary, hooks & reminders, decision gates & review triggers, three scenes & dials, three refusals vs lenient execution, three-part outcomes, budget meters, and deletion/migration tables) directly without dropdown calculators. Use at most one `<details>` fold per section for rare boundary notes. Omit exhaustive key lists and source `:line` anchors (name the source file instead).
 - **Fact fidelity & verification**: cover every behaviour affecting user decisions or actions. Before bumping the version, run Python `html.parser` (valid structure, zero external asset URLs, zero relative file `href`s, unique `id`s, nav/section anchor parity, zero `<select>`, at most one `<details>` per section), run `python3 tests/test_doc_hygiene.py`, and inspect real desktop (`1440×900`) light and dark renders served over local `127.0.0.1` HTTP (running any browser CLI inside a scratch directory outside the repo): confirm 0 console errors, 0 horizontal overflow, working interactive controls (scenario simulator, theme switcher, copy buttons), and clean visual inspection of top and mid-page table screenshots.
@@ -32,7 +32,7 @@ python3 tests/test_routing_defaults.py
 python3 tests/test_doc_hygiene.py
 python3 tests/test_hook_launcher.py
 python3 tests/test_session_start.py
-python3 tests/test_judgment_reminder.py
+python3 tests/test_compaction_card.py
 python3 tests/test_receipt_reminder.py
 python3 tests/test_dispatch.py
 python3 tests/test_runner_contract.py

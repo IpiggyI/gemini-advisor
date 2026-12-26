@@ -1,10 +1,10 @@
 # Gemini Advisor 路由档案
 
-本用户路由档案于 2026-12-26 声明，锚定 `gpt-6.3-astra`、`gemini-4-hydrogen` 与 `gemini-helium`。
+于 2026-12-26 声明，锚定 `gpt-6.3-astra`、`gemini-4-hydrogen`、`gemini-helium` 与 `gemini-4-neon`。
 
 ## Codex scenes
 
-未指定时取场景默认。对于未知型号，省略强度时由 Codex CLI 自行选择。升级档属可选项。Codex CLI 判定可用性。
+未指定时取场景默认；升级档属可选项。
 
 | Scene | Mode | Default | Escalation |
 |---|---|---|---|
@@ -12,13 +12,14 @@
 | work | implement | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
 | review | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
 
-- **强度记法。** `model[a*, b]` 中多档用 `*` 标默认，单档省略 `*`。
+- `model[a*, b]` 中多档用 `*` 标默认，单档省略 `*`。
 
-## Gemini review
+## Gemini subagents
 
-- **Gemini 评审拨盘。** `gemini-4-hydrogen[high]`（常规 `Model="flash"`）；`gemini-helium[xhigh]`（深度 `Model="pro"`）。
-- **蜂群命令行拨盘。** 调用 `scripts/dispatch.mjs` 的轻量 `/swarm` 工作者优先用 `gemini-4-hydrogen[high]`。
+- **评审（Codex 改动）：** `gemini-4-neon[xhigh]`（`Model="Gemini Neon (XHigh)"`，回退 `Model="pro"`）。
+- **调研与蜂群命令行：** `gemini-4-hydrogen[high]`（`Model="flash"`）。
+- **可写 `worker`：** `gemini-helium[xhigh]`（`Model="pro"`）。
 
-## Session reuse windows
+## Session reuse
 
-- 主代理按前次回执的 `lane_finished_at` 维护 1 小时 Codex 会话续用窗口。
+- 自前次回执 `lane_finished_at` 起 1 小时内可续用 Codex 会话。

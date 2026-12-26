@@ -831,6 +831,17 @@ CASES = [
 ]
 
 
+def test_help_mentions_force_and_windows_sync():
+    dispatch = PLUGIN_ROOT / "scripts" / "dispatch.mjs"
+    res = subprocess.run([NODE, str(dispatch), "--help"], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr
+    assert "--force" in res.stdout and "300s" in res.stdout, res.stdout
+    assert "Windows" in res.stdout and "--async" in res.stdout, res.stdout
+
+
+CASES.append(("dispatch --help documents --force and Windows sync", test_help_mentions_force_and_windows_sync))
+
+
 def main():
     failed = 0
     for name, fn in CASES:
