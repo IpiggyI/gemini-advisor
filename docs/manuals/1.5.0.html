@@ -896,7 +896,7 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
                 <td><code>receipt-reminder.py</code></td>
                 <td><code>Stop</code> · <span class="tnum">20s</span></td>
                 <td>回合正常结束时，还有待验收规格没有 <code>complete</code> 回执，而且最近 <span class="tnum">180s</span> 内没有运行器在处理它。</td>
-                <td>它对同一规格的同一状态只提醒一次，并给出重跑命令。状态是 <code>model_unresolved</code>（型号无法确定）时，它提示不要重跑，并指向回执里的 <code>next_action</code>。</td>
+                <td>它对同一规格的同一状态只提醒一次。没有回执时，它给出运行命令；已有失败回执时，它提示不要原样重跑，写明规格和回执的路径，并指向回执里的 <code>next_action</code>。</td>
               </tr>
             </tbody>
           </table>
@@ -929,7 +929,7 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
             <button type="button" class="sim-tab" data-sim="feature" aria-pressed="false"><b>跨模块新功能</b><span>前后端协同改动</span></button>
             <button type="button" class="sim-tab" data-sim="rounds" aria-pressed="false"><b>修完再审一轮</b><span>续用上一轮会话</span></button>
             <button type="button" class="sim-tab" data-sim="wrongfact" aria-pressed="false"><b>任务前提写错</b><span>执行者中途停下</span></button>
-            <button type="button" class="sim-tab" data-sim="pending" aria-pressed="false"><b>遗留待验收</b><span>含型号无法确定</span></button>
+            <button type="button" class="sim-tab" data-sim="pending" aria-pressed="false"><b>遗留待验收</b><span>有没有回执，处理不同</span></button>
           </div>
           <div class="sim-summary" id="sim-summary"></div>
           <div class="sim-answers" id="sim-answers"></div>
@@ -1136,6 +1136,7 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
               <tr><td>使用 <code>profile</code> 的派发</td><td>场景默认值是系列名，不能与配置档一起使用。</td><td>请在写 <code>profile</code> 的同时写完整型号；续用已有回执的会话时不用写。</td></tr>
               <tr><td>续用旧会话</td><td>型号和强度从同一 <code>cwd</code> 的回执里读取，回执保留 30 天。</td><td>回执已清理或 <code>cwd</code> 不同时，请写完整型号和强度，或新开会话。</td></tr>
               <tr><td>新的运行状态</td><td>增加 <code>model_unresolved</code>。它不引起冷却，收尾提醒也不会建议重跑。</td><td>用脚本读取 <code>run_status</code> 时，请加上这个值。不要直接重跑同一份规格，它通常会再次失败。</td></tr>
+              <tr><td>收尾提醒</td><td>已有失败回执的规格不再附重跑命令，改为给出回执路径。没有回执的规格仍附命令。</td><td>不用处理。主会话按回执里的 <code>next_action</code> 做。</td></tr>
               <tr><td>新的摘要字段</td><td>增加 <code>report_note</code>。<code>work</code> 的 <code>report_excerpt</code> 现在有内容，缺口很长时可能超过 8,000 字符。</td><td>用脚本读取摘要时，不要假定长度一定在 8,000 以内。</td></tr>
               <tr><td>写任务的方式</td><td>执行者把没有标记的事实和决定当作既定前提，前提错了就停下。</td><td>没有把握的内容请标明待核实，否则执行者会为它停工。</td></tr>
               <tr><td><code>work</code> 的检查范围</td><td>执行者运行列出的检查和受改动影响的检查，不主动做没有列出的完整构建。</td><td>需要完整构建或共享环境时，由主会话运行，或者写进 <code>verification</code>。</td></tr>
@@ -1310,8 +1311,8 @@ node tests/test_hooks_windows.cjs</code></pre>
       summary: '回合结束时，还有没成功的待验收规格，也没有运行器在处理它，收尾提醒会出现一次。',
       answers: [
         ['先做什么？', '确认规格是谁的', '脚本分不清由哪个会话排队。别的会话的规格不要删除或重跑。'],
-        ['普通失败怎么办？', '重跑或放弃', '先看回执和日志，再用提醒里的命令重跑；冷却期内加 --force。放弃就删除规格并告诉你。'],
-        ['状态是 model_unresolved？', '不要重跑', '按回执里的 next_action 删除旧规格，再用完整型号和强度重新派发。'],
+        ['没有回执怎么办？', '用提醒里的命令运行', '没有回执表示运行器没有留下结果。放弃就删除规格并告诉你。'],
+        ['已有失败回执呢？', '不要原样重跑', '提醒会给出回执路径。按里面的 next_action 改契约、续用会话或告诉你。'],
         ['会卡住回合吗？', '不会', '同一规格的同一状态只提醒一次。']
       ]
     }

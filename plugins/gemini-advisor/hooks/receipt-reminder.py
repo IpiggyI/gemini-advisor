@@ -78,7 +78,6 @@ def reminder(data):
     plugin = Path(os.environ.get('PLUGIN_ROOT') or Path(__file__).resolve().parents[1])
     runner = plugin / 'scripts' / 'run-codex.mjs'
     items = []
-    retryable = False
     for root in roots(data):
         directory = Path(root) / '.gemini-advisor'
         for spec in sorted((directory / 'pending').glob('*.json')):
@@ -89,20 +88,18 @@ def reminder(data):
                 print(f'Cannot check pending spec: {error}', file=sys.stderr)
                 continue
             if state and claim_reminder_marker(data['conversationId'], 'receipt', (root, digest, state)):
-                if state == 'model_unresolved':
+                if state == 'no_receipt':
+                    action = f'node {quoted(runner)} --spec {quoted(spec)} --cwd {quoted(root)}'
+                else:
                     receipt = directory / 'receipts' / (digest + '.json')
-                    items.append(f'{spec.name} ({state}): Do not rerun this spec, it would fail again. '
-                                 f'Follow next_action in {quoted(receipt)}')
-                    continue
-                retryable = True
-                items.append(f'{spec.name} ({state}): node {quoted(runner)} --spec {quoted(spec)} --cwd {quoted(root)}')
+                    action = f'Do not rerun {quoted(spec)} as it is. Follow next_action in {quoted(receipt)}'
+                items.append(f'{spec.name} ({state}): {action}')
     if not items:
         return ALLOW
     reason = ('gemini-advisor receipt reminder: Pending specs need attention. '
               'Do not delete or rerun specs queued by another session. '
-              + ('For your own specs, retry below (use --force to override cooldown), '
-                 'or delete the pending spec and tell the user if abandoning or re-routing it.\n' if retryable else
-                 'For your own specs, delete the pending spec and tell the user if abandoning or re-routing it.\n'))
+              'For your own specs, act on the lines below, '
+              'or delete the pending spec and tell the user if abandoning or re-routing it.\n')
     return {'decision': 'continue', 'reason': reason + '\n'.join(items)}
 
 

@@ -60,31 +60,23 @@ class Receipt(HookCase):
         self.assertEqual(self.invoke(), ALLOW)
         receipt.write_bytes(b'{')
         self.assertEqual(self.invoke(), ALLOW)
-        for state in ('timeout', 'verification_failed', 'cooldown'):
+        for state in ('timeout', 'verification_failed', 'no_diff', 'model_unresolved'):
             receipt.write_text(json.dumps({'error_class': state}), encoding='utf-8')
             reason = self.reason()
-            self.assertIn(f'unit.json ({state})', reason)
-            self.assertIn('--force', reason)
+            spec = receipt.parents[1] / 'pending' / 'unit.json'
+            self.assertIn(f'unit.json ({state}): Do not rerun "{spec}" as it is. Follow next_action in "{receipt}"', reason)
+            self.assertNotIn('run-codex.mjs', reason)
             self.assertEqual(self.invoke(), ALLOW)
-        self.assertEqual(len(list(self.markers.glob('main-receipt-*'))), 4)
+        self.assertEqual(len(list(self.markers.glob('main-receipt-*'))), 5)
 
-    def test_model_unresolved(self):
+    def test_command_only_without_receipt(self):
         receipt = self.pending(self.repo)
-        receipt.write_text(json.dumps({'error_class': 'model_unresolved'}), encoding='utf-8')
-        reason = self.reason()
-        self.assertIn(f'unit.json (model_unresolved): Do not rerun this spec, it would fail again. '
-                      f'Follow next_action in "{receipt}"', reason)
-        for word in ('run-codex.mjs', '--force', 'retry below'):
-            self.assertNotIn(word, reason)
-        self.assertEqual(self.invoke(), ALLOW)
+        receipt.write_text(json.dumps({'error_class': 'timeout'}), encoding='utf-8')
         self.pending(self.repo, 'other.json', b'{}')
-        other = receipt.with_name(hashlib.sha256(b'{"n":1}').hexdigest() + '.json')
-        self.pending(self.repo, 'again.json', b'{"n":1}')
-        other.write_text(json.dumps({'error_class': 'model_unresolved'}), encoding='utf-8')
         reason = self.reason()
         self.assertEqual(reason.count('run-codex.mjs'), 1)
-        self.assertIn('retry below', reason)
-        self.assertIn('again.json (model_unresolved): Do not rerun', reason)
+        self.assertIn('other.json (no_receipt): node ', reason)
+        self.assertIn('unit.json (timeout): Do not rerun', reason)
 
     def test_merged_roots_and_commands(self):
         roots = [self.repo, self.home / 'workspace', self.home / 'cli dispatch',
