@@ -3,6 +3,7 @@
 import { access, readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
@@ -225,8 +226,7 @@ async function handleDispatchTool(args, signal) {
   guardLane();
   const isAsync = args.async !== false;
   const syncWaitMs = isAsync ? null : resolveSyncWaitMs();
-  const startedAt = Date.now();
-  const deadline = isAsync ? null : startedAt + syncWaitMs;
+  const deadline = isAsync ? null : performance.now() + syncWaitMs;
   const launchPayload = await launchAsyncRun({
     ...args,
     startup_wait_ms: isAsync ? undefined : Math.min(3_000, Math.max(1, syncWaitMs)),
@@ -241,7 +241,7 @@ async function handleDispatchTool(args, signal) {
   }
 
   const resolvedCwd = path.resolve(args.cwd);
-  const remainingWaitMs = deadline - Date.now();
+  const remainingWaitMs = deadline - performance.now();
   if (remainingWaitMs <= 0) {
     if (launchPayload.status === "completed") {
       try {

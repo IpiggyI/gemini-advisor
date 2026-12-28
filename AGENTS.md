@@ -22,7 +22,7 @@ Write the version manual (`docs/manuals/<version>.html`) → version bump (`plug
 
 ### User routing profile
 
-The profile ships inside the plugin: `plugins/gemini-advisor/skills/orchestration/routing-profile.md`, with its Chinese translation as the mirror twin `docs/zh/skills/orchestration/routing-profile.md`. Scene templates declare their default and escalation dials in YAML frontmatter, verified against the profile table and `run-codex.mjs` known models by `tests/test_routing_defaults.py`.
+The profile ships inside the plugin: `plugins/gemini-advisor/skills/orchestration/routing-profile.md`, with its Chinese translation as the mirror twin `docs/zh/skills/orchestration/routing-profile.md`. Scene templates declare their default and escalation dials in YAML frontmatter, verified against the profile table and the GPT series in `codex-models.mjs` by `tests/test_routing_defaults.py`.
 
 Edit that file (a deliverable under `plugins/gemini-advisor/**`), update the matching scene frontmatter and Chinese twin, validate and run budget/parity/routing/wording tests, then release and reinstall (see "Plugin release & local update"). A changed cell updates the declaration date in the profile's first paragraph.
 
@@ -53,12 +53,12 @@ Text that ships under `plugins/gemini-advisor/**`, together with its `docs/zh/**
 ### Canonical notation for model declarations
 
 Every artifact writes models and dials in canonical form with no note on loose original spelling:
-- models as the full id in the routing profile's anchor list (`gpt-6.3-astra`, `gemini-4-hydrogen`);
+- a GPT model as its series `luna`, `sol` or `astra`, with no version ([ADR 0012](docs/adr/0012-codex-series-session-reuse-and-report-summary.md)); a Gemini model as its full id in the routing profile's anchor list (`gemini-4-hydrogen`). A full `gpt-…` id is written only where the version itself matters: code, tests, receipts and records of what ran;
 - dials as `model[a*, b]` (`CONTEXT.md`, "拨盘"); a multi-effort dial without `*` gets it on the first listed effort, and a single-effort dial takes no `*`.
 
 Verbatim quotes of the user in specs and discussion records stay as written.
 
-`python3 tests/test_shipped_wording.py` checks shipped files and `README.md`: every dial uses an anchored id and canonical brackets, every routing-profile scene table cell is an anchored id, no known loose model name appears, and no legacy lane identifiers leak into `plugins/` or `docs/zh/`.
+`python3 tests/test_shipped_wording.py` checks shipped files and `README.md`: every dial uses an anchored name and canonical brackets, every routing-profile scene table cell is an anchored name, no known loose model name appears, and no legacy lane identifiers leak into `plugins/` or `docs/zh/`.
 
 ### Code over prose, budgets, and doc hygiene
 

@@ -1,13 +1,13 @@
 ---
 scene: review
 mode: report
-default_dial: gpt-6.3-astra[medium]
-escalation_dial: gpt-6.3-astra[high]
+default_dial: astra[medium]
+escalation_dial: astra[high]
 auto_diff: true
 after: Assess the findings and decide on fixes.
 ---
 
-## 场景 `review`（第 3 层）
+## 场景 `review`
 
 独立核查差异、调用方、契约与证据。Codex 首行只写 `ACCEPT`、`ACCEPT-WITH-REWORK` 或 `REJECT`。只读 Gemini 子代理前两行写 `Verdict: ACCEPT|REJECT` 与 `Blocking: <n>`。三个标题全部保留，空节单独写 `None`。每条发现用一个顶层列表项，写明 `file:line`、触发路径、用户后果与频率（`common` 或 `rare`）。
 

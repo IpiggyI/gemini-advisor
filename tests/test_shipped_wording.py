@@ -58,10 +58,11 @@ WORDING_RES = [(re.compile(p, f), p) for p, f in WORDING_PATTERNS]
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 EFFORT = r"(?:%s)\*?" % "|".join(EFFORTS)
 DIAL_RE = re.compile(r"([A-Za-z0-9][A-Za-z0-9.-]*)\[(%s(?:[ ,]+%s)*)\]" % (EFFORT, EFFORT))
+GPT_SERIES = ("luna", "sol", "astra")
 LOOSE_RES = [
     re.compile(r"\b(?:haiku|sonnet|opus|fable)[ -]?\d+\.\d+", re.I),
     re.compile(r"\b(?:haiku|sonnet|opus|fable|grok|gemini)\d", re.I),
-    re.compile(r"(?<![\w.-])(?:6(?:\.\d)?-)?(?:sol|luna|astra)\b(?!-)"),
+    re.compile(r"(?<![\w.-])\d+(?:\.\d+)?-(?:sol|luna|astra)\b(?!-)"),
     re.compile(r"(?<![\w.-])(?:4-)?(?:carbon|argon|hydrogen|neon)\b(?!-)"),
     re.compile(r"\bGPT-\d+(?:\.\d+)? (?:Luna|Sol|Astra)\b"),
     re.compile(r"\bGemini \d+(?:\.\d+)? (?:Flash|Argon|Carbon|Hydrogen|Neon)\b"),
@@ -78,7 +79,8 @@ FIXED_EFFORT_BOUNDS = {
     "gemini-4-neon": ("medium", "high", "xhigh"),
     "gemini-4-carbon": ("medium", "high"),
 }
-ANCHOR_ID_RE = re.compile(r"^[a-z]+(?:-[0-9a-z.]+)+$")
+ANCHOR_ID_RE = re.compile(r"^(?:%s|(?!gpt-)[a-z]+(?:-[0-9a-z.]+)+)$" % "|".join(GPT_SERIES))
+GPT_ID_RE = re.compile(r"\bgpt-\d", re.I)
 
 
 def collect():
@@ -178,7 +180,7 @@ def main():
     else:
         print("PASS  profile anchors: %s" % ", ".join(anchors))
         passed += 1
-    anchor_set = set(anchors)
+    anchor_set = set(anchors) | set(GPT_SERIES)
 
     for rel in (en_profile, zh_profile):
         bad = []
@@ -210,6 +212,8 @@ def main():
                 match = regex.search(line)
                 if match:
                     problems.append("%s:%d excluded model %r — %s" % (rel, number, match.group(0), NOTATION))
+            if rel.endswith(".md") and rel != "README.md" and GPT_ID_RE.search(line):
+                problems.append("%s:%d names a full GPT id instead of its series — %s" % (rel, number, NOTATION))
             if rel != "README.md":
                 for regex in LEGACY_RES:
                     match = regex.search(line)

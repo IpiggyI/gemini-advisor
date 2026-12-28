@@ -4,7 +4,6 @@ import json
 import os
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -12,20 +11,15 @@ import threading
 import time
 from pathlib import Path
 
-from test_runner_contract import REMOVED, check_routing, routing_fixture, runner_env
+from test_runner_contract import (
+    REMOVED, catalog, check_routing, clock_jump, routing_fixture, runner_env, seed_prior_receipt, write_executable,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = REPO_ROOT / "plugins" / "gemini-advisor"
 NODE = shutil.which("node")
 GIT = shutil.which("git")
-
-
-def write_executable(directory, name, contents):
-    path = Path(directory) / name
-    path.write_text(contents, encoding="utf-8")
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
 
 
 def setup_plugin_fixture(tmp, *, include_scenes=True):
@@ -42,6 +36,7 @@ def setup_plugin_fixture(tmp, *, include_scenes=True):
         "wait-receipt.mjs",
         "run-codex.mjs",
         "runner-common.mjs",
+        "codex-models.mjs",
     ):
         shutil.copy2(PLUGIN_ROOT / "scripts" / name, scripts / name)
 
@@ -818,6 +813,147 @@ if (saved !== await readFile(pendingPath, 'utf8')) throw Error('existing spec da
         prepare(unborn, failure="git rev-parse failed")
 
 
+
+class DispatchFixture:
+    def __init__(self, tmp):
+        self.tmp = Path(tmp)
+        self.plugin = setup_plugin_fixture(tmp)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        fake_codex(self.bin)
+        self.cwd = self.tmp / "repo"
+        self.cwd.mkdir()
+        self.calls = self.tmp / "calls"
+        self.env = make_env(tmp, self.bin, {"CALL_LOG": str(self.calls), "PROMPT_LOG": str(self.tmp / "prompt")})
+
+    def script(self, name, *args, **env):
+        return subprocess.run([NODE, str(self.plugin / "scripts" / name), *args, "--cwd", str(self.cwd)],
+                              capture_output=True, text=True, env={**self.env, **env}, timeout=20)
+
+    def dispatch(self, scene, *args, **env):
+        result = self.script("dispatch.mjs", "--scene", scene, "--objective", "Inspect", *args, **env)
+        return result, json.loads(result.stdout)
+
+    def wait(self, spec_hash, **env):
+        return self.script("wait-receipt.mjs", "--spec-hash", spec_hash, "--poll-ms", "50", "--timeout-sec", "8", **env)
+
+
+def case_one_plugin_two_catalogs():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = DispatchFixture(tmp)
+        for version in ("6.3", "7.1"):
+            result, summary = fixture.dispatch("plan", CATALOG=catalog((f"gpt-{version}-astra", "list", ("medium",))))
+            assert result.returncode == 0 and summary["model_used"] == f"gpt-{version}-astra", summary
+        result, summary = fixture.dispatch("plan", CATALOG=catalog(("gpt-7.1-sol", "list", ("medium",))))
+        assert result.returncode == 1 and summary["ok"] is False and summary["error_class"] == "model_unresolved", summary
+        assert "gpt-7.1-sol" in summary["reason"] and "[Next] Delete the pending spec" in result.stderr, result.stderr
+        assert len(list((fixture.cwd / ".gemini-advisor/pending").glob("*.json"))) == 1
+        assert summary["verification_summary"]["status"] == "not_run_report", summary
+        waited = fixture.wait(summary["spec_hash"])
+        assert json.loads(waited.stdout)["ok"] is False and json.loads(waited.stdout)["next_action"] == summary["next_action"]
+
+
+def case_resume_dial():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = DispatchFixture(tmp)
+        seed_prior_receipt(fixture.cwd, "s1", model="gpt-6.2-sol", effort="xhigh")
+        seed_prior_receipt(fixture.cwd, "plain", model="provider/model", effort=None)
+        for args, model, effort in (
+            (["s1"], "gpt-6.2-sol", "xhigh"), (["s1", "--effort", "low"], "gpt-6.2-sol", "low"),
+            (["s1", "--model", "gpt-6.3-astra", "--effort", "high"], "gpt-6.3-astra", "high"),
+            (["plain"], "provider/model", None),
+        ):
+            result, launched = fixture.dispatch("plan", "--async", "--resume", *args, CODEX_DELAY_SEC="0.6")
+            assert result.returncode == 0, launched
+            pending = json.loads(Path(launched["pending_path"]).read_text())
+            assert (pending["model"], pending.get("effort")) == (model, effort), pending
+            summary = json.loads(fixture.wait(launched["spec_hash"]).stdout)
+            assert (summary["model_used"], summary["effort"]) == (model, effort), summary
+            Path(summary["receipt_path"]).unlink()
+        fixture.calls.unlink()
+        for args, word in ((["s1", "--model", "astra"], "another series"), (["absent"], "No receipt")):
+            result, payload = fixture.dispatch("plan", "--resume", *args)
+            assert result.returncode == 1 and word in payload["error"], payload
+        assert not fixture.calls.exists() and not list((fixture.cwd / ".gemini-advisor/pending").glob("*.json"))
+
+
+def case_review_next_reaches_every_reader():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = DispatchFixture(tmp)
+        after = "Assess the findings and decide on fixes."
+        resume = []
+        for number in (1, 2, 3):
+            result, summary = fixture.dispatch("review", "--no-diff", *resume)
+            assert result.returncode == 0, summary
+            word = "--resume dispatch-sess-1" if number < 3 else "Start no further round"
+            assert word in summary["next_action"], summary
+            assert f"[Next] {after} {summary['next_action']}\n" in result.stderr, result.stderr
+            assert json.loads(fixture.wait(summary["spec_hash"]).stdout)["next_action"] == summary["next_action"]
+            resume = ["--resume", "dispatch-sess-1"]
+        result, summary = fixture.dispatch("plan")
+        assert summary["next_action"] is None and "[Next] Discuss the plan and open decisions.\n" in result.stderr, result.stderr
+
+
+def case_work_report_reaches_summary():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = DispatchFixture(tmp)
+        (fixture.cwd / "a.txt").write_text("x")
+        report = "WORKER REPORT\n\n## GAPS\nThe table named in the contract does not exist.\n\n## OBJECTIVE\nNothing done."
+        result, summary = fixture.dispatch("work", "--files", "a.txt", CODEX_REPORT=report)
+        assert result.returncode == 1 and summary["error_class"] == "no_diff" and summary["changed_files"] == [], summary
+        assert summary["next_action"].startswith("Read GAPS in the report first. If the run stopped on a wrong fact, "), summary
+        assert summary["report_excerpt"] == report and summary["report_note"] is None, summary
+        assert json.loads(fixture.wait(summary["spec_hash"]).stdout)["report_excerpt"] == report
+        result, summary = fixture.dispatch("work", CODEX_REPORT="All done.")
+        assert result.returncode == 0 and summary["report_excerpt"] == "All done.", summary
+        assert "no GAPS section" in summary["report_note"] and "unknown" in summary["report_note"], summary
+        assert f"report: {summary['report_note']}" in result.stderr, result.stderr
+
+
+def case_report_excerpt():
+    summaries = lambda *receipts: json.loads(subprocess.check_output(
+        [NODE, "--input-type=module", "-e",
+         f"import {{formatReceiptSummary}} from {json.dumps((PLUGIN_ROOT / 'scripts/dispatch.mjs').as_uri())};"
+         "let raw = ''; for await (const chunk of process.stdin) raw += chunk;"
+         "console.log(JSON.stringify(JSON.parse(raw).map((receipt) => formatReceiptSummary(receipt, 'r'))));"],
+        input=json.dumps(receipts), text=True))
+    work = lambda message, **fields: {"scene": "work", "error_class": "complete", "codex_final_message": message, **fields}
+    long = "word " * 4_000
+    gap = "- the migration was not run"
+    late = f"## OBJECTIVE\n{long}\n## CHANGES\nnone\n## GAPS\n{gap}\n## VERIFIED\nok"
+    table = f"| Field | Result |\n| --- | --- |\n| CHANGES | {long} |\n| GAPS | migration not run |\n| VERIFIED | ok |"
+    huge = "\n".join(f"- gap {number}: " + "x" * 80 for number in range(200))
+    full, only = f"WORKER REPORT\n\n**GAPS**\n{huge}", f"GAPS\n{huge}"
+    cut, whole, sole, none, blank, no_gaps, rows, plan = summaries(
+        work(late), work(f"{full}\n\n**CHANGES**\n{long}"), work(only), work(None), work("  \n"),
+        work(long), work(table), {"scene": "plan", "error_class": "complete", "report": long, "codex_final_message": long})
+    assert cut["report_excerpt"].startswith(f"## GAPS\n{gap}\n\n## OBJECTIVE\nword") and cut["truncated"], cut
+    assert cut["report_excerpt"].endswith("...[truncated]") and 7_000 < len(cut["report_excerpt"]) <= 8_000
+    assert rows["report_excerpt"].startswith("| GAPS | migration not run |\n\n| Field") and rows["report_note"] is None, rows
+    assert len(huge) > 8_000 and huge in whole["report_excerpt"] and whole["truncated"] is True, whole
+    assert whole["report_note"] is None and long[:20] not in whole["report_excerpt"], whole
+    assert sole["report_excerpt"] == only and sole["truncated"] is False, sole
+    for summary in (none, blank):
+        assert summary["report_excerpt"] == "" and "no report" in summary["report_note"], summary
+        assert "unknown" in summary["report_note"], summary
+    assert "no GAPS section" in no_gaps["report_note"] and no_gaps["truncated"] and len(no_gaps["report_excerpt"]) <= 8_000
+    assert plan["report_note"] is None and plan["truncated"] and plan["report_excerpt"].startswith("word"), plan
+
+
+def case_waits_survive_clock_jump():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = DispatchFixture(tmp)
+        jump = clock_jump(tmp)
+        _, launched = fixture.dispatch("plan", "--async", CODEX_DELAY_SEC="1", NODE_OPTIONS=jump)
+        assert Path(launched["running_marker"]).exists() or Path(launched["receipt_path"]).exists(), launched
+        assert fixture.wait(launched["spec_hash"]).returncode == 0
+        for spec_hash in ("abcdef01", "a" * 64):
+            started = time.monotonic()
+            missing = fixture.script("wait-receipt.mjs", "--spec-hash", spec_hash, "--start-grace-ms", "900",
+                                     "--poll-ms", "50", NODE_OPTIONS=jump)
+            assert missing.returncode == 1 and time.monotonic() - started >= 0.9, missing
+
+
 CASES = [
     ("plugin cwd guard", case_plugin_cwd),
     ("whole tree review", case_tree_diff),
@@ -839,6 +975,14 @@ def test_help_mentions_force_and_windows_sync():
     assert "Windows" in res.stdout and "--async" in res.stdout, res.stdout
 
 
+CASES += [
+    ("one plugin copy resolves two catalogs", case_one_plugin_two_catalogs),
+    ("resume keeps model and effort", case_resume_dial),
+    ("review next_action reaches every reader", case_review_next_reaches_every_reader),
+    ("work report reaches the summary", case_work_report_reaches_summary),
+    ("report excerpt", case_report_excerpt),
+    ("waits survive a clock jump", case_waits_survive_clock_jump),
+]
 CASES.append(("dispatch --help documents --force and Windows sync", test_help_mentions_force_and_windows_sync))
 
 

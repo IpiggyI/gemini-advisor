@@ -40,12 +40,20 @@ _Avoid_: `check` 场景与 `routing-profile.mjs`（1.3.0 移除）；`escalate_r
 本地零依赖 stdio JSON-RPC 2.0 服务 `scripts/mcp-server.mjs`（服务键 `codex`，AGY `ServerName` 为 `gemini-advisor_codex`），暴露 `advisor_dispatch`、`advisor_review`、`advisor_status`（必填 `cwd`）、`advisor_doctor`。`files`/`interfaces`/`constraints`/`verification` 支持字符串或字符串数组；`advisor_review` 传 `files` 时逐文件取差异，省略 `files` 时按 `cwd` 采集整树差异及未跟踪非忽略文件（非 Git 目录提示补充 `files`）。仅保留三类拒绝：递归调用（`GEMINI_ADVISOR_LANE_ACTIVE=1`，`force` 不可绕过）、300 秒冷却（`--force` / `force: true` 覆盖）、不可读或无事可做或冲突输入；其余按意图宽松执行并给出 stderr 与异步 `warnings`。报告类场景不执行 `verification` 命令并写明改法。`formatReceiptSummary` 分离 `run_status`、`verification_summary` 与 `verdict`。
 _Avoid_: `plan_id`、`unit_names`、`review_sha256`、`review_files`、`review_frozen_at`、`allow_stale_reuse_reason`、`escalate_reason`（1.3.0 移除）；在 `advisor_doctor` 运行 `codex exec` 或输出环境变量值；在 `run_command` 外包轮询死循环。
 
+**GPT 系列**:
+`luna`、`sol`、`astra`。路由档案与场景写系列名；运行器启动前从 `codex debug models` 取该系列版本号最大的可见型号（ADR 0012）。回执的 `model_requested` 是所写的名称，`model_used` 是传给命令行的完整型号，两者都不证明服务端实际运行了什么。
+_Avoid_: 目录读不到时换用另一个型号。
+
+**待验证假设 / 既定前提**:
+契约里标为 `to verify` 的内容是待验证假设，执行者可以用证据推翻并继续；其余事实和决定都是既定前提，执行者判断必须推翻时立即停止整个任务并报告，由主代理决定。
+_Avoid_: 把既定前提冲突当成可以绕开的普通缺口；因检查通过或没有改动就验收这样停下的任务。
+
 **拨盘（dial）**:
 具体模型与推理强度写法 `model[a*, b]`：方括号内列出格内允许强度，多档用 `*` 标明默认，单档不带 `*`。
 _Avoid_: 直接对比不同家族的强度名；把静态已知清单混同于路由档案当前生效格。
 
 **续用窗口与返工上限**:
-自前次回执 `lane_finished_at` 起 `1 hour` 内可传 `resume_session_id` 续用同一 Codex 会话；窗口与每张契约/每轮审查周期最多允许 2 轮返工（初派/初审 + 2 次返工或复审，第 3 轮仍有阻断交用户）由主代理维护，运行器不再拒绝超窗续用或设硬轮次上限（续审自动加 `=== Round <n> ===`）。
+自前次回执 `lane_finished_at` 起 `1 hour` 内可传 `resume_session_id` 续用同一 Codex 会话；窗口与每张契约/每轮审查周期最多允许 2 轮返工（初派/初审 + 2 次返工或复审，第 3 轮仍有阻断交用户）由主代理维护，运行器不再拒绝超窗续用或设硬轮次上限（续审自动加 `=== Round <n> ===`）。评审完成时 `next_action` 给出续用编号，第 3 轮起改为提示停下交用户；续用沿用原型号与强度（ADR 0012）。
 _Avoid_: 用包含验证耗时的 `finished_at` 计算续用窗口；`allow_stale_reuse_reason`（1.3.0 移除）。
 
 ### 交付契约、产物与观测

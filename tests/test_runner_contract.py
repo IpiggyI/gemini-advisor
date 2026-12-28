@@ -48,7 +48,7 @@ def copy_runner(tmp, name="run-codex.mjs", *, preamble=True, report_preamble=Tru
     scripts = plugin / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     shutil.copy2(PLUGIN_ROOT / "plugin.json", plugin / "plugin.json")
-    for script_name in {name, "runner-common.mjs"}:
+    for script_name in {name, "runner-common.mjs", "codex-models.mjs"}:
         shutil.copy2(PLUGIN_ROOT / "scripts" / script_name, scripts / script_name)
     orch = plugin / "skills" / "orchestration"
     orch.mkdir(parents=True, exist_ok=True)
@@ -62,23 +62,52 @@ def copy_runner(tmp, name="run-codex.mjs", *, preamble=True, report_preamble=Tru
     return scripts / name
 
 
-def seed_prior_receipt(cwd, session_id="resume-123", age_sec=60):
+def seed_prior_receipt(cwd, session_id="resume-123", age_sec=60, *, name=None, **fields):
     receipts_dir = Path(cwd) / ".gemini-advisor" / "receipts"
     receipts_dir.mkdir(parents=True, exist_ok=True)
     finished_at = datetime.fromtimestamp(time.time() - age_sec, tz=timezone.utc).isoformat()
-    (receipts_dir / ("prior-%s.json" % session_id)).write_text(
+    (receipts_dir / ("prior-%s.json" % (name or session_id))).write_text(
         json.dumps({
             "receipt_version": 1,
             "codex_session_id": session_id,
             "lane_finished_at": finished_at,
+            "finished_at": finished_at,
             "error_class": "complete",
+            "model": "gpt-6.3-astra",
+            "effort": "medium",
+            **fields,
         }),
         encoding="utf-8",
     )
 
 
+def catalog(*models):
+    """The JSON of `codex debug models` for (slug, visibility, efforts) rows."""
+    return json.dumps({"models": [
+        {"slug": slug, "visibility": visibility, "supported_reasoning_levels": [{"effort": effort} for effort in efforts]}
+        for slug, visibility, efforts in models
+    ]})
+
+
+DEFAULT_CATALOG = catalog(*((f"gpt-6.3-{series}", "list", ("low", "medium", "high", "xhigh"))
+                            for series in ("luna", "sol", "astra")))
+CATALOG_REPLY = """
+import json as _json, os as _os, sys as _sys, time as _time
+if _sys.argv[1:] == ["debug", "models"]:
+    if _os.environ.get("CATALOG_LOG"):
+        with open(_os.environ["CATALOG_LOG"], "a") as _log:
+            _log.write(_json.dumps([_os.getcwd(), _os.environ.get("GEMINI_ADVISOR_LANE_ACTIVE")]) + "\\n")
+    _time.sleep(float(_os.environ.get("CATALOG_SLEEP", "0")))
+    print(_os.environ.get("CATALOG", %r))
+    print("catalog stderr", file=_sys.stderr)
+    raise SystemExit(int(_os.environ.get("CATALOG_EXIT", "0")))
+""" % DEFAULT_CATALOG
+
+
 def write_executable(directory, name, contents):
     path = Path(directory) / name
+    if name == "codex" and "python3" in contents.split("\n", 1)[0]:
+        contents = contents.replace("\n", "\n" + CATALOG_REPLY, 1)
     path.write_text(contents, encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
     return path
@@ -205,6 +234,13 @@ def routing_fixture(tmp):
     }
 
 
+def check_disabled_advisor(args):
+    """`codex-advisor` is off, as a -c pair that leaves the tail of the command line in place."""
+    at = args.index("plugins.codex-advisor@codex-advisor.enabled=false")
+    assert args[at - 1] == "-c", args
+    assert args[at + 1:] == (args[-2:] if "resume" in args else []), args
+
+
 def check_routing(invoke, env):
     model = "gpt-6.3-astra"
     other = "provider/v2:new_model-1.0"
@@ -212,20 +248,26 @@ def check_routing(invoke, env):
     spawns = Path(env["SPAWN_LOG"])
     for overrides, expected_model, effort in (
         ({}, model, "medium"), ({"model": model}, model, "medium"),
+        ({"model": "astra"}, model, "medium"), ({"model": "sol"}, "gpt-6.3-sol", "high"),
+        ({"model": "luna"}, "gpt-6.3-luna", "xhigh"), ({"model": "gpt-9.1-sol"}, "gpt-9.1-sol", "high"),
+        ({"model": "gpt-9.1-astra"}, "gpt-9.1-astra", "medium"),
         ({"model": other}, other, None), ({"model": other, "effort": "low"}, other, "low"),
-        ({"effort": "high"}, model, "high"), ({"effort": "new_tier-2"}, model, "new_tier-2"),
+        ({"effort": "high"}, model, "high"), ({"model": model, "effort": "new_tier-2"}, model, "new_tier-2"),
         ({"service_tier": "future"}, model, "medium"),
     ):
         receipt = invoke(overrides)
         assert isinstance(receipt, dict) and receipt["error_class"] == "complete", receipt
         assert receipt["receipt_version"] == 1 and not REMOVED.intersection(receipt)
-        assert (receipt["model_requested"], receipt["model_used"], receipt["effort"]) == (expected_model, expected_model, effort), receipt
+        assert (receipt["model_requested"], receipt["model_used"], receipt["effort"]) == (
+            overrides.get("model", "astra"), expected_model, effort), receipt
         args = json.loads(calls.read_text().splitlines()[-1])
         assert args[args.index("--model") + 1] == expected_model, args
+        assert not any(a.startswith("model_reasoning_effort=") for a in args), args
         if effort is None:
-            assert not any(a.startswith("model_reasoning_effort=") for a in args), args
+            assert "--effort" not in args, args
         else:
-            assert f"model_reasoning_effort={effort}" in args, args
+            assert args[args.index("--effort") + 1] == effort, args
+        check_disabled_advisor(args)
         if "service_tier" in overrides:
             assert "service_tier=future" in args
         calls.unlink()
@@ -409,7 +451,7 @@ def case_report_and_implement_modes():
             attempts = calls[1:]
             assert len(attempts) == 1, calls
             if pre_session_failure:
-                assert receipt["model_requested"] == "gpt-6.3-astra"
+                assert receipt["model_requested"] == "astra"
                 assert receipt["model_used"] == "gpt-6.3-astra"
                 assert receipt["fallback_reason"] is None
                 assert not prompt_log.exists()
@@ -594,14 +636,15 @@ def case_schema_defaults_and_validation():
 
         _, astra = run_runner(codex, cwd, base_spec(), bin_dir)
         assert astra["error_class"] == "codex_unavailable"
-        assert (astra["model_requested"], astra["model_used"], astra["effort"]) == (
-            "gpt-6.3-astra", "gpt-6.3-astra", "medium",
+        assert (astra["model_requested"], astra["model"], astra["model_used"], astra["effort"]) == (
+            "astra", None, None, "medium",
         )
 
-        for model in ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra"):
+        for model, effort in (("gpt-6.2-astra", "medium"), ("gpt-9-astra", "medium"), ("gpt-6.1-sol", "high"),
+                              ("gpt-9.1-luna", "xhigh"), ("gpt-6.1-terra", "high")):
             cooldown_file.unlink(missing_ok=True)
             result, receipt = run_runner(codex, cwd, base_spec(model=model), bin_dir)
-            assert receipt["error_class"] == "codex_unavailable" and receipt["effort"] == "medium", receipt
+            assert receipt["error_class"] == "codex_unavailable" and receipt["effort"] == effort, receipt
             assert receipt["model_used"] == model and "Unknown model" not in result.stderr
         cooldown_file.unlink(missing_ok=True)
         fake_codex(bin_dir)
@@ -697,8 +740,8 @@ def case_unavailable_receipt_fields():
         cwd.mkdir()
         _, receipt = run_runner(runner, cwd, base_spec(), bin_dir)
         assert receipt["error_class"] == "codex_unavailable"
-        assert receipt["model_requested"] == "gpt-6.3-astra"
-        assert receipt["model_used"] == "gpt-6.3-astra"
+        assert receipt["model_requested"] == "astra"
+        assert receipt["model_used"] is None
         assert receipt["fallback_reason"] is None
         assert receipt["resumed_from"] is None
         assert receipt["end_to_close_ms"] is None
@@ -766,6 +809,8 @@ def case_resume_invocations_and_preamble():
         assert execution[:2] == ["exec", "resume"]
         assert "resume-123" in execution
         assert "--sandbox" not in execution and "--cd" not in execution
+        assert execution[-2:] == ["resume-123", "-"]
+        check_disabled_advisor(execution)
         assert prompt_log.read_text().startswith("[车道] exercise the runner con…\n\nSTUB LANE PREAMBLE\n\n")
         print("ASSERT resume: argv_id=resume-123 receipt_id=resume-123")
 
@@ -784,7 +829,7 @@ def case_codex_profile():
         for mode in ("implement", "report"):
             for resume in (False, True):
                 for profile in (None, "official"):
-                    spec = base_spec(mode=mode)
+                    spec = base_spec(mode=mode, model="gpt-6.3-astra")
                     if mode == "report":
                         spec["verification"] = []
                     if resume:
@@ -835,13 +880,13 @@ def case_codex_no_model_switch():
         calls = [json.loads(line) for line in call_log.read_text().splitlines()]
         attempts = [args for args in calls if args != ["--version"]]
         assert len(attempts) == 1
-        assert receipt["model_requested"] == "gpt-6.3-astra"
+        assert receipt["model_requested"] == "astra"
         assert receipt["model_used"] == "gpt-6.3-astra"
         assert receipt["model"] == "gpt-6.3-astra"
         assert receipt["effort"] == "medium"
         assert receipt["fallback_reason"] is None
         assert receipt["error_class"] == "codex_failed"
-        assert "model_reasoning_effort=medium" in attempts[0]
+        assert attempts[0][attempts[0].index("--effort") + 1] == "medium"
         print("ASSERT no fallback: error=codex_failed model_used=gpt-6.3-astra fallback_reason=null")
 
 
@@ -875,7 +920,7 @@ def case_codex_no_model_switch_boundaries():
         receipt, attempts = run_codex_mode(
             tmp, base_spec(model="future-model", effort="ultra"), "fail_before_session",
         )
-        assert len(attempts) == 1 and "future-model" in attempts[0] and "model_reasoning_effort=ultra" in attempts[0]
+        assert len(attempts) == 1 and "future-model" in attempts[0] and attempts[0][attempts[0].index("--effort") + 1] == "ultra"
         assert receipt["error_class"] == "codex_failed" and receipt["fallback_reason"] is None, receipt
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -885,7 +930,7 @@ def case_codex_no_model_switch_boundaries():
         assert receipt["model_used"] == "gpt-6.3-astra"
         assert receipt["effort"] == "medium"
         assert receipt["fallback_reason"] is None
-        assert "model_reasoning_effort=medium" in attempts[0]
+        assert attempts[0][attempts[0].index("--effort") + 1] == "medium"
 
     with tempfile.TemporaryDirectory() as tmp:
         receipt, attempts = run_codex_mode(
@@ -899,7 +944,7 @@ def case_codex_no_model_switch_boundaries():
         assert receipt["effort"] == "high"
         assert "escalated" not in receipt
         assert receipt["fallback_reason"] is None
-        assert "model_reasoning_effort=high" in attempts[0]
+        assert attempts[0][attempts[0].index("--effort") + 1] == "high"
 
     with tempfile.TemporaryDirectory() as tmp:
         receipt, attempts = run_codex_mode(tmp, base_spec(), "fail_after_session")
@@ -910,7 +955,7 @@ def case_codex_no_model_switch_boundaries():
     with tempfile.TemporaryDirectory() as tmp:
         receipt, attempts = run_codex_mode(tmp, base_spec(), "no_events")
         assert len(attempts) == 1
-        assert receipt["model_requested"] == "gpt-6.3-astra"
+        assert receipt["model_requested"] == "astra"
         assert receipt["model_used"] == "gpt-6.3-astra"
         assert receipt["fallback_reason"] is None
         assert receipt["error_class"] == "preparation_stalled"
@@ -1651,11 +1696,14 @@ def case_session_reuse_window():
         env = {"CALL_LOG": str(call_log), "PROMPT_LOG": str(Path(tmp) / "prompt")}
 
         for age in (None, 3700, 60):
-            if age is not None:
+            dial = {}
+            if age is None:
+                dial = {"model": "gpt-6.3-astra", "effort": "medium"}
+            else:
                 seed_prior_receipt(cwd, "sess-1", age_sec=age)
-            res, rec = run_runner(runner, cwd, base_spec(resume_session_id="sess-1"), bin_dir, env)
+            res, rec = run_runner(runner, cwd, base_spec(resume_session_id="sess-1", **dial), bin_dir, env)
             assert res.returncode == 0 and rec["resumed_from"] == "sess-1", (res.stderr, rec)
-    print("ASSERT resume: missing, stale and fresh receipts all allowed")
+    print("ASSERT resume: stale and fresh receipts allowed; a missing one with model and effort")
 
 
 def case_cooldown_force_and_diagnostics():
@@ -1791,7 +1839,201 @@ def case_cooldown_force_and_diagnostics():
     print("ASSERT cooldown/force/diagnostics: cooldown short-circuit + --force + max_idle_ms + truncateMarkdown")
 
 
+CLOCK_JUMP = """
+// Every wall-clock reading is an hour later than the one before.
+const real = Date.now;
+let calls = 0;
+Date.now = () => real() + 3_600_000 * calls++;
+"""
+
+
+def clock_jump(tmp):
+    """NODE_OPTIONS under which any elapsed time taken from Date.now is at least an hour."""
+    preload = Path(tmp) / "clock-jump.cjs"
+    preload.write_text(CLOCK_JUMP, encoding="utf-8")
+    return '--require="%s"' % preload
+
+
+SERIES_CATALOG = catalog(
+    ("gpt-6.9-sol", "list", ("medium", "high")),
+    ("gpt-6.10-sol", "list", ("medium", "high")),
+    ("gpt-7-sol", "hide", ("medium", "high")),
+    ("gpt-9-astra", "list", ("medium", "high")),
+)
+
+
+class CatalogFixture:
+    def __init__(self, tmp):
+        self.tmp = Path(tmp)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        fake_report_cli(self.bin)
+        fake_git(self.bin)
+        self.runner = copy_runner(tmp, "run-codex.mjs")
+        self.cwd = self.tmp / "work"
+        self.cwd.mkdir()
+        self.calls = self.tmp / "calls"
+        self.catalog_log = self.tmp / "catalog-calls"
+        self.env = {"CALL_LOG": str(self.calls), "PROMPT_LOG": str(self.tmp / "prompt"),
+                    "CATALOG_LOG": str(self.catalog_log), "CATALOG": SERIES_CATALOG}
+
+    def run(self, spec, **env):
+        for log in (self.calls, self.catalog_log):
+            log.unlink(missing_ok=True)
+        result, receipt = run_runner(self.runner, self.cwd, spec, self.bin, {**self.env, **env}, pending=True, timeout=20)
+        read = lambda log: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        return result, receipt, [args for args in read(self.calls) if args != ["--version"]], read(self.catalog_log)
+
+
+def case_series_resolution():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = CatalogFixture(tmp)
+        newer = catalog(("gpt-9.2-astra", "list", ("medium",)), ("gpt-10-sol", "list", ("high",)))
+        for fields, env, model, effort in (
+            ({}, {}, "gpt-9-astra", "medium"),
+            (dict(model="sol"), {}, "gpt-6.10-sol", "high"),
+            (dict(model="sol", effort="medium"), {}, "gpt-6.10-sol", "medium"),
+            ({}, dict(CATALOG=newer), "gpt-9.2-astra", "medium"),
+            (dict(model="sol"), dict(CATALOG=newer), "gpt-10-sol", "high"),
+        ):
+            result, receipt, calls, reads = fixture.run(base_spec(**fields), **env)
+            assert receipt["error_class"] == "complete", (receipt, result.stderr)
+            assert (receipt["model_requested"], receipt["model"], receipt["model_used"], receipt["effort"]) == (
+                fields.get("model", "astra"), model, model, effort), receipt
+            assert reads == [[str(fixture.cwd), "1"]] and len(calls) == 1, (reads, calls)
+            assert calls[0][calls[0].index("--model") + 1] == model, calls
+            assert calls[0][calls[0].index("--effort") + 1] == effort, calls
+        _, receipt, _, reads = fixture.run(base_spec(model="gpt-6.3-sol"), CATALOG="not read")
+        assert receipt["error_class"] == "complete" and receipt["model_used"] == "gpt-6.3-sol" and not reads, receipt
+
+
+def case_model_unresolved():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = CatalogFixture(tmp)
+        limit = "const CATALOG_TIMEOUT_MS = 30_000;"
+        source = fixture.runner.read_text(encoding="utf-8")
+        assert limit in source
+        fixture.runner.write_text(source.replace(limit, "const CATALOG_TIMEOUT_MS = 1_000;"), encoding="utf-8")
+        for fields, env, words in (
+            (dict(model="luna"), {}, ("luna", "Available models: gpt-6.9-sol, gpt-6.10-sol, gpt-9-astra")),
+            (dict(model="sol", effort="xhigh"), {}, ("gpt-6.10-sol", "xhigh", "Supported efforts: medium, high.")),
+            (dict(model="sol"), dict(CATALOG="{"), ("did not print JSON", "available models are unknown")),
+            (dict(model="sol"), dict(CATALOG="null"), ("no models list",)),
+            (dict(model="sol"), dict(CATALOG_EXIT="3"), ("exit code 3: catalog stderr",)),
+            (dict(model="sol"), dict(CATALOG_SLEEP="8"), ("within 1 seconds",)),
+            (dict(model="sol", profile="official"), {}, ("profile official", "sol")),
+        ):
+            result, receipt, calls, reads = fixture.run(base_spec(**fields), **env)
+            assert result.returncode == 1 and receipt["error_class"] == "model_unresolved", receipt
+            assert all(word in receipt["reason"] for word in words), receipt["reason"]
+            assert receipt["model_requested"] == fields["model"] and receipt["model"] is receipt["model_used"] is None, receipt
+            assert receipt["effort"] in receipt["next_action"] and "full model id" in receipt["next_action"], receipt
+            assert "`--model`" in receipt["next_action"] and "stop and ask" in receipt["next_action"], receipt
+            assert not calls and bool(reads) == ("profile" not in fields), (calls, reads)
+            assert receipt["lane_finished_at"] is None and receipt["verification"] == [], receipt
+            assert (fixture.cwd / ".gemini-advisor/pending/job.json").is_file()
+            assert not (fixture.tmp / "home/.gemini-advisor/cooldown.json").exists()
+
+
+def case_interrupt_while_reading_catalog():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = CatalogFixture(tmp)
+        spec = fixture.cwd / "job.json"
+        spec.write_text(json.dumps(base_spec()), encoding="utf-8")
+        env = {**runner_env(), **fixture.env, "HOME": tmp, "CATALOG_SLEEP": "15",
+               "PATH": os.pathsep.join((str(fixture.bin), str(Path(sys.executable).parent)))}
+        with subprocess.Popen([NODE, str(fixture.runner), "--spec", str(spec), "--cwd", str(fixture.cwd)],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env) as process:
+            deadline = time.monotonic() + 5
+            while not fixture.catalog_log.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            started = time.monotonic()
+            process.send_signal(signal.SIGTERM)
+            stdout, stderr = process.communicate(timeout=20)
+        receipt = json.loads(stdout)
+        assert receipt["error_class"] == "interrupted" and time.monotonic() - started < 5, (receipt, stderr)
+        assert "signal" in receipt["reason"], receipt
+
+
+def case_resume_keeps_model_and_effort():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = CatalogFixture(tmp)
+        seed_prior_receipt(fixture.cwd, "s1", 900, name="old", model="gpt-6.1-astra", effort="low")
+        seed_prior_receipt(fixture.cwd, "s1", 300, name="newer", model="gpt-6.2-sol", effort="xhigh", error_class="interrupted")
+        seed_prior_receipt(fixture.cwd, "other", 100, name="unnamed", resumed_from="s1", model=None, effort="max")
+        seed_prior_receipt(fixture.cwd, "unrated", 60, model="gpt-6.2-sol", effort=None)
+        for session, fields, model, effort in (
+            ("s1", {}, "gpt-6.2-sol", "xhigh"),
+            ("s1", dict(model="sol"), "gpt-6.2-sol", "xhigh"),
+            ("s1", dict(effort="low"), "gpt-6.2-sol", "low"),
+            ("s1", dict(model="gpt-6.3-astra"), "gpt-6.3-astra", "xhigh"),
+            ("unrated", {}, "gpt-6.2-sol", "high"),
+            ("absent", dict(model="gpt-6.3-luna", effort="high"), "gpt-6.3-luna", "high"),
+        ):
+            saved = {path: path.read_text() for path in (fixture.cwd / ".gemini-advisor/receipts").glob("*.json")}
+            _, receipt, calls, reads = fixture.run(base_spec(resume_session_id=session, **fields))
+            assert receipt["error_class"] == "complete" and not reads, receipt
+            assert (receipt["model_used"], receipt["effort"]) == (model, effort), receipt
+            assert calls[0][calls[0].index("--model") + 1] == model and calls[0][-2:] == [session, "-"], calls
+            assert calls[0][calls[0].index("--effort") + 1] == effort, calls
+            for path in (fixture.cwd / ".gemini-advisor/receipts").glob("*.json"):
+                if path not in saved:
+                    path.unlink()
+        for session, fields, words in (
+            ("s1", dict(model="astra"), ("ran gpt-6.2-sol", "another series", "full model id")),
+            ("absent", {}, ("No receipt", "absent", "`--resume`", "`resume_session_id`")),
+            ("absent", dict(model="gpt-6.3-luna"), ("No receipt", "effort")),
+            ("absent", dict(model="luna", effort="high"), ("No receipt", "full model id")),
+        ):
+            _, receipt, calls, reads = fixture.run(base_spec(resume_session_id=session, **fields))
+            assert receipt["error_class"] == "spec_invalid" and not calls and not reads, receipt
+            assert all(word in receipt["reason"] for word in words), receipt["reason"]
+
+
+def case_review_next_action():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = CatalogFixture(tmp)
+        env = {"REPORT_CHUNKS": '["ACCEPT\\nFine."]'}
+        first = fixture.run(base_spec(scene="review"), **env)[1]
+        for words in ('`resume_session_id: "report-session"`', "`--resume report-session`", "over an hour", "fresh"):
+            assert words in first["next_action"], first
+        # The same spec run twice is one round.
+        resumed = base_spec(scene="review", resume_session_id="report-session")
+        for _ in range(2):
+            assert "--resume report-session" in fixture.run(resumed, **env)[1]["next_action"]
+        failed = fixture.run(base_spec(scene="review", resume_session_id="report-session", constraints="x"),
+                             REPORT_PRE_SESSION_FAILURE="1")[1]
+        assert failed["error_class"] == "codex_failed" and "round" not in failed["next_action"], failed
+        for number, note in ((3, "third"), (4, "fourth")):
+            last = fixture.run(base_spec(scene="review", resume_session_id="report-session", constraints=note), **env)[1]
+            assert f"review round {number}" in last["next_action"] and "Start no further round" in last["next_action"], last
+            assert "--resume" not in last["next_action"] and "options" in last["next_action"], last
+        for scene in ("plan", "work"):
+            assert fixture.run(base_spec(scene=scene))[1]["next_action"] is None
+
+
+def case_durations_survive_clock_jump():
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = CatalogFixture(tmp)
+        fake_stream(fixture.bin)
+        common = fixture.runner.parent / "runner-common.mjs"
+        common.write_text(common.read_text().replace(
+            "export const HEARTBEAT_MS = 60_000;", "export const HEARTBEAT_MS = 100;"))
+        result, receipt, _, _ = fixture.run(base_spec(), STREAM_MODE="event_gap", NODE_OPTIONS=clock_jump(tmp))
+        assert receipt["error_class"] == "complete", (receipt, result.stderr)
+        assert type(receipt["end_to_close_ms"]) is int and 850 <= receipt["end_to_close_ms"] < 60_000, receipt
+        beats = [line for line in result.stderr.splitlines() if "; phase " in line]
+        assert any("last event 0m" in line for line in beats), result.stderr
+        assert all("running 0m" in line for line in beats) and "last event 60m" not in result.stderr, beats
+
+
 CASES = [
+    ("series resolve to the newest visible model", case_series_resolution),
+    ("an unresolved model stops the run", case_model_unresolved),
+    ("interrupt while reading the catalog", case_interrupt_while_reading_catalog),
+    ("resume keeps model and effort", case_resume_keeps_model_and_effort),
+    ("review next_action", case_review_next_action),
+    ("durations survive a clock jump", case_durations_survive_clock_jump),
     ("runner routing", case_runner_routing),
     ("route validation", case_route_validation),
     ("mode validation", case_mode_validation),

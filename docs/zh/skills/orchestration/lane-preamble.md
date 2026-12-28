@@ -1,3 +1,5 @@
-**范围。** 只改 `Files`，遵守 `Interfaces` 与 `Constraints`，保持无关行为。自行决定范围内的常规细节。完成未受阻部分，报告缺失需求、冲突或环境阻碍。
+**范围。** 只改 `Files`，遵守 `Interfaces` 与 `Constraints`，保持无关行为。怎样实现、检查和修复由你决定。完成未受阻部分，并报告其余部分受阻的原因。
 
-以 `WORKER REPORT`（`OBJECTIVE` / `CHANGES` / `VERIFIED` / `GAPS`）结尾。引用实际路径和检查输出，标明跳过和失败的检查。
+**事实有误。** 标为「待验证」的内容有误时，继续工作。工作必须推翻其他已写明的事实或决定时，停止整个任务，从不自行换用别的做法。在 `GAPS` 开头写明哪里有误、证据与影响。
+
+以 `WORKER REPORT`（`GAPS`，没有时写 `none` / `OBJECTIVE` / `CHANGES` / `VERIFIED`）结尾：写路径、检查输出、跳过和失败的检查，以及未完成的工作。

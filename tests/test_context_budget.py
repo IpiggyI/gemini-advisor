@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Enforce pre-set character caps on shipped rules, cards, skill docs, and README.md.
 
-Caps are set before trimming (ADR 0010, revised by ADR 0011). Never raise a cap from a measurement.
+Caps are set before trimming (ADR 0010, revised by ADR 0011 and ADR 0012). Never raise a cap from a measurement.
 """
 import sys
 from pathlib import Path
@@ -16,7 +16,7 @@ BUDGETS = (
     ("skills/orchestration/delegation-card.md", 2000),
     ("skills/orchestration/SKILL.md", 1450),
     ("skills/orchestration/routing-profile.md", 950),
-    ("skills/orchestration/lane-preamble.md", 370),
+    ("skills/orchestration/lane-preamble.md", 600),
     ("skills/orchestration/lane-preamble-report.md", 280),
     ("skills/orchestration/scenes/plan.md", 430),
     ("skills/orchestration/scenes/work.md", 340),

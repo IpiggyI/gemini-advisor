@@ -234,7 +234,7 @@ export function monitorProcess(runtime, child, onExit = () => {}) {
   child.once("close", (code, signal) => {
     result.code = code;
     result.signal = signal;
-    finish(Date.now());
+    finish(performance.now());
   });
   return { done, stop };
 }
@@ -466,6 +466,34 @@ export async function resolveSpecHash(cwd, input) {
   }
   if (matches.size > 1) throw new Error(`Ambiguous spec_hash ${prefix}: ${[...matches].sort().join(", ")}`);
   return [...matches][0] ?? null;
+}
+
+// Receipts of the runs that created or continued a Codex session.
+export async function sessionReceipts(cwd, sessionId) {
+  const directory = path.join(cwd, STATE_DIR_NAME, "receipts");
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  const receipts = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    try {
+      const receipt = JSON.parse(await readFile(path.join(directory, entry.name), "utf8"));
+      if (receipt?.codex_session_id === sessionId || receipt?.resumed_from === sessionId) receipts.push(receipt);
+    } catch (error) {
+      if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+    }
+  }
+  return receipts;
+}
+
+export async function countCompletedReviewRounds(cwd, sessionId, ownSpecHash = null) {
+  return (await sessionReceipts(cwd, sessionId)).filter((receipt) => receipt.scene === "review"
+    && receipt.error_class === "complete" && (ownSpecHash === null || receipt.spec_hash !== ownSpecHash)).length;
 }
 
 function formatUntrackedDiff(relPath, contentBuffer) {
@@ -877,7 +905,7 @@ export async function acquireRunningMarker(runtime, state, specPath, progress) {
   const { runner, diagnostic, heartbeatMs = HEARTBEAT_MS } = runtime;
   const markerDirectory = path.join(state.cwd, STATE_DIR_NAME, "running");
   const markerPath = path.join(markerDirectory, `${state.specHash}.json`);
-  const startedMs = Date.now();
+  const startedMs = performance.now();
   const render = () => `${JSON.stringify({
     runner,
     pid: process.pid,
@@ -919,9 +947,9 @@ export async function acquireRunningMarker(runtime, state, specPath, progress) {
   const heartbeat = setInterval(() => {
     const lastEvent = progress.lastEventAt === null
       ? "none yet"
-      : `${formatDuration(Date.now() - progress.lastEventAt)} ago`;
+      : `${formatDuration(performance.now() - progress.lastEventAt)} ago`;
     diagnostic(
-      `running ${formatDuration(Date.now() - startedMs)}; phase ${progress.phase}; ${progress.events} events; last event ${lastEvent}`,
+      `running ${formatDuration(performance.now() - startedMs)}; phase ${progress.phase}; ${progress.events} events; last event ${lastEvent}`,
     );
     refresh();
   }, heartbeatMs);

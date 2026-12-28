@@ -2,6 +2,7 @@
 
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import {
   HEARTBEAT_MS,
   MARKER_STALE_MS,
@@ -86,10 +87,10 @@ export async function waitForReceipt({
   const resolvedCwd = path.resolve(cwd ?? process.cwd());
   const receiptsDir = path.resolve(resolvedCwd, STATE_DIR_NAME, "receipts");
   const runningDir = path.resolve(resolvedCwd, STATE_DIR_NAME, "running");
-  const startedAt = Date.now();
+  const startedAt = performance.now();
   let resolved = await resolveSpecHash(resolvedCwd, specHash);
   while (!resolved) {
-    const elapsed = Date.now() - startedAt;
+    const elapsed = performance.now() - startedAt;
     if (signal?.aborted) return { status: "aborted", exitCode: 1, error: `wait aborted for ${specHash}` };
     if (timeoutMs !== null && elapsed >= timeoutMs) {
       return { status: "timed_out", exitCode: 124, error: `timed out waiting for ${specHash}` };
@@ -151,12 +152,12 @@ export async function waitForReceipt({
       if (error?.code !== "ENOENT") throw error;
     }
 
-    const now = Date.now();
+    const now = performance.now();
     const elapsedMs = now - startedAt;
 
     if (markerStat !== null) {
       sawMarker = true;
-      const staleAgeMs = now - markerStat.mtimeMs;
+      const staleAgeMs = Date.now() - markerStat.mtimeMs;
       if (staleAgeMs >= staleMs) {
         const recheck = await tryReadReceipt(receiptPath, specHash);
         if (recheck.found) return complete(recheck);

@@ -8,6 +8,7 @@ import { performance } from "node:perf_hooks";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { defaultEffort, isSeries, parseModel, resolveSeries } from "./codex-models.mjs";
 import {
   HEARTBEAT_MS,
   INTERRUPT_GRACE_MS,
@@ -17,6 +18,7 @@ import {
   acquireRunningMarker,
   captureProcess,
   compareFileDigests,
+  countCompletedReviewRounds,
   createDeadlineTimer,
   digestFiles,
   errorMessage,
@@ -33,15 +35,15 @@ import {
   recordCooldown,
   requireString,
   runVerification,
+  sessionReceipts,
 } from "./runner-common.mjs";
 
 const DEFAULT_IDLE_TIMEOUT_SEC = 600;
 const interruption = new AbortController();
 const SESSION_TIMEOUT_MS = 30_000;
+const CATALOG_TIMEOUT_MS = 30_000;
+const LAST_REVIEW_ROUND = 3;
 const IS_WINDOWS = process.platform === "win32";
-const KNOWN_MODELS = new Set([
-  "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra",
-]);
 const KNOWN_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const KNOWN_SERVICE_TIERS = new Set(["fast"]);
 const PREAMBLE_DIR = path.resolve(
@@ -128,21 +130,49 @@ function parseArguments(argv) {
   return { specPath, cwd, force, cleanupFiles, error: null };
 }
 
-export function resolveDial(value, scene, warnings) {
-  for (const [key, known] of [["model", KNOWN_MODELS], ["effort", KNOWN_EFFORTS], ["service_tier", KNOWN_SERVICE_TIERS]]) {
+// The scene dial's effort for a model in the dial's series, otherwise the series default; null for any other name.
+function dialEffort(model, scene) {
+  return [model, parseModel(model)?.series].includes(scene.model) ? scene.effort : defaultEffort(model);
+}
+
+// A continued session keeps the full model id and effort of its latest receipt unless the caller changes them.
+async function continueSession({ resume_session_id: id, model, effort }, scene, cwd) {
+  const finished = (receipt) => Date.parse(receipt.finished_at) || 0;
+  const [last] = (await sessionReceipts(cwd, id))
+    .filter((receipt) => typeof receipt.model === "string" && receipt.model)
+    .sort((left, right) => finished(right) - finished(left));
+  if (!last) {
+    if (model && !isSeries(model) && effort) return { model, effort };
+    throw new Error(`No receipt under cwd ${cwd} names the model of session ${id}. Pass its full model id as \`model\` (\`--model\`) together with \`effort\` (\`--effort\`), or leave out \`resume_session_id\` (\`--resume\`) to start a fresh session.`);
+  }
+  if (isSeries(model) && model !== parseModel(last.model)?.series) {
+    throw new Error(`Session ${id} ran ${last.model}. To continue it on another series, pass a full model id as \`model\` (\`--model\`); or leave out \`resume_session_id\` (\`--resume\`) to start a fresh session.`);
+  }
+  const next = model === undefined || isSeries(model) ? last.model : model;
+  return { model: next, effort: effort ?? last.effort ?? dialEffort(next, scene) };
+}
+
+export async function resolveDial(value, scene, cwd, warnings) {
+  const known = {
+    model: (name) => defaultEffort(name) !== null,
+    effort: (name) => KNOWN_EFFORTS.has(name),
+    service_tier: (name) => KNOWN_SERVICE_TIERS.has(name),
+  };
+  for (const [key, isKnown] of Object.entries(known)) {
     const item = value[key];
     if (item === undefined) continue;
     requireString(item, key, { nonEmpty: true });
     if (/[\r\n\0]/u.test(item) || (IS_WINDOWS && /["^&|<>()%!]/u.test(item))) {
       throw new Error(`Unsafe characters in ${key}`);
     }
-    if (!known.has(item)) warnings.push(`Unknown ${key} ${item}. Passing it through to Codex.`);
+    if (!isKnown(item)) warnings.push(`Unknown ${key} ${item}. Passing it through to Codex.`);
   }
+  if (value.resume_session_id !== undefined) return continueSession(value, scene, cwd);
   const model = value.model ?? scene.model;
-  return { model, effort: value.effort ?? (KNOWN_MODELS.has(model) ? scene.effort : null) };
+  return { model, effort: value.effort ?? dialEffort(model, scene) };
 }
 
-async function normalizeSpec(value) {
+async function normalizeSpec(value, cwd) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("spec must be a JSON object");
   }
@@ -156,7 +186,7 @@ async function normalizeSpec(value) {
   if (value.dispatch_id !== undefined) requireString(value.dispatch_id, "dispatch_id", { nonEmpty: true });
   const warnings = [];
   const fields = normalizeFields(value, scene.mode, warnings);
-  const dial = resolveDial(value, scene, warnings);
+  const dial = await resolveDial(value, scene, cwd, warnings);
   warnings.forEach(runtime.diagnostic);
   return {
     ...fields,
@@ -257,6 +287,27 @@ async function codexIsAvailable() {
   return result.error === null && result.code === 0;
 }
 
+async function resolveModel(spec, cwd) {
+  if (spec.profile !== null) {
+    throw new Error(`Codex cannot list the models of a profile, so the ${spec.model} series cannot be resolved with profile ${spec.profile}.`);
+  }
+  const result = await captureProcess(runtime, "codex", ["debug", "models"], {
+    cwd, shell: IS_WINDOWS, signal: interruption.signal, env: { ...process.env, GEMINI_ADVISOR_LANE_ACTIVE: "1" },
+  }, CATALOG_TIMEOUT_MS);
+  const unread = "Cannot read the Codex model catalog, so the available models are unknown";
+  if (result.error || result.code !== 0) {
+    const detail = result.error ? errorMessage(result.error) : `exit code ${result.code}: ${result.stderr.trim().slice(-300)}`;
+    throw new Error(`${unread}: \`codex debug models\` did not succeed within ${CATALOG_TIMEOUT_MS / 1_000} seconds (${detail}).`);
+  }
+  let catalog;
+  try {
+    catalog = JSON.parse(result.stdout);
+  } catch (error) {
+    throw new Error(`${unread}: \`codex debug models\` did not print JSON (${errorMessage(error)}).`);
+  }
+  return resolveSeries(catalog, spec.model, spec.effort);
+}
+
 function observeCodexEvents(child, state, onEvent) {
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   lines.on("line", (line) => {
@@ -275,7 +326,7 @@ function observeCodexEvents(child, state, onEvent) {
     state.lastEventAt = observedAt;
     state.eventObserved = true;
     progress.events += 1;
-    progress.lastEventAt = Date.now();
+    progress.lastEventAt = observedAt;
     onEvent();
 
     if (state.codexSessionId === null) {
@@ -292,7 +343,7 @@ function observeCodexEvents(child, state, onEvent) {
       }
     }
     if (event.type === "turn.completed") {
-      state.terminalEventAt = Date.now();
+      state.terminalEventAt = observedAt;
     }
   });
   return lines;
@@ -311,7 +362,7 @@ async function executeCodex(spec, cwd, promptContents) {
   };
   const profileArgs = spec.profile === null ? [] : ["--profile", spec.profile];
   const imageArgs = spec.images.map((imagePath) => `--image=${imagePath}`);
-  const effortArgs = spec.effort === null ? [] : ["-c", `model_reasoning_effort=${spec.effort}`];
+  const effortArgs = spec.effort === null ? [] : ["--effort", spec.effort];
   const args = spec.resume_session_id === null
     ? [
       "exec",
@@ -341,6 +392,8 @@ async function executeCodex(spec, cwd, promptContents) {
   if (spec.service_tier !== null) {
     args.push("-c", `service_tier=${spec.service_tier}`);
   }
+  // The contract alone governs the lane, so the Codex Advisor plugin is off for this run.
+  args.push("-c", "plugins.codex-advisor@codex-advisor.enabled=false");
   if (spec.resume_session_id !== null) {
     args.push(spec.resume_session_id, "-");
   }
@@ -430,7 +483,7 @@ async function executeCodex(spec, cwd, promptContents) {
   clearSessionTimer();
   const endToCloseMs = state.terminalEventAt === null || result.closedAt === null
     ? null
-    : Math.max(0, result.closedAt - state.terminalEventAt);
+    : Math.max(0, Math.round(result.closedAt - state.terminalEventAt));
   await termination;
 
   if (failure === null && (result.spawnError || result.code !== 0)) {
@@ -449,13 +502,22 @@ async function executeCodex(spec, cwd, promptContents) {
   };
 }
 
+function nextReviewRound(state) {
+  if (state.scene !== "review") return null;
+  if (state.reviewRound >= LAST_REVIEW_ROUND) {
+    return `This was review round ${state.reviewRound}. Start no further round. If a problem is still open, give the user the open problems and the options, and let the user choose.`;
+  }
+  if (!state.codexSessionId) return null;
+  return `To review the fixes, continue this session: pass \`resume_session_id: "${state.codexSessionId}"\` to the MCP tool, or \`--resume ${state.codexSessionId}\` to dispatch.mjs. If the session has been idle for over an hour, leave that out to start a fresh one.`;
+}
+
 function buildDiagnostics(state) {
   let reason = state.errorReason;
   let nextAction = state.errorNextAction;
 
   switch (state.errorClass) {
     case "complete":
-      return { reason: null, next_action: null };
+      return { reason: null, next_action: nextReviewRound(state) };
     case "spec_invalid":
       reason ??= "spec validation failed";
       nextAction ??= "Fix the invalid spec field(s) named in reason and re-run.";
@@ -463,6 +525,9 @@ function buildDiagnostics(state) {
     case "codex_unavailable":
       reason ??= "codex CLI is not available on PATH";
       nextAction ??= "Verify `codex` installation and authentication (or pass `--force` if cooling down), or inform the user.";
+      break;
+    case "model_unresolved":
+      nextAction ??= `Delete the pending spec, tell the user, and dispatch the same contract again with a full model id as \`model\` (\`--model\`) and ${state.effort} as \`effort\` (\`--effort\`), or with an effort the model supports. If the user named this model, stop and ask instead.`;
       break;
     case "preparation_stalled":
       reason ??= "no CLI events observed before startup deadline";
@@ -504,7 +569,7 @@ function buildDiagnostics(state) {
       break;
     case "no_diff":
       reason ??= "implement run changed no scoped files";
-      nextAction ??= "Check the requested scope and report any non-reproducing defect before retrying.";
+      nextAction ??= "Read GAPS in the report first. If the run stopped on a wrong fact, dispatch a corrected contract. If the defect did not reproduce, tell the user. Otherwise check that the scope names the right files, then retry.";
       break;
     default:
       reason ??= `run ended with ${state.errorClass}`;
@@ -535,6 +600,7 @@ function initialState(startedAt) {
     profile: null,
     codexSessionId: null,
     resumedFrom: null,
+    reviewRound: 1,
     endToCloseMs: null,
     maxIdleMs: null,
     idleTimeoutSec: null,
@@ -635,7 +701,7 @@ async function loadSpec(specPath, state) {
     state.specFiles = value.files;
   }
   state.rawSpecObjective = typeof value?.objective === "string" ? value.objective : null;
-  return normalizeSpec(value);
+  return normalizeSpec(value, state.cwd);
 }
 
 async function cleanupValidatedTempDiffs(cleanupFiles, objectiveText) {
@@ -702,10 +768,12 @@ async function runMainWithArgs(state, parsedArguments) {
       state.idleTimeoutSec = spec.idle_timeout_sec;
       state.timeoutSec = spec.timeout_sec;
 
-      state.model = spec.model;
       state.modelRequested = spec.model;
-      state.modelUsed = spec.model;
+      if (!isSeries(spec.model)) state.model = state.modelUsed = spec.model;
       state.effort = spec.effort;
+      if (spec.scene === "review" && spec.resume_session_id !== null) {
+        state.reviewRound += await countCompletedReviewRounds(state.cwd, spec.resume_session_id, state.specHash);
+      }
     } catch (error) {
       const msg = errorMessage(error);
       runtime.diagnostic(`invalid spec: ${msg}`);
@@ -759,6 +827,24 @@ async function runMainWithArgs(state, parsedArguments) {
     state.errorClass = "codex_unavailable";
     await recordCooldown("codex", "codex_unavailable").catch(() => {});
     return emitReceipt(state);
+  }
+
+  if (isSeries(spec.model)) {
+    try {
+      spec.model = await resolveModel(spec, state.cwd);
+      state.model = state.modelUsed = spec.model;
+    } catch (error) {
+      state.errorClass = "model_unresolved";
+      state.errorReason = errorMessage(error);
+    }
+    if (interruption.signal.aborted) {
+      state.errorClass = "interrupted";
+      state.errorReason = null;
+    }
+    if (state.errorClass !== null) {
+      if (state.errorReason) runtime.diagnostic(state.errorReason);
+      return emitReceipt(state);
+    }
   }
 
   let before;

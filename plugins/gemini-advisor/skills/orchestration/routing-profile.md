@@ -1,6 +1,6 @@
 # Gemini Advisor routing profile
 
-Declared on 2026-12-26; anchored to `gpt-6.3-astra`, `gemini-4-hydrogen`, `gemini-helium`, and `gemini-4-neon`.
+Declared on 2026-12-28; anchored to `astra`, `gemini-4-hydrogen`, `gemini-helium`, and `gemini-4-neon`.
 
 ## Codex scenes
 
@@ -8,10 +8,11 @@ Use scene defaults unless specified; escalation is optional.
 
 | Scene | Mode | Default | Escalation |
 |---|---|---|---|
-| plan | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
-| work | implement | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
-| review | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
+| plan | report | astra[medium] | astra[high*, xhigh] |
+| work | implement | astra[medium] | astra[high*, xhigh] |
+| review | report | astra[medium] | astra[high*, xhigh] |
 
+- `luna`, `sol`, `astra`: GPT series; dispatch picks the newest model.
 - `model[a*, b]` marks default with `*`; omit `*` for one effort.
 
 ## Gemini subagents

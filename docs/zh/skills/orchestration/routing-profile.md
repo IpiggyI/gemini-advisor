@@ -1,6 +1,6 @@
 # Gemini Advisor 路由档案
 
-于 2026-12-26 声明，锚定 `gpt-6.3-astra`、`gemini-4-hydrogen`、`gemini-helium` 与 `gemini-4-neon`。
+于 2026-12-28 声明，锚定 `astra`、`gemini-4-hydrogen`、`gemini-helium` 与 `gemini-4-neon`。
 
 ## Codex scenes
 
@@ -8,10 +8,11 @@
 
 | Scene | Mode | Default | Escalation |
 |---|---|---|---|
-| plan | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
-| work | implement | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
-| review | report | gpt-6.3-astra[medium] | gpt-6.3-astra[high*, xhigh] |
+| plan | report | astra[medium] | astra[high*, xhigh] |
+| work | implement | astra[medium] | astra[high*, xhigh] |
+| review | report | astra[medium] | astra[high*, xhigh] |
 
+- `luna`、`sol` 与 `astra` 是 GPT 系列：派发时取 Codex 列出的最新型号。
 - `model[a*, b]` 中多档用 `*` 标默认，单档省略 `*`。
 
 ## Gemini subagents

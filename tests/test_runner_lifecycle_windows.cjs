@@ -66,7 +66,7 @@ function setupRun(label, killMode) {
   const homeDir = path.join(dir, 'home');
   for (const folder of [scripts, scenesDir, cwd, homeDir]) fs.mkdirSync(folder, { recursive: true });
   fs.copyFileSync(path.join(root, 'plugins', 'gemini-advisor', 'plugin.json'), path.join(pluginRoot, 'plugin.json'));
-  for (const name of ['run-codex.mjs', 'runner-common.mjs']) {
+  for (const name of ['run-codex.mjs', 'runner-common.mjs', 'codex-models.mjs']) {
     fs.copyFileSync(path.join(root, 'plugins', 'gemini-advisor', 'scripts', name), path.join(scripts, name));
   }
   for (const scene of ['plan.md', 'work.md', 'review.md']) {

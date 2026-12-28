@@ -68,6 +68,24 @@ class Receipt(HookCase):
             self.assertEqual(self.invoke(), ALLOW)
         self.assertEqual(len(list(self.markers.glob('main-receipt-*'))), 4)
 
+    def test_model_unresolved(self):
+        receipt = self.pending(self.repo)
+        receipt.write_text(json.dumps({'error_class': 'model_unresolved'}), encoding='utf-8')
+        reason = self.reason()
+        self.assertIn(f'unit.json (model_unresolved): Do not rerun this spec, it would fail again. '
+                      f'Follow next_action in "{receipt}"', reason)
+        for word in ('run-codex.mjs', '--force', 'retry below'):
+            self.assertNotIn(word, reason)
+        self.assertEqual(self.invoke(), ALLOW)
+        self.pending(self.repo, 'other.json', b'{}')
+        other = receipt.with_name(hashlib.sha256(b'{"n":1}').hexdigest() + '.json')
+        self.pending(self.repo, 'again.json', b'{"n":1}')
+        other.write_text(json.dumps({'error_class': 'model_unresolved'}), encoding='utf-8')
+        reason = self.reason()
+        self.assertEqual(reason.count('run-codex.mjs'), 1)
+        self.assertIn('retry below', reason)
+        self.assertIn('again.json (model_unresolved): Do not rerun', reason)
+
     def test_merged_roots_and_commands(self):
         roots = [self.repo, self.home / 'workspace', self.home / 'cli dispatch',
                  self.home / 'cli run', self.home / 'mcp']

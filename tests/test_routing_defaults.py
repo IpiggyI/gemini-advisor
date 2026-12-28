@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare scene metadata with the shipped routing table and runner."""
+"""Compare scene metadata with the shipped routing table and the runner's GPT series."""
 import re
 from pathlib import Path
 
@@ -35,10 +35,11 @@ def main():
         assert fields["auto_diff"] == str(name == "review").lower() and fields["after"]
     assert scenes == {"plan", "work", "review"}
     assert {p.stem for p in (ORCH / "scenes").glob("*.md")} == scenes
-    runner = (PLUGIN / "scripts/run-codex.mjs").read_text(encoding="utf-8")
-    known = runner.split("const KNOWN_MODELS = new Set([")[1].split("]);")[0]
-    candidates = set(re.findall(r"\bgpt-[\w.-]+", profile))
-    assert candidates and candidates <= set(re.findall(r'"([^"]+)"', known)), candidates
+    source = (PLUGIN / "scripts/codex-models.mjs").read_text(encoding="utf-8")
+    series = set(re.findall(r'"(\w+)"', re.search(r"export const GPT_SERIES = \[(.*?)\]", source)[1]))
+    used = {preferred_dial(cell.strip()).split("[")[0] for row in rows[1:] for cell in row[2:]}
+    assert used and used <= series, (used, series)
+    assert set(re.findall(r"`(\w+)`", re.search(r"^- (.*): GPT series;", profile, re.M)[1])) == series, series
     # Ensure explicit Gemini cross-vendor review model matches across card and profile (EN + ZH).
     roots = (ORCH, Path(__file__).resolve().parents[1] / "docs/zh/skills/orchestration")
     models = set()
@@ -48,7 +49,7 @@ def main():
             assert len(found) == 1, (root / fname, found)
             models.add(found[0])
     assert models == {"Gemini Neon (XHigh)"}, models
-    print("PASS  three scene defaults, escalation choices, GPT candidates and Gemini review model parity")
+    print("PASS  three scene defaults, escalation choices, GPT series and Gemini review model parity")
 
 
 if __name__ == "__main__":

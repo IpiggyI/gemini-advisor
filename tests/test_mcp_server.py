@@ -4,7 +4,6 @@ import json
 import os
 import queue
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -12,7 +11,9 @@ import threading
 import time
 from pathlib import Path
 
-from test_runner_contract import REMOVED, check_routing, routing_fixture, runner_env
+from test_runner_contract import (
+    REMOVED, catalog, check_routing, clock_jump, routing_fixture, runner_env, seed_prior_receipt, write_executable,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -20,13 +21,6 @@ PLUGIN_ROOT = REPO_ROOT / "plugins" / "gemini-advisor"
 NODE = shutil.which("node")
 GIT = shutil.which("git")
 CANARY_VALUE = "super-secret-canary-999"
-
-
-def write_executable(directory, name, contents):
-    path = Path(directory) / name
-    path.write_text(contents, encoding="utf-8")
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
 
 
 def setup_plugin_fixture(tmp):
@@ -45,6 +39,7 @@ def setup_plugin_fixture(tmp):
         "wait-receipt.mjs",
         "run-codex.mjs",
         "runner-common.mjs",
+        "codex-models.mjs",
     ):
         shutil.copy2(PLUGIN_ROOT / "scripts" / name, scripts / name)
 
@@ -249,7 +244,7 @@ def case_protocol_tools_doctor_and_dispatch():
             assert doc["binaries"]["codex"]["available"] is True
             assert doc["routing_profile"]["valid"] is True
             assert doc["routing_profile"]["scenes"]["review"]["escalation"] == [
-                "gpt-6.3-astra[high]",
+                "astra[high]",
             ], doc["routing_profile"]
             assert all(doc["scene_templates"].values())
             codex_calls = [json.loads(line) for line in call_log.read_text(encoding="utf-8").splitlines()]
@@ -545,7 +540,83 @@ def case_routing():
             client.close()
 
 
+def case_same_result_as_command_line():
+    with tempfile.TemporaryDirectory() as tmp:
+        plugin = setup_plugin_fixture(tmp)
+        bin_dir = Path(tmp) / "bin"
+        bin_dir.mkdir()
+        fake_codex(bin_dir)
+        env, _ = make_env(tmp, bin_dir, {"CALL_LOG": str(Path(tmp) / "calls"), "PROMPT_LOG": str(Path(tmp) / "prompt"),
+                                         "CATALOG": catalog(("gpt-7-astra", "list", ("medium",)))})
+        by_mcp, by_cli = Path(tmp) / "mcp", Path(tmp) / "cli"
+        for cwd in (by_mcp, by_cli):
+            cwd.mkdir()
+            seed_prior_receipt(cwd, "old", model="gpt-6.2-sol", effort="xhigh")
+        client = McpClient(plugin / "scripts" / "mcp-server.mjs", env)
+        keys = ("ok", "error_class", "reason", "model_used", "effort", "next_action")
+        try:
+            def both(fields):
+                args = {"cwd": str(by_mcp), "objective": "Review", "no_diff": True, "async": False, **fields}
+                result = client.request(1, "tools/call", {"name": "advisor_review", "arguments": args})["result"]
+                command = [NODE, str(plugin / "scripts/dispatch.mjs"), "--scene", "review", "--cwd", str(by_cli),
+                           "--objective", "Review", "--no-diff"]
+                for key, value in fields.items():
+                    command += ["--resume" if key == "resume_session_id" else "--" + key, value]
+                mcp = json.loads(result["content"][0]["text"])
+                cli = json.loads(subprocess.run(command, capture_output=True, text=True, env=env, timeout=10).stdout)
+                assert result["isError"] == (not cli["ok"]), (mcp, cli)
+                return mcp, cli
+
+            for fields, model, effort, words in (
+                ({}, "gpt-7-astra", "medium", "--resume mcp-codex-sess-1"),
+                ({"resume_session_id": "mcp-codex-sess-1"}, "gpt-7-astra", "medium", 'resume_session_id: "mcp-codex-sess-1"'),
+                ({"resume_session_id": "mcp-codex-sess-1"}, "gpt-7-astra", "medium", "Start no further round"),
+                ({"resume_session_id": "old"}, "gpt-6.2-sol", "xhigh", "--resume old"),
+                ({"model": "gpt-6.1-sol"}, "gpt-6.1-sol", "high", "--resume mcp-codex-sess-1"),
+                ({"model": "luna"}, None, "xhigh", "full model id"),
+            ):
+                mcp, cli = both(fields)
+                assert [mcp[key] for key in keys] == [cli[key] for key in keys], (mcp, cli)
+                assert (mcp["model_used"], mcp["effort"]) == (model, effort) and words in mcp["next_action"], mcp
+                status = client.request(2, "tools/call", {"name": "advisor_status", "arguments": {
+                    "cwd": str(by_mcp), "spec_hash": mcp["spec_hash"]}})["result"]
+                assert json.loads(status["content"][0]["text"])["next_action"] == mcp["next_action"], status
+            assert mcp["error_class"] == "model_unresolved", mcp
+            assert len(list((by_mcp / ".gemini-advisor/pending").glob("*.json"))) == 1
+            for fields in ({"resume_session_id": "absent"}, {"resume_session_id": "old", "model": "astra"}):
+                mcp, cli = both(fields)
+                assert mcp["error"].replace(str(by_mcp), "") == cli["error"].replace(str(by_cli), ""), (mcp, cli)
+        finally:
+            client.close()
+
+
+def case_sync_wait_survives_clock_jump():
+    with tempfile.TemporaryDirectory() as tmp:
+        plugin = setup_plugin_fixture(tmp)
+        # Marker age follows the wall clock, so the jump would end the wait as stale.
+        common = plugin / "scripts/runner-common.mjs"
+        stale = "export const MARKER_STALE_MS = 180_000;"
+        assert stale in common.read_text()
+        common.write_text(common.read_text().replace(stale, "export const MARKER_STALE_MS = Infinity;"))
+        bin_dir = Path(tmp) / "bin"
+        bin_dir.mkdir()
+        fake_codex(bin_dir)
+        cwd = Path(tmp) / "repo"
+        cwd.mkdir()
+        env, _ = make_env(tmp, bin_dir, {"CALL_LOG": str(Path(tmp) / "calls"), "PROMPT_LOG": str(Path(tmp) / "prompt"),
+                                         "CODEX_DELAY_SEC": "0.6", "NODE_OPTIONS": clock_jump(tmp)})
+        client = McpClient(plugin / "scripts" / "mcp-server.mjs", env)
+        try:
+            result = client.request(1, "tools/call", {"name": "advisor_dispatch", "arguments": {
+                "scene": "plan", "cwd": str(cwd), "objective": "Inspect", "async": False}}, timeout=15)["result"]
+            assert json.loads(result["content"][0]["text"])["status"] == "completed", result
+        finally:
+            client.close()
+
+
 CASES = [
+    ("same model, effort and next_action as the command line", case_same_result_as_command_line),
+    ("synchronous wait survives a clock jump", case_sync_wait_survives_clock_jump),
     ("routing contract", case_routing),
     ("mcp protocol, tools, doctor, review, status, dispatch", case_protocol_tools_doctor_and_dispatch),
     ("mcp async:false fallback and clean stdin EOF", case_async_false_timeout_fallback_and_clean_eof),

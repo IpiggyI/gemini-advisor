@@ -1,13 +1,13 @@
 ---
 scene: review
 mode: report
-default_dial: gpt-6.3-astra[medium]
-escalation_dial: gpt-6.3-astra[high]
+default_dial: astra[medium]
+escalation_dial: astra[high]
 auto_diff: true
 after: Assess the findings and decide on fixes.
 ---
 
-## Scene: `review` (Tier 3)
+## Scene: `review`
 
 Inspect diff, callers, contract and evidence. Codex: line 1 only `ACCEPT`, `ACCEPT-WITH-REWORK` or `REJECT`. Gemini subagents: lines 1-2 `Verdict: ACCEPT|REJECT` and `Blocking: <n>`. Use all three headings with `None` for empty sections. Use one top-level bullet per finding with `file:line`, trigger path, user consequence and frequency (`common` or `rare`).
 
@@ -32,4 +32,4 @@ List defects requiring unusual inputs, settings, timing, mid-run damage or unsup
 
 **Follow-up rounds**
 
-After round one, check only prior blocking fixes, side effects and disputed blockers with evidence. Keep accepted items closed. Report zero new Rare items.
+After round one, check only prior blocking fixes, side effects and disputed blockers with evidence. Keep accepted items closed. Report no new Rare items.

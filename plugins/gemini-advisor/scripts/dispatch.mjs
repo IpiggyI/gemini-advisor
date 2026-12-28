@@ -2,8 +2,9 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { access, mkdir, open, readFile, readdir, realpath, stat, unlink } from "node:fs/promises";
+import { access, mkdir, open, readFile, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import {
   MARKER_STALE_MS,
@@ -11,6 +12,7 @@ import {
   SAFE_SPEC_HASH_RE,
   STATE_DIR_NAME,
   collectReviewDiff,
+  countCompletedReviewRounds,
   MIGRATION_HINT,
   guardLane,
   isMainModule,
@@ -106,9 +108,42 @@ export function summarizeVerification(verification, receipt = {}) {
   };
 }
 
+// Returns the lines of the GAPS section and the others. The section ends only at a heading written like its own,
+// so an unusual layout puts too much under GAPS instead of losing a gap.
+function splitGaps(text) {
+  const heading = /^(?:WORKER REPORT\W+)?([\s>#*_`\d.)|-]*)(GAPS|OBJECTIVE|CHANGES|VERIFIED)(?=[\s*_`]*(?:$|[:：(（–—|]|-\s|none\b)|[*_`])/i;
+  const gaps = [];
+  const rest = [];
+  let open = null;
+  for (const line of text.split(/\r?\n/)) {
+    const [, prefix, label] = heading.exec(line) ?? [];
+    if (label) {
+      const style = `${prefix.replace(/\d+/g, "1")}${label === label.toUpperCase()}`;
+      if (label.toUpperCase() === "GAPS") open ??= style;
+      else if (open === style) open = null;
+    }
+    (open === null ? rest : gaps).push(line);
+  }
+  return { gaps: gaps.join("\n").trim(), rest: rest.join("\n").trim() };
+}
+
+// GAPS stays whole, even past MAX_BRIEF_CHARS; only the rest is cut.
+function excerptWorkReport(message) {
+  const text = (typeof message === "string" ? message : "").trim();
+  if (!text) return { text: "", truncated: false, note: "The run returned no report, so whether it has gaps is unknown." };
+  const { gaps, rest } = splitGaps(text);
+  const note = gaps ? null : "The report has no GAPS section, so whether it has gaps is unknown.";
+  if (!gaps || text.length <= MAX_BRIEF_CHARS) return { ...truncateMarkdown(text, MAX_BRIEF_CHARS), note };
+  if (!rest) return { text: gaps, truncated: false, note };
+  const cut = truncateMarkdown(rest, MAX_BRIEF_CHARS - gaps.length - 2);
+  return { text: cut.text ? `${gaps}\n\n${cut.text}` : gaps, truncated: cut.truncated, note };
+}
+
 export function formatReceiptSummary(receipt, receiptPath, specHashOverride = null) {
   const reportText = typeof receipt?.report === "string" ? receipt.report : "";
-  const excerpt = truncateMarkdown(reportText, MAX_BRIEF_CHARS);
+  const excerpt = receipt?.scene === "work"
+    ? excerptWorkReport(receipt.codex_final_message)
+    : { ...truncateMarkdown(reportText, MAX_BRIEF_CHARS), note: null };
   const findings = receipt?.scene === "review"
     ? parseReviewFindings(reportText)
     : { verdict: null, blocking_count: null, suggestion_count: null };
@@ -128,6 +163,7 @@ export function formatReceiptSummary(receipt, receiptPath, specHashOverride = nu
     suggestion_count: receipt?.suggestion_count ?? findings.suggestion_count,
     changed_files: Array.isArray(receipt?.changed_files) ? receipt.changed_files : [],
     verification_summary: summarizeVerification(receipt?.verification, receipt),
+    report_note: excerpt.note,
     report_excerpt: excerpt.text,
     truncated: excerpt.truncated,
     receipt_path: receiptPath,
@@ -184,31 +220,6 @@ function buildPendingSpec(input, sceneTemplate, diffAttachment, effectiveMode) {
   return spec;
 }
 
-async function countCompletedReviewRounds(cwd, resumeSessionId) {
-  const directory = path.join(cwd, STATE_DIR_NAME, "receipts");
-  let entries;
-  try {
-    entries = await readdir(directory, { withFileTypes: true });
-  } catch (error) {
-    if (error.code === "ENOENT") return 0;
-    throw error;
-  }
-  let count = 0;
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
-    try {
-      const receipt = JSON.parse(await readFile(path.join(directory, entry.name), "utf8"));
-      if (receipt?.scene === "review" && receipt.error_class === "complete"
-        && (receipt.codex_session_id === resumeSessionId || receipt.resumed_from === resumeSessionId)) {
-        count += 1;
-      }
-    } catch (error) {
-      if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
-    }
-  }
-  return count;
-}
-
 async function isInsidePluginRoot(dirPath) {
   let normRoot = await realpath(PLUGIN_ROOT).catch(() => path.resolve(PLUGIN_ROOT));
   let normTarget = await realpath(dirPath).catch(() => path.resolve(dirPath));
@@ -252,7 +263,11 @@ export async function prepareDispatch(rawInput) {
   requireString(objective, "objective", { nonEmpty: true });
 
   const input = normalizeFields({ ...rawInput, objective }, template.mode, warnings);
-  resolveDial(input, template, warnings);
+  const dial = await resolveDial(input, template, cwd, warnings);
+  if (input.resume_session_id !== undefined) {
+    input.model = dial.model;
+    input.effort = dial.effort ?? undefined;
+  }
   await resolveAndCheckImages(input.images, cwd);
   if (scene === "review" && rawInput.resume_session_id !== undefined) {
     const rounds = await countCompletedReviewRounds(cwd, rawInput.resume_session_id);
@@ -367,9 +382,9 @@ export async function launchAsyncRun(rawInput) {
 
     const deadline =
       typeof rawInput.deadline_ms === "number" && Number.isFinite(rawInput.deadline_ms)
-        ? Math.min(Date.now() + startupWaitMs, rawInput.deadline_ms)
-        : Date.now() + startupWaitMs;
-    while (Date.now() < deadline) {
+        ? Math.min(performance.now() + startupWaitMs, rawInput.deadline_ms)
+        : performance.now() + startupWaitMs;
+    while (performance.now() < deadline) {
       if (spawnError) {
         throw new Error(`failed to spawn run-codex.mjs: ${errorMessage(spawnError)}`);
       }
@@ -462,7 +477,9 @@ async function runSyncDispatch(rawInput) {
     process.stderr.write(`run: ${summary.run_status}${summary.reason ? ` (${summary.reason})` : ""}\n`);
     process.stderr.write(`verification: ${summary.verification_summary.status} — ${summary.verification_summary.message}\n`);
     if (receipt.mode === "report") process.stderr.write(`verdict: ${summary.verdict ?? "n/a"}\n`);
-    process.stderr.write(`[Next] ${summary.next_action ?? prepared.after}\n`);
+    if (summary.report_note) process.stderr.write(`report: ${summary.report_note}\n`);
+    const next = summary.ok ? [prepared.after, summary.next_action] : [summary.next_action ?? prepared.after];
+    process.stderr.write(`[Next] ${next.filter(Boolean).join(" ")}\n`);
     return code === 0 && receipt?.error_class === "complete" ? 0 : 1;
   } catch (error) {
     if (!(await fileExists(prepared.receiptPath))) await cleanupFailedLaunch(prepared);
@@ -526,7 +543,7 @@ async function main() {
   if (process.argv.length === 3 && process.argv[2] === "--help") {
     process.stdout.write(`Usage: dispatch.mjs --scene <plan|work|review> (--objective <text> | --objective-file <file>)
   [--cwd <dir>] [--files <paths>] [--interfaces <text>] [--constraints <text>] [--images <paths>]
-  [--verification <command>] [--resume <id>] [--model <id>] [--effort <level>] [--title <text>]
+  [--verification <command>] [--resume <id>] [--model <series|id>] [--effort <level>] [--title <text>]
   [--service-tier <tier>] [--profile <name>] [--timeout-sec <n>] [--idle-timeout-sec <n>]
   [--diff [ref] | --no-diff] [--async] [--force]
 Only work runs verification commands. Repeat --files, --images or --verification as needed.

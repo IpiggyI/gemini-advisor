@@ -2,7 +2,7 @@
 
 **A four-stage swimlane workflow for Antigravity (`agy`), pairing a self-contained delegation card, non-blocking hooks, and the `codex` dual-mode MCP/CLI runner.**
 
-`gemini-advisor` combines native AGY execution (direct sessions, `Orchestrator`, conditional multi-module `swarm`) with `gpt-6.3-astra` across three Codex scenes (`plan`, `work`, `review`). See [ADR 0009](docs/adr/0009-reminders-not-refusals-and-surface-alignment.md), [ADR 0010](docs/adr/0010-code-over-prose-text-self-check-and-manual-tables.md), and [ADR 0011](docs/adr/0011-four-swimlane-isolation-default-review-and-rework-cap.md).
+`gemini-advisor` combines native AGY execution (direct sessions, `Orchestrator`, conditional multi-module `swarm`) with the newest `astra` model across three Codex scenes (`plan`, `work`, `review`). See [ADR 0009](docs/adr/0009-reminders-not-refusals-and-surface-alignment.md), [ADR 0010](docs/adr/0010-code-over-prose-text-self-check-and-manual-tables.md), and [ADR 0011](docs/adr/0011-four-swimlane-isolation-default-review-and-rework-cap.md).
 
 ## Four-stage swimlane & native AGY modes
 
@@ -19,20 +19,20 @@ Normal dispatch needs only the injected [delegation card](plugins/gemini-advisor
 
 ## Codex scenes & dual-mode runner
 
-The routing profile ([`routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md)) and scene frontmatter configure three scenes anchored to `gpt-6.3-astra`:
+The routing profile ([`routing-profile.md`](plugins/gemini-advisor/skills/orchestration/routing-profile.md)) and scene frontmatter configure three scenes anchored to the GPT series `astra`; a dispatch takes the newest visible model in Codex's list, and a full `gpt-…` id is used as written:
 
 | Scene | Mode | Default | Escalation (optional) |
 |---|---|---|---|
-| `plan` | `report` | `gpt-6.3-astra[medium]` | `gpt-6.3-astra[high*, xhigh]` |
-| `work` | `implement` | `gpt-6.3-astra[medium]` | `gpt-6.3-astra[high*, xhigh]` |
-| `review` | `report` | `gpt-6.3-astra[medium]` | `gpt-6.3-astra[high*, xhigh]` |
+| `plan` | `report` | `astra[medium]` | `astra[high*, xhigh]` |
+| `work` | `implement` | `astra[medium]` | `astra[high*, xhigh]` |
+| `review` | `report` | `astra[medium]` | `astra[high*, xhigh]` |
 
-`tests/test_routing_defaults.py` checks parity across `routing-profile.md`, scene frontmatter, `run-codex.mjs` known models, and the explicit Gemini review model name in EN/ZH delegation cards. Twice-failed implementation or check failures run a read-only `scene=plan` or `research` subagent with both failures.
+`tests/test_routing_defaults.py` checks parity across `routing-profile.md`, scene frontmatter, the GPT series in `codex-models.mjs`, and the explicit Gemini review model name in EN/ZH delegation cards. Twice-failed implementation or check failures run a read-only `scene=plan` or `research` subagent with both failures.
 
 - **Thin stdio MCP server (`codex`)**: Configured via [`mcp_config.json`](plugins/gemini-advisor/mcp_config.json) and [`mcp-server.mjs`](plugins/gemini-advisor/scripts/mcp-server.mjs), exposing `advisor_dispatch`, `advisor_review`, `advisor_status` (requires `cwd`; optional `spec_hash`), and `advisor_doctor`. Accepts string or `string[]` for `files`, `interfaces`, `constraints`, and `verification`; defaults to `async: true` with 50s fallback on `async: false`.
 - **Zero-dep CLI (`dispatch.mjs` & `wait-receipt.mjs`)**: Run `--help` for flags (covers `--force` cooldown override and Windows sync background usage). `review` with `files` diffs nearest `.git` per file; without `files`, diffs whole tree under `cwd` plus untracked non-ignored files.
 - **Three refusal classes only**: Nested lane recursion (`GEMINI_ADVISOR_LANE_ACTIVE=1`), 300s failure cooldown (`--force`/`force: true` overrides), and invalid or conflicting inputs.
-- **Lenient execution**: Type coercions, title normalization, off-list model/effort passthrough, no stale-reuse refusal, and no hard round cap. `work` without `verification` reports `verification_summary.status = "none_unverified"`. Report scenes never run `verification` commands.
+- **Lenient execution**: Type coercions, title normalization, off-list model/effort passthrough, no stale-reuse refusal, and no hard round cap. After a review, `next_action` names the session to continue for another round; from the third round on it says to stop and ask you. A continued session keeps its model and effort. A series that cannot be resolved stops the run with `model_unresolved`. A `work` summary carries the worker's report with its gaps first. `work` without `verification` reports `verification_summary.status = "none_unverified"`. Report scenes never run `verification` commands.
 - **Gemini subagents** (outside `## Codex scenes`): cross-vendor review `gemini-4-neon[xhigh]` (`Model="Gemini Neon (XHigh)"`, fallback `Model="pro"`); research & swarm shell `gemini-4-hydrogen[high]` (`Model="flash"`); writable `worker` `gemini-helium[xhigh]` (`Model="pro"`).
 
 ## Lifecycle hooks and rules
@@ -61,7 +61,7 @@ agy plugin install ./plugins/gemini-advisor
 
 - **Antigravity (`agy`)** `1.6.1+` (`SessionStart`, `PreInvocation`, and `Stop` hooks).
 - **Python 3** for lifecycle hooks (fail open if missing).
-- **Codex lane**: Node ≥ 20 and authenticated [OpenAI Codex CLI](https://github.com/openai/codex) (`codex login`) driving `gpt-6.3-astra`. Add `.gemini-advisor/` to target repositories' `.gitignore`.
+- **Codex lane**: Node ≥ 20 and authenticated [OpenAI Codex CLI](https://github.com/openai/codex) (`codex login`) driving GPT models. Add `.gemini-advisor/` to target repositories' `.gitignore`.
 
 ## Development & tests
 

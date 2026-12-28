@@ -1,12 +1,12 @@
 ---
 scene: work
 mode: implement
-default_dial: gpt-6.3-astra[medium]
-escalation_dial: gpt-6.3-astra[high]
+default_dial: astra[medium]
+escalation_dial: astra[high]
 auto_diff: false
-after: Inspect changes and checks.
+after: Check changes and gaps; settle wrong facts first.
 ---
 
 ## Scene: `work`
 
-Read callers and conventions. Reuse helpers. Stay in scope. After edits, run each available check once. Fix in-scope failures and report gaps.
+Read callers, conventions; reuse helpers. Run listed checks and those your edits affect. Unlisted full builds and shared environments are the caller's.
