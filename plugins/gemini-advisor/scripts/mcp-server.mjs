@@ -20,6 +20,7 @@ import {
   hashSpec,
   readCooldown,
 } from "./runner-common.mjs";
+import { GPT_SERIES } from "./codex-models.mjs";
 import {
   PLUGIN_ROOT,
   buildAwaitCommand,
@@ -94,7 +95,25 @@ async function probeBinary(command, args) {
   };
 }
 
+const SERIES_LIST = GPT_SERIES.join(", ");
 const STRING_OR_LIST = { type: ["string", "array"], items: { type: "string" } };
+const MODEL_PARAM = {
+  type: "string",
+  description: `Optional. Accepts GPT series (${SERIES_LIST}) or a full model id. Omit for scene default on a new run, or to keep the prior model when resuming.`,
+};
+const EFFORT_PARAM = {
+  type: "string",
+  description: "Optional (low, medium, high, xhigh, max). When resuming, keeps the prior effort (even if model changes). On a new run, uses the selected model's default if model is set, else the scene default.",
+};
+const NO_DIFF_PARAM = {
+  type: "boolean",
+  description: "Review only: skip auto-collecting Git diff (does not affect work change checks).",
+};
+const FORCE_PARAM = {
+  type: "boolean",
+  default: false,
+  description: "Override the 300s failure cooldown only.",
+};
 const TITLE = {
   type: "string",
   description: "Prefer a concise Chinese title for the Codex session list (6-14 characters, topic + action, no file paths). Normalized to a single line of up to 80 Unicode code points. Blank or omitted titles use up to 24 characters from the objective.",
@@ -104,7 +123,7 @@ const TOOLS = [
   {
     name: "advisor_dispatch",
     description:
-      "Dispatch a structured Codex scene task (`plan`, `work`, or `review`). Prefer the default `async: true`, returning immediately with `spec_hash` and `await_command`; run `await_command` in the background (`WaitMsBeforeAsync: 500`) and stop, never poll.",
+      "Dispatch a structured Codex scene task (`plan`, `work`, or `review`). Prefer the default `async: true`, returning immediately with `spec_hash` and `await_command`; run `await_command` in the background (`WaitMsBeforeAsync: 500`) and wait for its completion notification (you may continue independent parallel work; never poll or kill active runners during normal waits).",
     annotations: { readOnlyHint: false },
     inputSchema: {
       type: "object",
@@ -114,30 +133,36 @@ const TOOLS = [
         scene: { type: "string", enum: SCENES },
         cwd: { type: "string" },
         objective: { type: "string" },
-        files: STRING_OR_LIST,
+        files: {
+          ...STRING_OR_LIST,
+          description: "Files allowed for edits and change checks in work; focus paths for plan/review (not an OS sandbox).",
+        },
         interfaces: STRING_OR_LIST,
         constraints: STRING_OR_LIST,
-        verification: STRING_OR_LIST,
+        verification: {
+          ...STRING_OR_LIST,
+          description: "Commands run only in work; ignored in report scenes (plan/review). Put existing results in constraints.",
+        },
         images: { type: "array", items: { type: "string" } },
         resume_session_id: { type: "string" },
-        model: { type: "string" },
-        effort: { type: "string" },
+        model: MODEL_PARAM,
+        effort: EFFORT_PARAM,
         title: TITLE,
         timeout_sec: { type: "number" },
         idle_timeout_sec: { type: "number" },
         service_tier: { type: "string" },
         profile: { type: "string" },
         diff_ref: { type: "string", description: "Override HEAD for review." },
-        no_diff: { type: "boolean" },
+        no_diff: NO_DIFF_PARAM,
         async: { type: "boolean", default: true },
-        force: { type: "boolean", default: false },
+        force: FORCE_PARAM,
       },
     },
   },
   {
     name: "advisor_review",
     description:
-      "Run a read-only Codex code/plan/architecture review for files or the working tree under cwd against HEAD. Set `base_ref` to override it. Put already-run verification commands and results in `constraints`. Prefer the default `async: true`, then run the returned `await_command` in the background (`WaitMsBeforeAsync: 500`) and stop, never poll.",
+      "Run a read-only Codex code/plan/architecture review for files or the working tree under cwd against HEAD. Set `base_ref` to override it. Put already-run verification commands and results in `constraints` (not `verification`). Prefer the default `async: true`, then run the returned `await_command` in the background (`WaitMsBeforeAsync: 500`) and wait for its completion notification (you may continue independent parallel work; never poll or kill active runners during normal waits).",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
@@ -147,24 +172,30 @@ const TOOLS = [
         cwd: { type: "string" },
         objective: { type: "string" },
         base_ref: { type: "string" },
-        files: STRING_OR_LIST,
+        files: {
+          ...STRING_OR_LIST,
+          description: "Scope paths for auto-collected diff (required outside Git repos when auto-collecting diff; omit to diff the full working tree or when supplying inline diff / no_diff: true).",
+        },
         interfaces: STRING_OR_LIST,
         constraints: {
           ...STRING_OR_LIST,
           description: "Include existing verification results here. Review stays read-only.",
         },
-        verification: STRING_OR_LIST,
+        verification: {
+          ...STRING_OR_LIST,
+          description: "Ignored in read-only review; put existing verification results in constraints.",
+        },
         service_tier: { type: "string" },
         images: { type: "array", items: { type: "string" } },
         resume_session_id: { type: "string" },
-        model: { type: "string" },
-        effort: { type: "string" },
+        model: MODEL_PARAM,
+        effort: EFFORT_PARAM,
         title: TITLE,
         timeout_sec: { type: "number" },
         idle_timeout_sec: { type: "number" },
-        no_diff: { type: "boolean" },
+        no_diff: NO_DIFF_PARAM,
         async: { type: "boolean", default: true },
-        force: { type: "boolean", default: false },
+        force: FORCE_PARAM,
       },
     },
   },

@@ -204,6 +204,14 @@ def case_protocol_tools_doctor_and_dispatch():
             for name in ("advisor_dispatch", "advisor_review"):
                 tool_desc = tools[name]["description"].lower()
                 assert "await_command" in tool_desc and "500" in tool_desc and "never poll" in tool_desc, (name, tool_desc)
+                assert "kill active runners" in tool_desc and "and stop" not in tool_desc, (name, tool_desc)
+                props = tools[name]["inputSchema"]["properties"]
+                for field in ("files", "verification", "model", "effort", "no_diff", "force"):
+                    assert props[field].get("description"), (name, field, props[field])
+                assert "luna, sol, astra" in props["model"]["description"], props["model"]
+                assert "review only" in props["no_diff"]["description"].lower(), props["no_diff"]
+                assert "300s failure cooldown only" in props["force"]["description"].lower(), props["force"]
+            assert "no_diff" in tools["advisor_review"]["inputSchema"]["properties"]["files"]["description"]
 
             assert tools["advisor_status"]["inputSchema"]["required"] == ["cwd"]
             for name in ("advisor_dispatch", "advisor_review"):
@@ -553,7 +561,7 @@ def case_same_result_as_command_line():
             cwd.mkdir()
             seed_prior_receipt(cwd, "old", model="gpt-6.2-sol", effort="xhigh")
         client = McpClient(plugin / "scripts" / "mcp-server.mjs", env)
-        keys = ("ok", "error_class", "reason", "model_used", "effort", "next_action")
+        keys = ("ok", "error_class", "reason", "model_used", "effort", "after", "next_action")
         try:
             def both(fields):
                 args = {"cwd": str(by_mcp), "objective": "Review", "no_diff": True, "async": False, **fields}
@@ -580,7 +588,10 @@ def case_same_result_as_command_line():
                 assert (mcp["model_used"], mcp["effort"]) == (model, effort) and words in mcp["next_action"], mcp
                 status = client.request(2, "tools/call", {"name": "advisor_status", "arguments": {
                     "cwd": str(by_mcp), "spec_hash": mcp["spec_hash"]}})["result"]
-                assert json.loads(status["content"][0]["text"])["next_action"] == mcp["next_action"], status
+                status_data = json.loads(status["content"][0]["text"])
+                assert status_data["next_action"] == mcp["next_action"], status
+                assert status_data["after"] == mcp["after"] and status_data["lane_finished_at"] == mcp["lane_finished_at"], status
+                assert bool(mcp["lane_finished_at"]) == mcp["ok"], mcp
             assert mcp["error_class"] == "model_unresolved", mcp
             assert len(list((by_mcp / ".gemini-advisor/pending").glob("*.json"))) == 1
             for fields in ({"resume_session_id": "absent"}, {"resume_session_id": "old", "model": "astra"}):

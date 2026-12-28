@@ -6,14 +6,13 @@ description: "Load only for parallel writers (swarm or Git worktrees), failed Co
 
 ## Parallel writers and `swarm`
 
-Isolate 2+ concurrent modules with disjoint files; never share paths across writers. Skip worktrees and `workspace: "share"` `swarm` workers for single-stream writes, review, research, batch checks, or quick fixes.
+Isolate 2+ concurrent writers with disjoint files; never share paths. Skip worktrees and `share` `swarm` workers for single-stream writes, review, research, batch checks or quick fixes.
 
-- Git repos: use `swarm` (`share`/`branch`) or worktree slots `wt-1`/`wt-2` (confirm idle clean slot; save receipts/logs outside; `git reset --hard <baseline>` and `git clean -fd` inside slot only; remove at end; merge and verify before `kill`).
-- Non-Git dirs: disjoint writers without shared locks may use `inherit`; readers use `inherit`. Children lack MCP/hooks: call `scripts/dispatch.mjs`. `@verifier` is internal only.
+- Git repos: use `swarm` (`share`/`branch`; merge and verify before `kill`) or worktree slots `wt-1`/`wt-2` outside the main tree (confirm idle, clean, and prior commits merged; move needed `.gemini-advisor/` files out before `git reset --hard <baseline>` or `git clean -fd` inside the slot; remove slots created for this task after merge).
+- Non-Git dirs: disjoint writers without shared locks, and readers, may use `inherit`.
+- Subagents and `swarm` children lack MCP/hooks: run `scripts/dispatch.mjs` in this plugin dir. Internal swarm checks (`@verifier`) do not replace cross-vendor review.
 
 ## Failed dispatches and retries
 
-- Run `await_command` (`WaitMsBeforeAsync: 500`) and stop; never poll or kill active runners. On Windows CLI, omit `--async` and run sync `dispatch.mjs` in background.
-- Retry failed runs with `--force` (overrides 300s cooldown), escalate per `routing-profile.md`, or ask after 3 attempts.
-- On twice-failed implementation or check failures, send a read-only `scene=plan` or `research` subagent with both failures.
-- Typed replies: stop affected work on revocation; restate negations, conditions, or ambiguity.
+- Read `next_action` in the receipt first; pass `force: true` (`--force`) only to override the 300s cooldown when retrying, escalate per `routing-profile.md`, or ask after 3 attempts. On Windows CLI, omit `--async` and background sync `dispatch.mjs`.
+- For twice-failed implementation or check runs (outside review rework), send read-only `scene=plan` or `research` with both failures.

@@ -18,7 +18,7 @@ Use scene defaults unless specified; escalation is optional.
 ## Gemini subagents
 
 - **Review (Codex edits):** `gemini-4-neon[xhigh]` (`Model="Gemini Neon (XHigh)"`, fallback `Model="pro"`).
-- **Research & swarm shell:** `gemini-4-hydrogen[high]` (`Model="flash"`).
+- **Research:** `gemini-4-hydrogen[high]` (`Model="flash"`).
 - **Worker:** `gemini-helium[xhigh]` (`Model="pro"`).
 
 ## Session reuse

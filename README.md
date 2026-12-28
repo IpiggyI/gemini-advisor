@@ -6,15 +6,15 @@
 
 ## Four-stage swimlane & native AGY modes
 
-Normal dispatch needs only the injected [delegation card](plugins/gemini-advisor/skills/orchestration/delegation-card.md) (9 shipped Markdown files, `7,500`-char cap). Load `SKILL.md` only for parallel writers, `swarm`, or failed dispatches.
+Normal dispatch needs only the injected [delegation card](plugins/gemini-advisor/skills/orchestration/delegation-card.md) (9 shipped Markdown files, `7,500`-char cap). Load `SKILL.md` only for parallel writers, `swarm`, failed dispatches, or twice-failed implementation/checks.
 
-1. **Delegate heavy work**: Name writable files or state none; ask for conclusions with `file:line`, all report fields, and long output in a file.
+1. **Delegate heavy work**: Name writable files or state none; mark guesses "to verify"; ask for `file:line` conclusions, every fact you will report, and long output in a file.
    - **`research` (`Model="flash"`)**: Wide reading, code you will not edit, or unknown causes in code (no network).
-   - **`worker` (`self` subagent, `Model="pro"`, `Workspace="inherit"`)**: Network, DB, or script work; build-and-test loops; parallel disjoint parts.
-   - **`advisor_dispatch` `scene=work`**: Fixed-interface backend, algorithm, or data modules (`verification` commands optional).
+   - **`worker` (`self` subagent, `Model="pro"`, `Workspace="inherit"`)**: Network, DB, or script work; build-and-test loops.
+   - **`advisor_dispatch` `scene=work`**: Fixed-interface backend, algorithm, or data modules (`verification` commands optional). Stops if work must overturn a stated fact not marked "to verify".
    - **Inline `self`**: Serial, clear edits, UI included.
-2. **Plan & approve**: For new features or cross-module changes, include a `| Unit | Who | Reviewer | Basis |` table and exact dispatch/review calls in the plan and confirm once via `ask_question`. Single-module `work` needs no extra prompt. Architecture, data migration, public interface, or overturning a settled plan starts `scene=plan` blind dual-track first. Only the user relaxes acceptance criteria; user words and repo instructions override the card.
-3. **Execute & isolate**: Use `swarm` (`share`/`branch` in Git; `inherit` non-Git without shared locks) or fixed worktree slots `wt-1`/`wt-2` only for 2+ concurrent disjoint writable modules. Never create worktrees or shared swarm workers for single-stream writes, reviews, research, batch checks, or quick fixes. `@verifier` is internal only.
+2. **Plan & approve**: For new features or cross-module changes, include a `| Unit | Who | Reviewer | Basis |` table and exact dispatch/review calls in the plan and confirm once via `ask_question`. Typed replies: stop revoked work; restate negations, conditions, or ambiguity. Single-module `work` needs no extra prompt. Architecture, data migration, public interface, or overturning a settled plan starts `scene=plan` blind dual-track first (finish your draft before reading and comparing). Only the user relaxes acceptance criteria; user words and repo instructions override the card.
+3. **Execute & isolate**: Use `swarm` (`share`/`branch` in Git; `inherit` non-Git without shared locks) or fixed worktree slots `wt-1`/`wt-2` outside the main tree only for 2+ concurrent disjoint writable modules. Never create worktrees or shared swarm workers for single-stream writes, reviews, research, batch checks, or quick fixes. Internal swarm checks (`@verifier`) do not replace cross-vendor review.
 4. **Review & close**: After checks pass, batch-end review features, cross-module or multi-file behavior edits, or risks to data, access, billing, or irreversible writes unless waived: `advisor_review` reads Gemini's edits; a `research` subagent (`Model="Gemini Neon (XHigh)"`, fallback `Model="pro"`) following [`scenes/review.md`](plugins/gemini-advisor/skills/orchestration/scenes/review.md) reads Codex's; split `files` by author. Stop if a user-named reviewer is unavailable; else note and proceed. Fix only confirmed blockers and report other unfixed findings (five always-blocking harms stay `Blocking` even when rare). After two reworks, or two failed fixes for one cause, ask the user. Report **run status**, **verification result**, and **verdict** separately.
 
 ## Codex scenes & dual-mode runner
@@ -33,7 +33,7 @@ The routing profile ([`routing-profile.md`](plugins/gemini-advisor/skills/orches
 - **Zero-dep CLI (`dispatch.mjs` & `wait-receipt.mjs`)**: Run `--help` for flags (covers `--force` cooldown override and Windows sync background usage). `review` with `files` diffs nearest `.git` per file; without `files`, diffs whole tree under `cwd` plus untracked non-ignored files.
 - **Three refusal classes only**: Nested lane recursion (`GEMINI_ADVISOR_LANE_ACTIVE=1`), 300s failure cooldown (`--force`/`force: true` overrides), and invalid or conflicting inputs.
 - **Lenient execution**: Type coercions, title normalization, off-list model/effort passthrough, no stale-reuse refusal, and no hard round cap. After a review, `next_action` names the session to continue for another round; from the third round on it says to stop and ask you. A continued session keeps its model and effort. A series that cannot be resolved stops the run with `model_unresolved`. A `work` summary carries the worker's report with its gaps whole. `work` without `verification` reports `verification_summary.status = "none_unverified"`. Report scenes never run `verification` commands.
-- **Gemini subagents** (outside `## Codex scenes`): cross-vendor review `gemini-4-neon[xhigh]` (`Model="Gemini Neon (XHigh)"`, fallback `Model="pro"`); research & swarm shell `gemini-4-hydrogen[high]` (`Model="flash"`); writable `worker` `gemini-helium[xhigh]` (`Model="pro"`).
+- **Gemini subagents** (outside `## Codex scenes`): cross-vendor review `gemini-4-neon[xhigh]` (`Model="Gemini Neon (XHigh)"`, fallback `Model="pro"`); research `gemini-4-hydrogen[high]` (`Model="flash"`); writable `worker` `gemini-helium[xhigh]` (`Model="pro"`).
 
 ## Lifecycle hooks and rules
 

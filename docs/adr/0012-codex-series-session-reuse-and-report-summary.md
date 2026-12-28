@@ -27,7 +27,8 @@
 7. **强度改用 `--effort`，时长改用单调时钟。** 与 `fable-advisor` 一致。
 8. **字符上限。** 只有 `lane-preamble.md` 由 370 改为 600，用来容纳决策 5 的新规则；这是椰椰 2026-12-28 批准的例外。其余各文件与合计 7,500 不变。
 9. **随包文字按读者检查。** 椰椰 2026-12-28：「要站在“读者”的视角来评估」。判断卡、技能、场景的 `after` 和 `next_action` 由主会话的 agent 读，前言与场景正文由执行端读。每句话都要让它的读者不查别处就知道该做什么，不使用只在另一方文字里定义的词。
-10. **收尾提醒只对没有回执的规格给重跑命令。** 有回执时，提醒写明规格和回执的路径，并指向回执里的 `next_action`。多数失败要先改契约或续用会话，原样重跑会在已改动的工作区上重复同一份任务。`fable-advisor` 的 ADR 0056 决策 4 相同。
+10. **收尾提醒只对没有回执的规格给重跑命令。** 回执文件确认不存在（`no_receipt`）时提供重跑命令；回执不可读、JSON 损坏或缺少 `error_class` 时标为 `invalid_receipt` 并指向回执路径（不给重跑命令）；其余有回执失败指向 `next_action`。通用提示补充：确认本会话旧规格已被后续完成规格替代时也可删除旧待办规格。`fable-advisor` 的 ADR 0056 决策 4 相同。
+11. **随包文字与回执摘要按读者对齐（2026-12-28）。** 场景 `after` 随回执落盘并经 `formatReceiptSummary` 作为独立可空字段透传（旧回执兼容，同步 CLI 仍维持单条 `[Next]`）；摘要同时透传 `lane_finished_at` 与仍存在的所属 `pending_path`；截断的 `review` 摘要在 `report_note` 提示读 `receipt_path` 获取完整报告（含 `Rare`）；`nextReviewRound` 改为「若修复需要复审再续用」条件句（保留 ADR 0012 决策 1）；`model_unresolved` 按 `profile`、`catalog_unreadable`、`no_series_match`、`unsupported_effort` 四因拆分提示；`unexpected_diff` 提示先核实作者并保护无关修改；补齐 MCP 参数说明、CLI `--help` 与插件相对路径，删除 `swarm shell` 与 `tier 3 review` 残留，全量维持既有字符上限不变。
 
 各场景的默认强度仍为 `medium`，不与 `fable-advisor` 统一。
 

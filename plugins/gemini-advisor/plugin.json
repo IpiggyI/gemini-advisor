@@ -11,7 +11,7 @@
   "repository": "https://github.com/IpiggyI/gemini-advisor",
   "suggestedPrompts": [
     "Plan this multi-module feature with an ownership and reviewer table and consult codex plan scene before coding",
-    "Dispatch isolated backend implementation to codex work scene and verify with tier 3 review",
+    "Dispatch isolated backend implementation to codex work scene and verify with a cross-vendor Gemini review",
     "Run advisor_review on the current repository diff and close all blocking findings"
   ]
 }

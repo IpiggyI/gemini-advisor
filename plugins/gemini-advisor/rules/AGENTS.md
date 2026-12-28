@@ -1,3 +1,3 @@
 # Gemini Advisor
 
-Follow `skills/orchestration/delegation-card.md` (injected at session start and after compaction; read it if missing from context).
+Follow `skills/orchestration/delegation-card.md` in this plugin dir (injected at session start and after compaction; read if missing).

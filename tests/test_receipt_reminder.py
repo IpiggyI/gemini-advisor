@@ -56,18 +56,32 @@ class Receipt(HookCase):
 
     def test_state_changes(self):
         receipt = self.pending(self.repo)
+        spec = receipt.parents[1] / 'pending' / 'unit.json'
         self.assertIn('unit.json (no_receipt)', self.reason())
         self.assertEqual(self.invoke(), ALLOW)
         receipt.write_bytes(b'{')
+        invalid_reason = self.reason()
+        self.assertIn(f'unit.json (invalid_receipt): Do not rerun "{spec}" as it is. Inspect unreadable or invalid receipt "{receipt}"', invalid_reason)
+        self.assertNotIn('run-codex.mjs', invalid_reason)
         self.assertEqual(self.invoke(), ALLOW)
         for state in ('timeout', 'verification_failed', 'no_diff', 'model_unresolved'):
             receipt.write_text(json.dumps({'error_class': state}), encoding='utf-8')
             reason = self.reason()
-            spec = receipt.parents[1] / 'pending' / 'unit.json'
             self.assertIn(f'unit.json ({state}): Do not rerun "{spec}" as it is. Follow next_action in "{receipt}"', reason)
             self.assertNotIn('run-codex.mjs', reason)
             self.assertEqual(self.invoke(), ALLOW)
-        self.assertEqual(len(list(self.markers.glob('main-receipt-*'))), 5)
+        self.assertEqual(len(list(self.markers.glob('main-receipt-*'))), 6)
+
+    def test_corrupt_and_missing_error_class_first_encounter(self):
+        for name, body in (('corrupt.json', b'{'), ('empty.json', b'{}'), ('list.json', b'[]'), ('blank.json', b'{"error_class":"  "}')):
+            receipt = self.pending(self.repo, name, f'{{"scene":"work","id":"{name}"}}\n'.encode('utf-8'))
+            spec = receipt.parents[1] / 'pending' / name
+            receipt.write_bytes(body)
+            reason = self.reason()
+            self.assertIn(f'{name} (invalid_receipt): Do not rerun "{spec}" as it is. Inspect unreadable or invalid receipt "{receipt}"', reason)
+            self.assertIn('superseded by a newer completed spec', reason)
+            self.assertNotIn('run-codex.mjs', reason)
+            self.assertEqual(self.invoke(), ALLOW)
 
     def test_command_only_without_receipt(self):
         receipt = self.pending(self.repo)

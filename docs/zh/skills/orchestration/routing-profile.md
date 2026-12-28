@@ -18,7 +18,7 @@
 ## Gemini subagents
 
 - **评审（Codex 改动）：** `gemini-4-neon[xhigh]`（`Model="Gemini Neon (XHigh)"`，回退 `Model="pro"`）。
-- **调研与蜂群命令行：** `gemini-4-hydrogen[high]`（`Model="flash"`）。
+- **调研：** `gemini-4-hydrogen[high]`（`Model="flash"`）。
 - **可写 `worker`：** `gemini-helium[xhigh]`（`Model="pro"`）。
 
 ## Session reuse

@@ -55,12 +55,23 @@ def pending_state(directory, digest):
     except FileNotFoundError:
         pass
     try:
-        state = as_dict((directory / 'receipts' / name).read_text(encoding='utf-8')).get('error_class')
-    except (OSError, UnicodeError):
+        raw = (directory / 'receipts' / name).read_text(encoding='utf-8')
+    except FileNotFoundError:
         return 'no_receipt'
+    except (OSError, UnicodeError):
+        return 'invalid_receipt'
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return 'invalid_receipt'
+    if not isinstance(parsed, dict):
+        return 'invalid_receipt'
+    state = parsed.get('error_class')
     if state == 'complete':
         return None
-    return state if isinstance(state, str) and state else 'no_receipt'
+    if isinstance(state, str) and state.strip():
+        return state
+    return 'invalid_receipt'
 
 
 def quoted(path):
@@ -90,6 +101,9 @@ def reminder(data):
             if state and claim_reminder_marker(data['conversationId'], 'receipt', (root, digest, state)):
                 if state == 'no_receipt':
                     action = f'node {quoted(runner)} --spec {quoted(spec)} --cwd {quoted(root)}'
+                elif state == 'invalid_receipt':
+                    receipt = directory / 'receipts' / (digest + '.json')
+                    action = f'Do not rerun {quoted(spec)} as it is. Inspect unreadable or invalid receipt {quoted(receipt)}'
                 else:
                     receipt = directory / 'receipts' / (digest + '.json')
                     action = f'Do not rerun {quoted(spec)} as it is. Follow next_action in {quoted(receipt)}'
@@ -98,8 +112,8 @@ def reminder(data):
         return ALLOW
     reason = ('gemini-advisor receipt reminder: Pending specs need attention. '
               'Do not delete or rerun specs queued by another session. '
-              'For your own specs, act on the lines below, '
-              'or delete the pending spec and tell the user if abandoning or re-routing it.\n')
+              'For your own specs, act on the lines below, or delete the pending spec and tell the user '
+              '(if superseded by a newer completed spec, or if abandoning or re-routing it).\n')
     return {'decision': 'continue', 'reason': reason + '\n'.join(items)}
 
 

@@ -2,6 +2,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { access, mkdir, open, readFile, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -30,6 +31,7 @@ import {
   unlinkQuietly,
   writeExclusive,
 } from "./runner-common.mjs";
+import { GPT_SERIES } from "./codex-models.mjs";
 import { resolveDial, resolveAndCheckImages } from "./run-codex.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -143,10 +145,24 @@ export function formatReceiptSummary(receipt, receiptPath, specHashOverride = nu
   const reportText = typeof receipt?.report === "string" ? receipt.report : "";
   const excerpt = receipt?.scene === "work"
     ? excerptWorkReport(receipt.codex_final_message)
-    : { ...truncateMarkdown(reportText, MAX_BRIEF_CHARS), note: null };
+    : (() => {
+      const cut = truncateMarkdown(reportText, MAX_BRIEF_CHARS);
+      return {
+        ...cut,
+        note: receipt?.scene === "review" && cut.truncated
+          ? "The review report was truncated; read receipt_path for all findings (including Rare items)."
+          : null,
+      };
+    })();
   const findings = receipt?.scene === "review"
     ? parseReviewFindings(reportText)
     : { verdict: null, blocking_count: null, suggestion_count: null };
+  const pendingPath = receipt?.error_class !== "complete"
+    && typeof receipt?.pending_path === "string"
+    && receipt.pending_path
+    && existsSync(receipt.pending_path)
+    ? receipt.pending_path
+    : null;
 
   return {
     ok: receipt?.error_class === "complete",
@@ -155,9 +171,11 @@ export function formatReceiptSummary(receipt, receiptPath, specHashOverride = nu
     error_class: receipt?.error_class ?? null,
     reason: receipt?.reason ?? null,
     codex_session_id: receipt?.codex_session_id ?? null,
+    lane_finished_at: receipt?.lane_finished_at ?? null,
     model_used: receipt?.model_used ?? receipt?.model ?? null,
     effort: receipt?.effort ?? null,
     scene: receipt?.scene ?? null,
+    after: typeof receipt?.after === "string" && receipt.after ? receipt.after : null,
     verdict: receipt?.scene === "review" ? receipt.verdict ?? findings.verdict : null,
     blocking_count: receipt?.blocking_count ?? findings.blocking_count,
     suggestion_count: receipt?.suggestion_count ?? findings.suggestion_count,
@@ -166,6 +184,7 @@ export function formatReceiptSummary(receipt, receiptPath, specHashOverride = nu
     report_note: excerpt.note,
     report_excerpt: excerpt.text,
     truncated: excerpt.truncated,
+    pending_path: pendingPath,
     receipt_path: receiptPath,
     next_action: receipt?.next_action ?? null,
   };
@@ -478,7 +497,8 @@ async function runSyncDispatch(rawInput) {
     process.stderr.write(`verification: ${summary.verification_summary.status} — ${summary.verification_summary.message}\n`);
     if (receipt.mode === "report") process.stderr.write(`verdict: ${summary.verdict ?? "n/a"}\n`);
     if (summary.report_note) process.stderr.write(`report: ${summary.report_note}\n`);
-    const next = summary.ok ? [prepared.after, summary.next_action] : [summary.next_action ?? prepared.after];
+    const afterText = summary.after ?? prepared.after;
+    const next = summary.ok ? [afterText, summary.next_action] : [summary.next_action ?? afterText];
     process.stderr.write(`[Next] ${next.filter(Boolean).join(" ")}\n`);
     return code === 0 && receipt?.error_class === "complete" ? 0 : 1;
   } catch (error) {
@@ -546,8 +566,12 @@ async function main() {
   [--verification <command>] [--resume <id>] [--model <series|id>] [--effort <level>] [--title <text>]
   [--service-tier <tier>] [--profile <name>] [--timeout-sec <n>] [--idle-timeout-sec <n>]
   [--diff [ref] | --no-diff] [--async] [--force]
-Only work runs verification commands. Repeat --files, --images or --verification as needed.
-Use --force to override the 300s failure cooldown. On Windows CLI, omit --async and run sync in background.
+Only work runs verification commands (plan/review ignore them; put existing results in --constraints).
+Omit --model/--effort for scene default on a new run (GPT series: ${GPT_SERIES.join(", ")}), or to keep prior values when resuming (on a new run only, setting --model without --effort uses that model's default effort).
+--no-diff skips review auto-diff only. Repeat --files, --images or --verification as needed.
+Use --force to override the 300s failure cooldown only.
+--async returns await_command; run it in background and wait (never poll or kill active runners during normal waits).
+On Windows CLI, omit --async and run sync in background.
 `);
     return 0;
   }

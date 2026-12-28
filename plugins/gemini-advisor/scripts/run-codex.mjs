@@ -192,6 +192,7 @@ async function normalizeSpec(value, cwd) {
     ...fields,
     ...dial,
     mode: scene.mode,
+    after: scene.after,
     service_tier: value.service_tier ?? null,
     profile: value.profile ?? null,
     timeout_sec: value.timeout_sec ?? null,
@@ -287,9 +288,31 @@ async function codexIsAvailable() {
   return result.error === null && result.code === 0;
 }
 
+function ownedPendingSpecPath(cwd, specPath) {
+  if (typeof specPath !== "string" || !specPath) return null;
+  const resolvedSpecPath = path.resolve(specPath);
+  const pendingDirectory = path.resolve(cwd, STATE_DIR_NAME, "pending");
+  const relativeSpecPath = path.relative(pendingDirectory, resolvedSpecPath);
+  return relativeSpecPath !== ""
+    && relativeSpecPath !== ".."
+    && !relativeSpecPath.startsWith(`..${path.sep}`)
+    && !path.isAbsolute(relativeSpecPath)
+    ? resolvedSpecPath
+    : null;
+}
+
+function modelUnresolvedError(message, causeCode) {
+  const error = new Error(message);
+  error.causeCode = causeCode;
+  return error;
+}
+
 async function resolveModel(spec, cwd) {
   if (spec.profile !== null) {
-    throw new Error(`Codex cannot list the models of a profile, so the ${spec.model} series cannot be resolved with profile ${spec.profile}.`);
+    throw modelUnresolvedError(
+      `Codex cannot list the models of a profile, so the ${spec.model} series cannot be resolved with profile ${spec.profile}.`,
+      "profile",
+    );
   }
   const result = await captureProcess(runtime, "codex", ["debug", "models"], {
     cwd, shell: IS_WINDOWS, signal: interruption.signal, env: { ...process.env, GEMINI_ADVISOR_LANE_ACTIVE: "1" },
@@ -297,13 +320,19 @@ async function resolveModel(spec, cwd) {
   const unread = "Cannot read the Codex model catalog, so the available models are unknown";
   if (result.error || result.code !== 0) {
     const detail = result.error ? errorMessage(result.error) : `exit code ${result.code}: ${result.stderr.trim().slice(-300)}`;
-    throw new Error(`${unread}: \`codex debug models\` did not succeed within ${CATALOG_TIMEOUT_MS / 1_000} seconds (${detail}).`);
+    throw modelUnresolvedError(
+      `${unread}: \`codex debug models\` did not succeed within ${CATALOG_TIMEOUT_MS / 1_000} seconds (${detail}).`,
+      "catalog_unreadable",
+    );
   }
   let catalog;
   try {
     catalog = JSON.parse(result.stdout);
   } catch (error) {
-    throw new Error(`${unread}: \`codex debug models\` did not print JSON (${errorMessage(error)}).`);
+    throw modelUnresolvedError(
+      `${unread}: \`codex debug models\` did not print JSON (${errorMessage(error)}).`,
+      "catalog_unreadable",
+    );
   }
   return resolveSeries(catalog, spec.model, spec.effort);
 }
@@ -502,18 +531,36 @@ async function executeCodex(spec, cwd, promptContents) {
   };
 }
 
+function resumeParam(sessionId) {
+  return sessionId ? `\`resume_session_id: "${sessionId}"\` (\`--resume ${sessionId}\`)` : null;
+}
+
+function modelUnresolvedNextAction(state) {
+  switch (state.modelUnresolvedCause) {
+    case "profile":
+      return `Delete the pending spec. If the user named this model or profile, stop and ask. Otherwise tell the user and dispatch the contract again with a full model id known for profile ${state.profile} as \`model\` (\`--model\`) and ${state.effort} as \`effort\` (\`--effort\`) (or omit \`profile\` if allowed).`;
+    case "catalog_unreadable":
+      return "Delete the pending spec. If the user named this model, stop and ask. Otherwise check why `codex debug models` failed; if you already have a verified full model id, tell the user and dispatch the contract again with `model` (`--model`) and `effort` (`--effort`), or stop and ask instead of guessing a model id.";
+    case "unsupported_effort":
+      return "Delete the pending spec. If the user named this model or effort, stop and ask. Otherwise pick a supported effort listed in reason, tell the user, and dispatch the contract again with the listed full model id as `model` (`--model`) and that `effort` (`--effort`).";
+    default:
+      return `Delete the pending spec. If the user named this model, stop and ask. Otherwise pick an available model listed in reason, tell the user, and dispatch the contract again with that full model id as \`model\` (\`--model\`) and ${state.effort} as \`effort\` (\`--effort\`) (or an effort the model supports).`;
+  }
+}
+
 function nextReviewRound(state) {
   if (state.scene !== "review") return null;
   if (state.reviewRound >= LAST_REVIEW_ROUND) {
     return `This was review round ${state.reviewRound}. Start no further round. If a problem is still open, give the user the open problems and the options, and let the user choose.`;
   }
   if (!state.codexSessionId) return null;
-  return `To review the fixes, continue this session: pass \`resume_session_id: "${state.codexSessionId}"\` to the MCP tool, or \`--resume ${state.codexSessionId}\` to dispatch.mjs. If the session has been idle for over an hour, leave that out to start a fresh one.`;
+  return `If fixes need another review, continue this session: pass \`resume_session_id: "${state.codexSessionId}"\` to the MCP tool, or \`--resume ${state.codexSessionId}\` to dispatch.mjs. If the session has been idle for over an hour, leave that out to start a fresh one.`;
 }
 
 function buildDiagnostics(state) {
   let reason = state.errorReason;
   let nextAction = state.errorNextAction;
+  const resume = resumeParam(state.codexSessionId);
 
   switch (state.errorClass) {
     case "complete":
@@ -524,10 +571,10 @@ function buildDiagnostics(state) {
       break;
     case "codex_unavailable":
       reason ??= "codex CLI is not available on PATH";
-      nextAction ??= "Verify `codex` installation and authentication (or pass `--force` if cooling down), or inform the user.";
+      nextAction ??= "Verify `codex` installation and authentication, or inform the user.";
       break;
     case "model_unresolved":
-      nextAction ??= `Delete the pending spec, tell the user, and dispatch the same contract again with a full model id as \`model\` (\`--model\`) and ${state.effort} as \`effort\` (\`--effort\`), or with an effort the model supports. If the user named this model, stop and ask instead.`;
+      nextAction ??= modelUnresolvedNextAction(state);
       break;
     case "preparation_stalled":
       reason ??= "no CLI events observed before startup deadline";
@@ -537,31 +584,48 @@ function buildDiagnostics(state) {
       reason ??= `no CLI events for ${state.idleTimeoutSec}s${
         state.maxIdleMs !== null ? ` (observed max_idle_ms=${state.maxIdleMs})` : ""
       }`;
-      nextAction ??= "Resume with `resume_session_id` within 1 hour to let the lane finish, or raise `idle_timeout_sec`.";
+      nextAction ??= resume
+        ? `Resume within 1 hour (${resume}) to let Codex finish, or raise \`idle_timeout_sec\`.`
+        : "No session id was captured; dispatch a fresh run with a higher `idle_timeout_sec` or inspect stderr diagnostics.";
       break;
     case "timeout":
       reason ??= `wall-clock timeout after ${state.timeoutSec}s`;
-      nextAction ??= "Resume with `resume_session_id` within 1 hour to finish work and verification.";
+      nextAction ??= resume
+        ? `Resume within 1 hour (${resume}) to finish work and verification.`
+        : "No session id was captured; dispatch a fresh run with a higher `timeout_sec` or inspect stderr diagnostics.";
       break;
     case "interrupted":
       reason ??= "run interrupted by signal";
-      nextAction ??= "Resume with `resume_session_id` on an updated spec.";
+      nextAction ??= resume
+        ? `Resume on an updated spec (${resume}), or start a fresh run.`
+        : "No session id was captured; dispatch a fresh run on an updated spec.";
       break;
     case "codex_failed":
       reason ??= `codex CLI exited with status ${state.childExitCode ?? "null"}`;
       nextAction ??= "Inspect stderr diagnostics and retry with an updated spec.";
       break;
-    case "verification_failed":
+    case "verification_failed": {
       reason ??= "one or more verification commands exited non-zero";
-      nextAction ??= "Read `.gemini-advisor/receipts/<hash>.verification-*.log` and send a rework ticket with `resume_session_id` (or escalate on capability failure).";
+      const failedLogs = state.verification
+        .filter((item) => item?.exit_code !== 0 && typeof item?.output_log === "string" && item.output_log)
+        .map((item) => `\`${item.output_log}\``);
+      const logRef = failedLogs.length > 0
+        ? failedLogs.join(", ")
+        : (state.specHash ? `\`.gemini-advisor/receipts/${state.specHash}.json\`` : "the receipt");
+      nextAction ??= resume
+        ? `Read ${logRef} and dispatch a follow-up \`work\` run (${resume}), or escalate on capability failure.`
+        : `Read ${logRef} and dispatch a follow-up \`work\` run, or escalate on capability failure.`;
       break;
+    }
     case "unexpected_diff":
-      reason ??= `read-only report run dirtied ${state.changedFiles.length} file(s)`;
-      nextAction ??= "Inspect and revert unexpected working-tree modifications before re-running the report.";
+      reason ??= `read-only report run observed changes in ${state.changedFiles.length} file(s)`;
+      nextAction ??= "Inspect who modified the changed files; preserve unrelated or user edits, and revert only unintended changes from this run before re-running.";
       break;
     case "empty_report":
       reason ??= "report-mode run produced an empty final message";
-      nextAction ??= "Resume with `resume_session_id` or re-run asking explicitly for a structured report.";
+      nextAction ??= resume
+        ? `Resume (${resume}) or re-run asking explicitly for a structured report.`
+        : "Re-run asking explicitly for a structured report.";
       break;
     case "git_status_failed":
       reason ??= "could not read scoped files";
@@ -587,6 +651,9 @@ function initialState(startedAt) {
     specHash: null,
     rawSpecObjective: null,
     scene: null,
+    sceneAfter: null,
+    pendingSpecPath: null,
+    modelUnresolvedCause: null,
     mode: null,
     images: [],
     laneFinishedAt: null,
@@ -631,6 +698,8 @@ function buildReceipt(state) {
   return {
     receipt_version: 1,
     scene: state.scene,
+    after: state.sceneAfter,
+    pending_path: state.errorClass !== "complete" ? state.pendingSpecPath : null,
     mode: state.mode,
     ignored_verification_count: state.spec?.ignored_verification_count ?? 0,
     images: state.images,
@@ -742,6 +811,7 @@ async function runMainWithArgs(state, parsedArguments) {
   if (parsedArguments.cwd !== undefined) {
     state.cwd = path.resolve(parsedArguments.cwd);
   }
+  state.pendingSpecPath = ownedPendingSpecPath(state.cwd, parsedArguments.specPath);
 
   if (parsedArguments.error) {
     runtime.diagnostic(parsedArguments.error);
@@ -758,6 +828,7 @@ async function runMainWithArgs(state, parsedArguments) {
       if (!(await stat(state.cwd)).isDirectory()) throw new Error("cwd must be a directory");
       spec = await loadSpec(parsedArguments.specPath, state);
       state.scene = spec.scene;
+      state.sceneAfter = spec.after;
       state.spec = spec;
       state.mode = spec.mode;
       state.specFiles = spec.files;
@@ -812,8 +883,8 @@ async function runMainWithArgs(state, parsedArguments) {
       const cooldown = await readCooldown("codex");
       if (cooldown) {
         state.errorClass = "codex_unavailable";
-        state.errorReason = `codex lane is in ${cooldown.remaining_sec}s cooldown after ${cooldown.error_class} at ${cooldown.failed_at}`;
-        state.errorNextAction = "Wait for cooldown expiry or pass `--force` to override.";
+        state.errorReason = `codex is in ${cooldown.remaining_sec}s cooldown after ${cooldown.error_class} at ${cooldown.failed_at}`;
+        state.errorNextAction = "Wait for cooldown expiry or pass `force: true` (`--force`) to override.";
         runtime.diagnostic(state.errorReason);
         return emitReceipt(state);
       }
@@ -835,6 +906,7 @@ async function runMainWithArgs(state, parsedArguments) {
       state.model = state.modelUsed = spec.model;
     } catch (error) {
       state.errorClass = "model_unresolved";
+      state.modelUnresolvedCause = error?.causeCode ?? "catalog_unreadable";
       state.errorReason = errorMessage(error);
     }
     if (interruption.signal.aborted) {
@@ -917,19 +989,12 @@ async function runMainWithArgs(state, parsedArguments) {
   const exitCode = await emitReceipt(state);
   if (exitCode === 0) {
     completedLogPath = path.join(state.cwd, STATE_DIR_NAME, "running", `${state.specHash}.log`);
-    const resolvedSpecPath = path.resolve(parsedArguments.specPath);
-    const pendingDirectory = path.resolve(state.cwd, STATE_DIR_NAME, "pending");
-    const relativeSpecPath = path.relative(pendingDirectory, resolvedSpecPath);
-    const isPendingSpec = relativeSpecPath !== ""
-      && relativeSpecPath !== ".."
-      && !relativeSpecPath.startsWith(`..${path.sep}`)
-      && !path.isAbsolute(relativeSpecPath);
-    if (isPendingSpec) {
+    if (state.pendingSpecPath) {
       try {
-        await unlink(resolvedSpecPath);
-        runtime.diagnostic(`cleared pending spec ${resolvedSpecPath}`);
+        await unlink(state.pendingSpecPath);
+        runtime.diagnostic(`cleared pending spec ${state.pendingSpecPath}`);
       } catch (error) {
-        runtime.diagnostic(`could not clear pending spec ${resolvedSpecPath}: ${errorMessage(error)}`);
+        runtime.diagnostic(`could not clear pending spec ${state.pendingSpecPath}: ${errorMessage(error)}`);
       }
     }
   }

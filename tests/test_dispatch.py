@@ -850,7 +850,10 @@ def case_one_plugin_two_catalogs():
         assert len(list((fixture.cwd / ".gemini-advisor/pending").glob("*.json"))) == 1
         assert summary["verification_summary"]["status"] == "not_run_report", summary
         waited = fixture.wait(summary["spec_hash"])
-        assert json.loads(waited.stdout)["ok"] is False and json.loads(waited.stdout)["next_action"] == summary["next_action"]
+        waited_summary = json.loads(waited.stdout)
+        assert waited_summary["ok"] is False and waited_summary["next_action"] == summary["next_action"]
+        assert waited_summary["pending_path"] == summary["pending_path"] and waited_summary["pending_path"] is not None
+        assert waited_summary["after"] == "Discuss the plan and open decisions."
 
 
 def case_resume_dial():
@@ -891,7 +894,9 @@ def case_review_next_reaches_every_reader():
             assert json.loads(fixture.wait(summary["spec_hash"]).stdout)["next_action"] == summary["next_action"]
             resume = ["--resume", "dispatch-sess-1"]
         result, summary = fixture.dispatch("plan")
-        assert summary["next_action"] is None and "[Next] Discuss the plan and open decisions.\n" in result.stderr, result.stderr
+        assert summary["next_action"] is None and summary["after"] == "Discuss the plan and open decisions."
+        assert "[Next] Discuss the plan and open decisions.\n" in result.stderr, result.stderr
+        assert json.loads(fixture.wait(summary["spec_hash"]).stdout)["after"] == summary["after"]
 
 
 def case_work_report_reaches_summary():
@@ -906,6 +911,10 @@ def case_work_report_reaches_summary():
         assert json.loads(fixture.wait(summary["spec_hash"]).stdout)["report_excerpt"] == report
         result, summary = fixture.dispatch("work", CODEX_REPORT="All done.")
         assert result.returncode == 0 and summary["report_excerpt"] == "All done.", summary
+        assert summary["after"] == "Check changes and gaps; settle wrong facts first."
+        assert summary["lane_finished_at"], summary
+        waited_work = json.loads(fixture.wait(summary["spec_hash"]).stdout)
+        assert waited_work["after"] == summary["after"] and waited_work["lane_finished_at"] == summary["lane_finished_at"]
         assert "no GAPS section" in summary["report_note"] and "unknown" in summary["report_note"], summary
         assert f"report: {summary['report_note']}" in result.stderr, result.stderr
 
@@ -924,9 +933,14 @@ def case_report_excerpt():
     table = f"| Field | Result |\n| --- | --- |\n| CHANGES | {long} |\n| GAPS | migration not run |\n| VERIFIED | ok |"
     huge = "\n".join(f"- gap {number}: " + "x" * 80 for number in range(200))
     full, only = f"WORKER REPORT\n\n**GAPS**\n{huge}", f"GAPS\n{huge}"
-    cut, whole, sole, none, blank, no_gaps, rows, plan = summaries(
+    cut, whole, sole, none, blank, no_gaps, rows, plan, review, failed_deleted = summaries(
         work(late), work(f"{full}\n\n**CHANGES**\n{long}"), work(only), work(None), work("  \n"),
-        work(long), work(table), {"scene": "plan", "error_class": "complete", "report": long, "codex_final_message": long})
+        work(long), work(table), {"scene": "plan", "error_class": "complete", "report": long, "codex_final_message": long},
+        {"scene": "review", "error_class": "complete", "report": long, "codex_final_message": long,
+         "lane_finished_at": "2026-12-28T00:00:00Z", "after": "Assess the findings and decide on fixes.",
+         "pending_path": "/nonexistent/pending/old.json"},
+        {"scene": "work", "error_class": "no_diff", "codex_final_message": "WORKER REPORT\n\n## GAPS\nnone",
+         "pending_path": "/nonexistent/pending/deleted.json"})
     assert cut["report_excerpt"].startswith(f"## GAPS\n{gap}\n\n## OBJECTIVE\nword") and cut["truncated"], cut
     assert cut["report_excerpt"].endswith("...[truncated]") and 7_000 < len(cut["report_excerpt"]) <= 8_000
     assert rows["report_excerpt"].startswith("| GAPS | migration not run |\n\n| Field") and rows["report_note"] is None, rows
@@ -938,6 +952,11 @@ def case_report_excerpt():
         assert "unknown" in summary["report_note"], summary
     assert "no GAPS section" in no_gaps["report_note"] and no_gaps["truncated"] and len(no_gaps["report_excerpt"]) <= 8_000
     assert plan["report_note"] is None and plan["truncated"] and plan["report_excerpt"].startswith("word"), plan
+    assert plan["after"] is None and plan["lane_finished_at"] is None and plan["pending_path"] is None, plan
+    assert review["truncated"] and "Rare" in review["report_note"] and "receipt_path" in review["report_note"], review
+    assert review["after"] == "Assess the findings and decide on fixes."
+    assert review["lane_finished_at"] == "2026-12-28T00:00:00Z" and review["pending_path"] is None, review
+    assert failed_deleted["error_class"] == "no_diff" and failed_deleted["pending_path"] is None, failed_deleted
 
 
 def case_waits_survive_clock_jump():
@@ -971,8 +990,9 @@ def test_help_mentions_force_and_windows_sync():
     dispatch = PLUGIN_ROOT / "scripts" / "dispatch.mjs"
     res = subprocess.run([NODE, str(dispatch), "--help"], capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr
-    assert "--force" in res.stdout and "300s" in res.stdout, res.stdout
-    assert "Windows" in res.stdout and "--async" in res.stdout, res.stdout
+    for needle in ("--force", "300s failure cooldown only", "Windows CLI", "omit --async", "run sync in background",
+                   "--async returns await_command", "never poll or kill active runners", "luna, sol, astra", "--no-diff skips review"):
+        assert needle in res.stdout, (needle, res.stdout)
 
 
 CASES += [

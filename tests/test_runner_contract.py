@@ -565,6 +565,8 @@ def case_verification_output_log():
         (cwd / logs[1]).write_text("STALE\n", encoding="utf-8")
         result, receipt = run_runner(runner, cwd, spec, bin_dir, env)
         assert receipt["error_class"] == "verification_failed", (receipt, result.stderr)
+        assert ".verification-1.log" in receipt["next_action"] and "<hash>" not in receipt["next_action"], receipt
+        assert "rework ticket" not in receipt["next_action"], receipt
         first, second = receipt["verification"]
         assert first["exit_code"] == 3, first
         assert marker not in first["output_tail"], first
@@ -1315,6 +1317,7 @@ def case_scoped_digests():
         (cwd / "owned").write_text("before report")
         _, receipt = run_runner(runner, cwd, report, bin_dir, {**env, "WRITE_FILE": "owned"})
         assert receipt["error_class"] == "unexpected_diff" and receipt["changed_files"] == ["owned"]
+        assert "preserve unrelated or user edits" in receipt["next_action"], receipt
         spec = base_spec(files=["owned"], verification=["chmod 000 owned"])
         result, receipt = run_runner(runner, cwd, spec, bin_dir, env, pending=True)
         assert result.returncode and receipt["error_class"] == "git_status_failed" and pending.exists(), receipt
@@ -1723,6 +1726,7 @@ def case_cooldown_force_and_diagnostics():
 
         res1, rec1 = run_runner(runner, cwd, base_spec(), bin_dir, env)
         assert res1.returncode != 0 and rec1["error_class"] == "codex_unavailable", rec1
+        assert "--force" not in (rec1.get("next_action") or ""), rec1
         cooldown_file = home_dir / ".gemini-advisor" / "cooldown.json"
         assert cooldown_file.is_file(), cooldown_file
 
@@ -1730,8 +1734,8 @@ def case_cooldown_force_and_diagnostics():
         fake_codex(bin_dir)
         res2, rec2 = run_runner(runner, cwd, base_spec(), bin_dir, env)
         assert res2.returncode != 0 and rec2["error_class"] == "codex_unavailable", rec2
-        assert "cooldown" in (rec2.get("reason") or ""), rec2
-        assert "--force" in (rec2.get("next_action") or ""), rec2
+        assert "cooldown" in (rec2.get("reason") or "") and "codex lane" not in (rec2.get("reason") or ""), rec2
+        assert "force: true" in (rec2.get("next_action") or "") and "--force" in (rec2.get("next_action") or ""), rec2
         assert not call_log.exists(), "cooldown still probed codex on PATH"
 
         res3, rec3 = run_runner(
@@ -1914,21 +1918,30 @@ def case_model_unresolved():
         source = fixture.runner.read_text(encoding="utf-8")
         assert limit in source
         fixture.runner.write_text(source.replace(limit, "const CATALOG_TIMEOUT_MS = 1_000;"), encoding="utf-8")
-        for fields, env, words in (
-            (dict(model="luna"), {}, ("luna", "Available models: gpt-6.9-sol, gpt-6.10-sol, gpt-9-astra")),
-            (dict(model="sol", effort="xhigh"), {}, ("gpt-6.10-sol", "xhigh", "Supported efforts: medium, high.")),
-            (dict(model="sol"), dict(CATALOG="{"), ("did not print JSON", "available models are unknown")),
-            (dict(model="sol"), dict(CATALOG="null"), ("no models list",)),
-            (dict(model="sol"), dict(CATALOG_EXIT="3"), ("exit code 3: catalog stderr",)),
-            (dict(model="sol"), dict(CATALOG_SLEEP="8"), ("within 1 seconds",)),
-            (dict(model="sol", profile="official"), {}, ("profile official", "sol")),
+        for fields, env, words, action_words in (
+            (dict(model="luna"), {}, ("luna", "Available models: gpt-6.9-sol, gpt-6.10-sol, gpt-9-astra"),
+             ("Delete the pending spec.", "available model listed in reason", "full model id", "`--model`", "stop and ask")),
+            (dict(model="sol", effort="xhigh"), {}, ("gpt-6.10-sol", "xhigh", "Supported efforts: medium, high."),
+             ("Delete the pending spec.", "supported effort listed in reason", "`--effort`", "stop and ask")),
+            (dict(model="sol"), dict(CATALOG="{"), ("did not print JSON", "available models are unknown"),
+             ("Delete the pending spec.", "If the user named this model, stop and ask.", "codex debug models", "instead of guessing a model id")),
+            (dict(model="sol"), dict(CATALOG="null"), ("no models list",),
+             ("Delete the pending spec.", "If the user named this model, stop and ask.", "codex debug models", "instead of guessing a model id")),
+            (dict(model="sol"), dict(CATALOG_EXIT="3"), ("exit code 3: catalog stderr",),
+             ("Delete the pending spec.", "If the user named this model, stop and ask.", "codex debug models", "instead of guessing a model id")),
+            (dict(model="sol"), dict(CATALOG_SLEEP="8"), ("within 1 seconds",),
+             ("Delete the pending spec.", "If the user named this model, stop and ask.", "codex debug models", "instead of guessing a model id")),
+            (dict(model="sol", profile="official"), {}, ("profile official", "sol"),
+             ("Delete the pending spec.", "profile official", "full model id", "`--model`", "stop and ask")),
         ):
             result, receipt, calls, reads = fixture.run(base_spec(**fields), **env)
             assert result.returncode == 1 and receipt["error_class"] == "model_unresolved", receipt
             assert all(word in receipt["reason"] for word in words), receipt["reason"]
             assert receipt["model_requested"] == fields["model"] and receipt["model"] is receipt["model_used"] is None, receipt
-            assert receipt["effort"] in receipt["next_action"] and "full model id" in receipt["next_action"], receipt
-            assert "`--model`" in receipt["next_action"] and "stop and ask" in receipt["next_action"], receipt
+            assert receipt["next_action"].startswith("Delete the pending spec."), receipt["next_action"]
+            assert all(word in receipt["next_action"] for word in action_words), receipt["next_action"]
+            assert receipt["after"] == "Check changes and gaps; settle wrong facts first.", receipt
+            assert receipt["pending_path"] == str((fixture.cwd / ".gemini-advisor/pending/job.json").resolve()), receipt
             assert not calls and bool(reads) == ("profile" not in fields), (calls, reads)
             assert receipt["lane_finished_at"] is None and receipt["verification"] == [], receipt
             assert (fixture.cwd / ".gemini-advisor/pending/job.json").is_file()
@@ -1995,8 +2008,10 @@ def case_review_next_action():
         fixture = CatalogFixture(tmp)
         env = {"REPORT_CHUNKS": '["ACCEPT\\nFine."]'}
         first = fixture.run(base_spec(scene="review"), **env)[1]
-        for words in ('`resume_session_id: "report-session"`', "`--resume report-session`", "over an hour", "fresh"):
+        for words in ("If fixes need another review", '`resume_session_id: "report-session"`', "`--resume report-session`", "over an hour", "fresh"):
             assert words in first["next_action"], first
+        assert first["after"] == "Assess the findings and decide on fixes.", first
+        assert first["pending_path"] is None, first
         # The same spec run twice is one round.
         resumed = base_spec(scene="review", resume_session_id="report-session")
         for _ in range(2):
@@ -2008,8 +2023,12 @@ def case_review_next_action():
             last = fixture.run(base_spec(scene="review", resume_session_id="report-session", constraints=note), **env)[1]
             assert f"review round {number}" in last["next_action"] and "Start no further round" in last["next_action"], last
             assert "--resume" not in last["next_action"] and "options" in last["next_action"], last
-        for scene in ("plan", "work"):
-            assert fixture.run(base_spec(scene=scene))[1]["next_action"] is None
+        for scene, expected_after in (
+            ("plan", "Discuss the plan and open decisions."),
+            ("work", "Check changes and gaps; settle wrong facts first."),
+        ):
+            rec = fixture.run(base_spec(scene=scene))[1]
+            assert rec["next_action"] is None and rec["after"] == expected_after and rec["pending_path"] is None, rec
 
 
 def case_durations_survive_clock_jump():

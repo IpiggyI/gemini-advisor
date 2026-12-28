@@ -29,22 +29,28 @@ function compareVersions(left, right) {
   return 0;
 }
 
+function taggedError(message, causeCode) {
+  const error = new Error(message);
+  error.causeCode = causeCode;
+  return error;
+}
+
 // Picks the newest visible model of a series from the object `codex debug models` prints and returns its full id.
 // Throws an Error that names the available models or efforts when the series or the effort has no match.
 export function resolveSeries(catalog, series, effort) {
-  if (!Array.isArray(catalog?.models)) throw new Error("The Codex model catalog has no models list.");
+  if (!Array.isArray(catalog?.models)) throw taggedError("The Codex model catalog has no models list.", "catalog_unreadable");
   const visible = catalog.models.filter((model) => model?.visibility === "list" && typeof model.slug === "string");
   const [newest] = visible
     .map((model) => ({ model, parsed: parseModel(model.slug) }))
     .filter(({ parsed }) => parsed?.series === series)
     .sort((left, right) => compareVersions(right.parsed.version, left.parsed.version));
   if (!newest) {
-    throw new Error(`Codex lists no model of the ${series} series. Available models: ${visible.map(({ slug }) => slug).join(", ") || "none"}.`);
+    throw taggedError(`Codex lists no model of the ${series} series. Available models: ${visible.map(({ slug }) => slug).join(", ") || "none"}.`, "no_series_match");
   }
   const { slug, supported_reasoning_levels: levels } = newest.model;
   const efforts = (Array.isArray(levels) ? levels : []).map((level) => level?.effort).filter((name) => typeof name === "string");
   if (!efforts.includes(effort)) {
-    throw new Error(`${slug} does not support effort ${effort}. Supported efforts: ${efforts.join(", ") || "none listed"}.`);
+    throw taggedError(`${slug} does not support effort ${effort}. Supported efforts: ${efforts.join(", ") || "none listed"}.`, "unsupported_effort");
   }
   return slug;
 }

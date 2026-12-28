@@ -809,7 +809,7 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
           <div class="kpi"><b class="tnum">3 <small>轮</small></b><span>从第 3 轮评审起，摘要改为提示停下问你</span></div>
           <div class="kpi"><b class="tnum">3 <small>个系列</small></b><span><code>luna</code>、<code>sol</code>、<code>astra</code> 可以直接写系列名</span></div>
           <div class="kpi"><b class="tnum">8,000 <small>字符</small></b><span>摘要里报告的上限，<code>work</code> 的缺口不受它截断</span></div>
-          <div class="kpi"><b class="tnum">7,499 <small>/ 7,500</small></b><span>9 份随包文档的合计字符数</span></div>
+          <div class="kpi"><b class="tnum">7,495 <small>/ 7,500</small></b><span>9 份随包文档的合计字符数</span></div>
         </div>
         <div class="jump-grid">
           <a class="jump" href="#s-overview"><b>看判断卡摘要</b><small>谁做什么、何时批准和评审</small></a>
@@ -859,13 +859,13 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
             <thead><tr><th>区块</th><th>规定了什么</th><th>对你意味着什么</th></tr></thead>
             <tbody>
               <tr><td><strong>主会话的职责</strong></td><td>主会话负责需求、决策与验收。你的话和仓库指令文件优先于判断卡。</td><td>你用平常的话说明分工即可。</td></tr>
-              <tr><td><strong>委派时写清楚什么</strong></td><td>只需要结果、而命令或输出很多的活应当交出去。任务里要写明可改的文件，或者写明不改文件；没有把握的内容标上 “to verify”（待核实）。</td><td>待核实的内容错了，执行者会继续做；其他既定事实错了，执行者会停下报告。</td></tr>
+              <tr><td><strong>委派时写清楚什么</strong></td><td>只需要结果、而命令或输出很多的活应当交出去。任务里要写明可改的文件，或者写明不改文件；没有把握的内容标上 “to verify”（待核实）。要求交回带 <code>file:line</code> 的结论、最终汇报所需的全部事实，长输出写进文件。</td><td>“错误前提就停下”的自动约束仅注入 Codex <code>scene=work</code>；给子代理派活时需按需要自行写明。</td></tr>
               <tr><td><strong><code>research</code> 只读调研</strong></td><td>它使用 <code>Model="flash"</code>，不能联网。它负责大范围阅读、主会话不会亲自改的代码，以及原因不明的问题。</td><td>主会话少读大量代码，上下文更干净。</td></tr>
-              <tr><td><strong>通用 <code>worker</code></strong></td><td>它是 <code>self</code> 子代理（<code>Model="pro"</code>、<code>Workspace="inherit"</code>），负责联网、查库、脚本、构建测试循环，以及文件互不重叠的并行部分。</td><td>它返回带 <code>file:line</code> 的结论和全部报告字段，长输出写进文件。</td></tr>
-              <tr><td><strong>Codex <code>scene=work</code></strong></td><td>主会话用 <code>advisor_dispatch</code> 派发接口固定的后端、算法或数据模块，并把检查命令写进 <code>verification</code>。</td><td>运行器会在 Codex 退出后自己再跑一遍这些命令，并记录结果。</td></tr>
-              <tr><td><strong>规划与 <code>scene=plan</code></strong></td><td>新功能或跨模块改动要列出四列分工表和准确的派发、评审调用，由你批准一次。涉及架构、数据迁移、公共接口或推翻既定方案时，要先让 Codex 只凭你的原话和约束独立出一份方案，主会话再写自己的，然后比较。</td><td>重大决定有两份互不影响的方案可以对照。</td></tr>
+              <tr><td><strong>通用 <code>worker</code></strong></td><td>它是 <code>self</code> 子代理（<code>Model="pro"</code>、<code>Workspace="inherit"</code>），负责联网、查库、脚本以及构建测试循环。</td><td>并行写入须先加载 <code>orchestration</code> 技能并按隔离规则执行。</td></tr>
+              <tr><td><strong>Codex <code>scene=work</code></strong></td><td>主会话用 <code>advisor_dispatch</code> 派发接口固定的后端、算法或数据模块，并把检查命令写进 <code>verification</code>。</td><td>运行器会在 Codex 退出后自己再跑一遍这些命令；若工作必须推翻未标 “to verify” 的已写明事实，Codex 会停下。</td></tr>
+              <tr><td><strong>规划与 <code>scene=plan</code></strong></td><td>新功能或跨模块改动要列出四列分工表和准确的派发、评审调用，由你批准一次。用户打字回复时，撤销先停受影响工作；否定、条件或含糊处先复述确认。涉及架构、数据迁移、公共接口或推翻既定方案时，先只凭你的原话和约束派发 <code>scene=plan</code>，主会话独立完成自己的草稿后再读取并比较。</td><td>重大决定有两份互不影响的方案可以对照。</td></tr>
               <tr><td><strong>批末按作者评审</strong></td><td>检查通过后、向你汇报前，对需要评审的改动统一评审一次，并按作者拆分 <code>files</code>。主会话只修确认属实的阻断问题，其余发现写进报告。</td><td>写代码的厂商不评审自己的改动。</td></tr>
-              <tr><td><strong>兜底与按需加载</strong></td><td>没有 MCP 工具时，运行 <code>dispatch.mjs --help</code> 查看命令行用法。只有并行写入、使用 <code>swarm</code>（宿主的多代理并行功能）或派发失败时，才加载 <code>orchestration</code> 技能。</td><td>日常任务不用再读其他插件文档。</td></tr>
+              <tr><td><strong>兜底与按需加载</strong></td><td>没有 MCP 工具时，运行 <code>dispatch.mjs --help</code> 查看命令行用法。仅在并行写入、使用 <code>swarm</code>（宿主的多代理并行功能）、派发失败或同一实现/检查两次失败时，才加载 <code>orchestration</code> 技能。</td><td>日常任务不用再读其他插件文档。</td></tr>
             </tbody>
           </table>
         </div>
@@ -896,7 +896,7 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
                 <td><code>receipt-reminder.py</code></td>
                 <td><code>Stop</code> · <span class="tnum">20s</span></td>
                 <td>回合正常结束时，还有待验收规格没有 <code>complete</code> 回执，而且最近 <span class="tnum">180s</span> 内没有运行器在处理它。</td>
-                <td>它对同一规格的同一状态只提醒一次。没有回执时，它给出运行命令；已有失败回执时，它提示不要原样重跑，写明规格和回执的路径，并指向回执里的 <code>next_action</code>。</td>
+                <td>它对同一规格的同一状态只提醒一次。仅在回执文件确实不存在（<code>no_receipt</code>）时提供重跑命令；回执不可读、损坏或缺少 <code>error_class</code> 时标为 <code>invalid_receipt</code> 并指向回执路径（不给重跑命令）；其余失败回执指向 <code>next_action</code>。本会话已被新完成规格替代的旧待办规格可删除并告知你。</td>
               </tr>
             </tbody>
           </table>
@@ -943,7 +943,7 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
               <tr><td>方案审批</td><td>新功能或跨模块改动要在计划里列出四列分工表和派发、评审调用，用 <code>ask_question</code> 请你确认一次。</td><td>只派发单个模块的 <code>work</code> 不需要额外确认。你打字撤销时，受影响的工作停下；你否定、附加条件或说得含糊时，主会话先复述再继续。</td></tr>
               <tr><td>先做独立规划</td><td>涉及架构、数据迁移、公共接口或推翻既定方案时，先用 <code>scene=plan</code> 让 Codex 独立出方案，主会话写完自己的方案后再比较。</td><td>你可以明确跳过这一步。</td></tr>
               <tr><td>默认批末评审</td><td>新功能、跨模块改动、多文件行为改动，以及涉及数据、权限、计费或不可逆写入的改动，默认评审一次。Gemini 的改动交给 <code>advisor_review</code>；Codex 的改动交给只读的 Gemini <code>research</code>（<code>Model="Gemini Neon (XHigh)"</code>，不可用时改用 <code>pro</code>）。</td><td>你可以免审。你点名的评审方不可用时，主会话停下告诉你；默认的评审方不可用时，主会话说明后继续。</td></tr>
-              <tr><td>下一轮 Codex 评审</td><td>第 1、2 轮评审完成后，摘要的 <code>next_action</code> 会给出会话编号，以及 MCP 和命令行各自的写法。主会话用它续用同一个会话，评审者记得上一轮的内容。后续轮次只看上一轮的阻断修复、修复带来的副作用和有争议的阻断项。</td><td>会话闲置超过 1 小时时，提示会建议新开会话。这是提示，运行器不会阻止主会话新开会话。</td></tr>
+              <tr><td>下一轮 Codex 评审</td><td>第 1、2 轮评审完成后，摘要的 <code>next_action</code> 会给出会话编号及 MCP 与命令行写法。若修复需要再次评审，主会话用它续用同一个会话，评审者记得上一轮的内容。后续轮次只看上一轮的阻断修复、修复带来的副作用和有争议的阻断项。</td><td>会话闲置超过 1 小时时，提示会建议新开会话。这是提示，运行器不会阻止主会话新开会话。</td></tr>
               <tr><td>返工上限</td><td>主会话最多返工 2 轮，也就是初审加 2 次复审。从第 3 轮评审起，<code>next_action</code> 改为“不要再开新一轮”，并要求把未解决的问题和选项交给你。</td><td>同一原因修两次仍无效时，主会话要提前停下问你。同一实现或检查失败两次时，先派只读的 <code>scene=plan</code> 或 <code>research</code> 查原因。</td></tr>
               <tr><td>问题定级</td><td>缺少必需的检查，以及五类伤害，一律定为阻断。五类伤害是：越权访问、泄露凭据或他人数据、无法恢复的数据损失、计费错误、未经批准的不可逆外部写入。</td><td>只有确认属实的阻断问题才返工。没有修的建议和少见问题要写进给你的报告。</td></tr>
             </tbody>
@@ -966,7 +966,7 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
               <tr><td>Codex <code>work</code></td><td><code>implement</code>（写入）</td><td><code>astra[medium]</code></td><td>可以升级到 <code>astra[high*, xhigh]</code>。它运行列出的检查和受改动影响的检查；没有列出的完整构建和共享环境由主会话负责。</td></tr>
               <tr><td>Codex <code>review</code></td><td><code>report</code>（只读）</td><td><code>astra[medium]</code></td><td>可以升级到 <code>astra[high*, xhigh]</code>。没有写 <code>files</code> 时，它评审 <code>cwd</code> 下的全部未提交改动。</td></tr>
               <tr><td>Gemini 评审 Codex 的改动</td><td>只读 <code>research</code> 子代理</td><td><code>gemini-4-neon[xhigh]</code>（<code>Model="Gemini Neon (XHigh)"</code>）</td><td>不可用时改用 <code>Model="pro"</code>。</td></tr>
-              <tr><td>Gemini 调研与 <code>swarm</code> 外壳</td><td>只读 <code>research</code> 子代理</td><td><code>gemini-4-hydrogen[high]</code>（<code>Model="flash"</code>）</td><td>它不能联网。</td></tr>
+              <tr><td>Gemini 调研</td><td>只读 <code>research</code> 子代理</td><td><code>gemini-4-hydrogen[high]</code>（<code>Model="flash"</code>）</td><td>它不能联网。</td></tr>
               <tr><td>Gemini 通用 <code>worker</code></td><td>可写 <code>self</code> 子代理</td><td><code>gemini-helium[xhigh]</code>（<code>Model="pro"</code>）</td><td>它可以联网、查库和运行脚本。</td></tr>
             </tbody>
           </table>
@@ -977,7 +977,7 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
           <table class="data-tbl">
             <thead><tr><th>你或主会话的写法</th><th>实际使用什么</th><th>什么时候会停下</th></tr></thead>
             <tbody>
-              <tr><td>系列名 <code>luna</code>、<code>sol</code>、<code>astra</code>，或不写型号</td><td>运行器读取 <code>codex debug models</code> 的型号列表，取该系列里版本号最大的可见型号。不写型号时，使用场景默认的 <code>astra</code>。</td><td>列表读不到、系列里没有可见型号，或最新型号不支持所要的强度时，运行以 <code>model_unresolved</code> 停下，不会换成别的型号或强度。</td></tr>
+              <tr><td>系列名 <code>luna</code>、<code>sol</code>、<code>astra</code>，或不写型号</td><td>运行器读取 <code>codex debug models</code> 的型号列表，取该系列里版本号最大的可见型号。不写型号时，使用场景默认的 <code>astra</code>。</td><td>列表读不到、系列里没有可见型号，或最新型号不支持所要的强度时，运行以 <code>model_unresolved</code> 停下并按原因给出针对性提示（读不到列表时不猜测型号），不会换成别的型号或强度。</td></tr>
               <tr><td>带 <code>gpt-</code> 前缀的完整型号</td><td>运行器原样交给 Codex，不查列表。</td><td>型号能否使用由 Codex 判断。不认识的名称也会原样传递，并附一条警告。</td></tr>
               <tr><td>新派发时写了 <code>profile</code>（Codex 的配置档）</td><td>必须同时写完整型号。</td><td>只写系列名或不写型号时，运行以 <code>model_unresolved</code> 停下，因为 Codex 无法列出配置档里的型号。</td></tr>
               <tr><td>只改型号，不写强度</td><td>同系列沿用场景强度。换系列时，<code>luna</code> 用 <code>xhigh</code>，<code>sol</code> 用 <code>high</code>。</td><td>强度不受支持时同样停下。</td></tr>
@@ -1009,13 +1009,15 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
             <thead><tr><th>结果维度</th><th>常见取值与含义</th><th>你或主会话该做什么</th></tr></thead>
             <tbody>
               <tr><td><strong>运行状态</strong><br><code>run_status</code></td><td><code>complete</code> 表示运行正常结束。其他常见值有 <code>spec_invalid</code>（任务无效）、<code>codex_unavailable</code>（Codex 不可用或在冷却）、<code>timeout</code>（超时）和 <code>empty_report</code>（只读报告为空）。</td><td>运行正常结束不等于任务做完，还要看下面几行。</td></tr>
-              <tr><td>其中 <code style="white-space:nowrap">model_unresolved</code></td><td>系列名没能对应到可用的型号，Codex 还没有开始工作。<code>reason</code> 写明原因；如果列表读到了，还会列出可用的型号或强度。</td><td>主会话删除待验收规格，告诉你，再用完整型号和强度重新派发，或改用受支持的强度。型号是你点名的，就先停下问你。</td></tr>
+              <tr><td>其中 <code style="white-space:nowrap">model_unresolved</code></td><td>系列名没能对应到可用的型号，Codex 还没有开始工作。<code>reason</code> 写明原因；如果列表读到了，还会列出可用的型号或强度。</td><td><code>next_action</code> 按四类原因区分：配置档不兼容、列表不可读（不猜测型号）、系列无候选、强度不支持。型号或相关参数是你点名的，一律先停下问你。</td></tr>
               <tr><td>其中 <code>no_diff</code></td><td><code>work</code> 没有改动任务范围内的文件。</td><td>先读报告里的缺口。前提写错就改正任务再派发；问题没有复现就告诉你；都不是，就检查文件范围后重试。</td></tr>
               <tr><td><strong>验证结果</strong><br><code style="white-space:nowrap">verification_summary</code></td><td><code>passed</code>（通过）、<code>failed</code>（失败）、<code>none_unverified</code>（没有给检查命令，所以未验证）、<code>not_run_report</code>（只读场景不运行）、<code>not_run_aborted</code>（提前停止，没有运行）。</td><td>它与运行状态分开看。</td></tr>
               <tr><td><strong>执行报告</strong><br><code style="white-space:nowrap">report_excerpt</code></td><td><code>work</code> 的报告不超过 8,000 字符时原样给出。超过时，缺口一节（<code>GAPS</code>）移到最前并完整保留，只截断其余部分，同时 <code>truncated</code> 为真。</td><td>先读缺口。它写明哪些事没做完、哪些检查没过。完整报告在回执里。</td></tr>
-              <tr><td><strong>报告提示</strong><br><code>report_note</code></td><td>没有收到 <code>work</code> 的报告，或报告里没有缺口一节时，这里会明确写出“是否有缺口未知”。</td><td>不要把没有缺口一节当成没有缺口，请检查改动本身。</td></tr>
+              <tr><td><strong>报告提示</strong><br><code>report_note</code></td><td>没有收到 <code>work</code> 的报告，或报告里没有缺口一节时，写出“是否有缺口未知”；<code>review</code> 报告被截断时，提示读取 <code>receipt_path</code> 查看包含 <code>Rare</code> 在内的全部发现。</td><td>不要把没有缺口一节当成没有缺口，也不要只凭截断的评审摘要漏报罕见项。</td></tr>
+              <tr><td><strong>场景验收</strong><br><code>after</code></td><td>随回执保存本次场景模板的验收指引，所有摘要入口都会透传；旧回执缺少该字段时为空。</td><td>同步命令行仍只输出一条 <code>[Next]</code>。<code>work</code> 即使返回 <code>complete</code>，也要先检查改动与缺口。</td></tr>
+              <tr><td><strong>续用时间与待办</strong><br><code style="white-space:nowrap">lane_finished_at</code> / <code style="white-space:nowrap">pending_path</code></td><td>摘要透传 <code>lane_finished_at</code> 供判断是否在 1 小时续用窗内；失败回执在所属待验收文件仍存在时返回 <code>pending_path</code>。</td><td>成功回执或文件已删除时，<code>pending_path</code> 为空。</td></tr>
               <tr><td><strong>评审结论</strong><br><code>verdict</code></td><td>只有 <code>review</code> 有这一项：<code>ACCEPT</code>（接受）、<code>ACCEPT-WITH-REWORK</code>（返工后接受）或 <code>REJECT</code>（不接受）。</td><td>主会话结合证据核对，并把没有修的发现告诉你。</td></tr>
-              <tr><td><strong>下一步</strong><br><code>next_action</code></td><td>评审完成时，它给出续用编号或停手提示。运行失败时，它写明怎么处理。</td><td>主会话按它行动。同步命令行还会在 <code>[Next]</code> 一行显示。</td></tr>
+              <tr><td><strong>下一步</strong><br><code>next_action</code></td><td>评审完成时按条件提示“若修复需要复审则续用”（第 3 轮起提示停手）。失败分支区分缺少执行文件与冷却期、指向真实的失败检查日志、在无会话编号时省略续用参数、在意外差异时提示先核实作者并保护无关改动。</td><td>主会话按它行动，并优先看统一的 MCP 与命令行参数写法。</td></tr>
             </tbody>
           </table>
         </div>
@@ -1028,7 +1030,7 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
           <summary>低频边界 · 并行写入、差异附件、轮次计数与源码入口</summary>
           <div class="drawer-body">
             <ul>
-              <li><strong>并行写入隔离</strong>：只有两个及以上模块同时写入、而且文件互不重叠时，才隔离工作区。Git 仓库用 <code>swarm</code> 或固定的工作树 <code>wt-1</code>、<code>wt-2</code>；非 Git 目录里没有共享锁的写入可以用 <code>inherit</code>。细则在 <code>skills/orchestration/SKILL.md</code>。</li>
+              <li><strong>并行写入隔离</strong>：只有两个及以上写作者同时写入、而且文件互不重叠时，才隔离工作区。Git 仓库用 <code>swarm</code>（合入验证后再 <code>kill</code>）或位于主工作树外的槽位 <code>wt-1</code>、<code>wt-2</code>（复用前确认空闲、干净且旧提交已合入，清理前先把要保留的 <code>.gemini-advisor/</code> 文件移出槽位，任务结束后移除本次新建槽位）；非 Git 目录无共享锁的写入和只读读者可用 <code>inherit</code>。蜂群内部检查（<code>@verifier</code>）不替代跨厂商评审。细则在 <code>skills/orchestration/SKILL.md</code>。</li>
               <li><strong>差异附件</strong>：<code>review</code> 写了 <code>files</code> 时，逐个文件在它所属的 Git 仓库里取差异。没有写时，取 <code>cwd</code> 下的差异和未跟踪、未忽略的文件。差异超过 <code>60 KiB</code> 时改用临时文件。</li>
               <li><strong>轮次计数</strong>：轮次等于同一 <code>cwd</code> 下，这个会话已经完成的评审次数加一。新开会话会从第 1 轮重新计数，因此续用会话才能得到正确的停手提示。</li>
               <li><strong>源码入口</strong>：<code>plugins/gemini-advisor/scripts/</code> 下的 <code>dispatch.mjs</code>、<code>run-codex.mjs</code>、<code>codex-models.mjs</code>、<code>runner-common.mjs</code>、<code>mcp-server.mjs</code> 与 <code>wait-receipt.mjs</code>。</li>
@@ -1040,16 +1042,16 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
       <section class="sec" id="s-budget">
         <div class="sec-head">
           <h3><span class="sec-no">05</span>文档体积与周期复盘</h3>
-          <p class="sec-lede">随包的 9 份 Markdown 会占用模型的上下文，所以每份都有字符上限。现在合计 <code>7,499</code> 字符，合计上限是 <code>7,500</code>。写给 <code>work</code> 执行者的前言 <code>lane-preamble.md</code> 上限为 <code>600</code>，用来容纳“前提错误就停下”的规则。</p>
+          <p class="sec-lede">随包的 9 份 Markdown 会占用模型的上下文，所以每份都有字符上限。现在合计 <code>7,495</code> 字符，合计上限是 <code>7,500</code>。写给 <code>work</code> 执行者的前言 <code>lane-preamble.md</code> 上限为 <code>600</code>，用来容纳“前提错误就停下”的规则。</p>
         </div>
 
         <div class="budget-card">
           <div class="budget-head">
             <div>
               <strong style="font-size:15px">随包 9 份文档与 <code>README.md</code> 的上限（<code>tests/test_context_budget.py</code>）</strong>
-              <div style="font-size:13px;color:var(--ink-3)">1.4.0 合计为 <code>7,259</code> 字符，1.5.0 增加 <code>240</code> 字符。合计上限没有变化。</div>
+              <div style="font-size:13px;color:var(--ink-3)">1.4.0 合计为 <code>7,259</code> 字符，1.5.0 增加 <code>236</code> 字符。合计上限没有变化。</div>
             </div>
-            <div class="budget-total tnum">7,499 <small>/ 7,500 字符（剩 1）</small></div>
+            <div class="budget-total tnum">7,495 <small>/ 7,500 字符（剩 5）</small></div>
           </div>
           <div id="budget-meters"></div>
         </div>
@@ -1136,8 +1138,9 @@ details.tech-drawer[open] > summary::after { transform: rotate(180deg); color: v
               <tr><td>使用 <code>profile</code> 的派发</td><td>场景默认值是系列名，不能与配置档一起使用。</td><td>请在写 <code>profile</code> 的同时写完整型号；续用已有回执的会话时不用写。</td></tr>
               <tr><td>续用旧会话</td><td>型号和强度从同一 <code>cwd</code> 的回执里读取，回执保留 30 天。</td><td>回执已清理或 <code>cwd</code> 不同时，请写完整型号和强度，或新开会话。</td></tr>
               <tr><td>新的运行状态</td><td>增加 <code>model_unresolved</code>。它不引起冷却，收尾提醒也不会建议重跑。</td><td>用脚本读取 <code>run_status</code> 时，请加上这个值。不要直接重跑同一份规格，它通常会再次失败。</td></tr>
-              <tr><td>收尾提醒</td><td>已有失败回执的规格不再附重跑命令，改为给出回执路径。没有回执的规格仍附命令。</td><td>不用处理。主会话按回执里的 <code>next_action</code> 做。</td></tr>
-              <tr><td>新的摘要字段</td><td>增加 <code>report_note</code>。<code>work</code> 的 <code>report_excerpt</code> 现在有内容，缺口很长时可能超过 8,000 字符。</td><td>用脚本读取摘要时，不要假定长度一定在 8,000 以内。</td></tr>
+              <tr><td>收尾提醒</td><td>仅回执文件确实不存在（<code>no_receipt</code>）时附重跑命令；回执不可读、损坏或缺少 <code>error_class</code> 时标为 <code>invalid_receipt</code> 并指向回执路径；其余有回执失败指向 <code>next_action</code>；补充已被新完成规格替代时的清理说明。</td><td>不用处理。主会话确认归属后按提示处置。</td></tr>
+              <tr><td>新的摘要字段</td><td>新增 <code>after</code>、<code>pending_path</code> 与 <code>report_note</code>，并透传 <code>lane_finished_at</code>。<code>work</code> 的 <code>report_excerpt</code> 在缺口很长时可能超过 8,000 字符；<code>review</code> 报告截断时 <code>report_note</code> 指向回执。</td><td>用脚本读取摘要时，不要假定长度一定在 8,000 以内，旧回执缺新字段时按空值处理。</td></tr>
+              <tr><td>随包文字与入口说明按读者对齐</td><td>打字回复规则迁回判断卡；并行写入统一经 <code>SKILL.md</code> 隔离；MCP 参数说明与 <code>dispatch.mjs --help</code> 补齐默认值优先级、<code>no_diff</code>、<code>force</code> 与异步等待边界（允许同时推进独立并行工作，正常等待期间仍禁止轮询或终止活动运行器）；清理 <code>swarm shell</code> 与 <code>tier 3 review</code> 残留。</td><td>不用处理。</td></tr>
               <tr><td>写任务的方式</td><td>执行者把没有标记的事实和决定当作既定前提，前提错了就停下。</td><td>没有把握的内容请标明待核实，否则执行者会为它停工。</td></tr>
               <tr><td><code>work</code> 的检查范围</td><td>执行者运行列出的检查和受改动影响的检查，不主动做没有列出的完整构建。</td><td>需要完整构建或共享环境时，由主会话运行，或者写进 <code>verification</code>。</td></tr>
               <tr><td>对 Codex CLI 的要求</td><td>运行器改用 <code>--effort</code> 传递强度，并用 <code>codex debug models</code> 读取型号列表。</td><td>Codex CLI <code>0.180.0</code> 有这两项。版本较旧时，请先确认它们可用，否则先升级 Codex。</td></tr>
@@ -1311,9 +1314,9 @@ node tests/test_hooks_windows.cjs</code></pre>
       summary: '回合结束时，还有没成功的待验收规格，也没有运行器在处理它，收尾提醒会出现一次。',
       answers: [
         ['先做什么？', '确认规格是谁的', '脚本分不清由哪个会话排队。别的会话的规格不要删除或重跑。'],
-        ['没有回执怎么办？', '用提醒里的命令运行', '没有回执表示运行器没有留下结果。放弃就删除规格并告诉你。'],
-        ['已有失败回执呢？', '不要原样重跑', '提醒会给出回执路径。按里面的 next_action 改契约、续用会话或告诉你。'],
-        ['会卡住回合吗？', '不会', '同一规格的同一状态只提醒一次。']
+        ['没有回执怎么办？', '用提醒里的命令运行', '仅在回执文件不存在时给重跑命令。放弃就删除规格并告诉你。'],
+        ['回执损坏或失败呢？', '不要原样重跑', '损坏或缺少状态时标为 invalid_receipt 并指向回执排查；正常失败按 next_action 处理。'],
+        ['旧规格已被替代？', '确认后删除并告知', '本会话的新规格已完成后，可以删除被替代的旧待办规格。']
       ]
     }
   };
@@ -1334,7 +1337,7 @@ node tests/test_hooks_windows.cjs</code></pre>
   simTabs.forEach(t => t.addEventListener('click', () => renderSim(t.dataset.sim)));
   renderSim('waiver');
 
-  const budgets = [["skills/orchestration/delegation-card.md", 1998, 2000], ["skills/orchestration/SKILL.md", 1408, 1450], ["skills/orchestration/scenes/review.md", 1397, 1450], ["skills/orchestration/routing-profile.md", 925, 950], ["skills/orchestration/lane-preamble.md", 591, 600], ["skills/orchestration/scenes/plan.md", 421, 430], ["skills/orchestration/scenes/work.md", 338, 340], ["skills/orchestration/lane-preamble-report.md", 271, 280], ["rules/AGENTS.md", 150, 320], ["README.md（独立上限）", 8289, 9000]];
+  const budgets = [["skills/orchestration/delegation-card.md", 1989, 2000], ["skills/orchestration/SKILL.md", 1424, 1450], ["skills/orchestration/scenes/review.md", 1397, 1450], ["skills/orchestration/routing-profile.md", 911, 950], ["skills/orchestration/lane-preamble.md", 591, 600], ["skills/orchestration/scenes/plan.md", 421, 430], ["skills/orchestration/scenes/work.md", 338, 340], ["skills/orchestration/lane-preamble-report.md", 271, 280], ["rules/AGENTS.md", 153, 320], ["README.md（独立上限）", 8574, 9000]];
   document.getElementById('budget-meters').innerHTML = budgets.map(([name, used, cap]) => {
     const pct = Math.min(100, (used / cap) * 100);
     const near = pct >= 97 ? 'near' : '';
